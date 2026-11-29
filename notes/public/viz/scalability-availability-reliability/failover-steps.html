@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Failover, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 300" style="margin-top:8px" role="img" aria-label="Application server, load balancer, three databases and standby replicas with a failover component">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="f0" d="M300 52V84" marker-end="url(#ar)"/>
+  <path class="edge" id="fa" d="M300 128L110 222" marker-end="url(#ar)"/>
+  <path class="edge" id="fb" d="M300 128V222" marker-end="url(#ar)"/>
+  <path class="edge" id="fc" d="M300 128L490 222" marker-end="url(#ar)"/>
+  <path class="edge" id="fd" d="M360 106H560" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+  <path class="edge" id="fr1" d="M600 150L600 222" marker-end="url(#ar)"/>
+  <path class="edge" id="fr2" d="M640 150L680 222" marker-end="url(#ar)"/>
+  <path class="edge" id="fp" d="M590 262C500 292 380 292 322 262" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+  <g id="n-app"><rect class="node" x="240" y="8" width="120" height="44" rx="8"/><text x="300" y="35" text-anchor="middle">Application server</text></g>
+  <g id="n-lb"><rect class="node" x="240" y="86" width="120" height="42" rx="8"/><text x="300" y="112" text-anchor="middle">Load balancer</text></g>
+  <g id="n-fo"><rect class="node" x="562" y="86" width="116" height="62" rx="8"/><text x="620" y="112" text-anchor="middle">Failover</text><text class="m" x="620" y="130" text-anchor="middle" style="font-size:10px">detect + switch</text></g>
+  <g id="n-a" data-k="a"><rect class="node" x="50" y="224" width="120" height="40" rx="8"/><text x="110" y="249" text-anchor="middle">Database A</text></g>
+  <g id="n-b" data-k="b"><rect class="node" x="240" y="224" width="120" height="40" rx="8"/><text x="300" y="249" text-anchor="middle">Database B</text></g>
+  <g id="n-c" data-k="c"><rect class="node" x="430" y="224" width="120" height="40" rx="8"/><text x="490" y="249" text-anchor="middle">Database C</text></g>
+  <g id="n-r1"><rect class="node" x="556" y="224" width="86" height="40" rx="8"/><text x="599" y="249" text-anchor="middle">Replica 1</text></g>
+  <g id="n-r2"><rect class="node" x="650" y="224" width="64" height="40" rx="8"/><text x="682" y="249" text-anchor="middle">Replica 2</text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-fail="a">Fail A</button>
+    <button class="btn" data-fail="b">Fail B</button>
+    <button class="btn" data-fail="c">Fail C</button>
+    <button class="btn" id="promote">Run failover</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Red means failed, green means in service.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  // db: a,b,c = 'ok' | 'failed' | 'replaced'; replicas used = which standby took over for a failed primary.
+  function S(o) { return Object.assign({ a: 'ok', b: 'ok', c: 'ok', detected: false, r1: '', r2: '' }, o); }
+  var STEPS = [
+    { t: 'Normal operation', x: 'The application server sends requests to a load balancer, which spreads them across databases A, B and C. Two standby replicas sit idle, with a failover component watching over them.', s: S({}) },
+    { t: 'A database fails', x: 'Database B goes down. Requests the load balancer sends to B now fail, and users start to notice.', s: S({ b: 'failed' }) },
+    { t: 'The failure is detected', x: 'The failover component notices B has stopped responding. Detecting failure quickly matters, because MTTR includes the time spent noticing.', s: S({ b: 'failed', detected: true }) },
+    { t: 'Switch to a standby', x: 'Failover promotes a replica, Replica 1, to take over B’s role. This can be automatic, which is why it keeps the recovery time short.', s: S({ b: 'replaced', detected: true, r1: 'b' }) },
+    { t: 'Traffic resumes', x: 'The load balancer now routes B’s share of traffic to Replica 1. Users are served again, and the system has recovered without a person stepping in.', s: S({ b: 'replaced', detected: true, r1: 'b' }) },
+    { t: 'The trade-off', x: 'Replicas only help if they have the data. Synchronous replication keeps them current but costs write latency; asynchronous replication favours availability and latency but a replica may be a little behind when it takes over.', s: S({ b: 'replaced', detected: true, r1: 'b' }) },
+    { t: 'Your turn', x: 'Fail one or more databases, then run the failover and see which standbys take over. With two replicas, what happens when three databases fail?', free: true, s: null }
+  ];
+  var LAST = STEPS.length - 1, F, ctl;
+  function initFree() { F = S({}); }
+  initFree();
+
+  function paint(s) {
+    var all = svg.querySelectorAll('.edge'), k, el;
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    ['a', 'b', 'c'].forEach(function (d) {
+      var rect = svg.querySelector('#n-' + d + ' .node'), edge = svg.querySelector('#f' + d);
+      rect.removeAttribute('style');
+      if (s[d] === 'failed') { rect.style.stroke = 'var(--bad)'; rect.style.fill = 'color-mix(in srgb,var(--bad) 18%,var(--surface))'; edge.classList.add('bad'); }
+      else if (s[d] === 'ok') { rect.style.stroke = 'var(--ok)'; edge.classList.add('ok'); }
+      else { rect.style.stroke = 'var(--bad)'; rect.style.opacity = '0.45'; }
+    });
+    [['r1', 'n-r1', 'fr1'], ['r2', 'n-r2', 'fr2']].forEach(function (r) {
+      var rect = svg.querySelector('#' + r[1] + ' .node'), edge = svg.querySelector('#' + r[2]);
+      rect.removeAttribute('style');
+      if (s[r[0]]) { rect.style.stroke = 'var(--ok)'; rect.style.strokeWidth = '2.5'; edge.classList.add('ok'); }
+    });
+    svg.querySelector('#f0').classList.add('on');
+    svg.querySelector('#fd').classList.toggle('on', s.detected);
+    svg.querySelector('#fp').classList.toggle('ok', !!(s.r1 || s.r2));
+    svg.querySelector('#n-fo .node').style.stroke = s.detected ? 'var(--accent)' : '';
+  }
+  function serving(s) { // databases currently in service
+    var n = 0; ['a', 'b', 'c'].forEach(function (d) { if (s[d] === 'ok') n++; }); return n + (s.r1 ? 1 : 0) + (s.r2 ? 1 : 0);
+  }
+  function render(i, st) {
+    var s = st.free ? F : st.s, m = $('msg'), n = serving(s), down = ['a', 'b', 'c'].filter(function (d) { return s[d] === 'failed'; }).length;
+    paint(s);
+    if (down) { m.className = 'msg bad'; m.textContent = down + ' database' + (down > 1 ? 's' : '') + ' failed and not yet replaced: requests to ' + (down > 1 ? 'them are' : 'it is') + ' failing.'; }
+    else { m.className = 'msg ok'; m.textContent = n + ' databases in service.'; }
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-fail]'), function (b) {
+    b.onclick = function () { var d = b.getAttribute('data-fail'); if (F[d] === 'ok') F[d] = 'failed'; ctl.render(); };
+  });
+  $('promote').onclick = function () {
+    F.detected = true;
+    ['a', 'b', 'c'].forEach(function (d) {
+      if (F[d] !== 'failed') return;
+      if (!F.r1) { F.r1 = d; F[d] = 'replaced'; } else if (!F.r2) { F.r2 = d; F[d] = 'replaced'; }
+    });
+    ctl.render();
+  };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var st = STEPS[ctl.index()], s = st.free ? F : st.s, lit = {};
+      svg.querySelectorAll('.edge').forEach(function (e) { ['on', 'ok', 'bad'].forEach(function (c) { if (e.classList.contains(c)) lit[e.id] = c; }); });
+      return { i: ctl.index(), db: [s.a, s.b, s.c], r1: s.r1, r2: s.r2, detected: s.detected, lit: lit, msg: $('msg').textContent };
+    }
+  };
+})();
+</script>
+</body>
+</html>
