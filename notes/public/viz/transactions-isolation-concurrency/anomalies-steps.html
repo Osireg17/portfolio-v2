@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Concurrency anomalies and isolation levels</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  .tl { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 8px; }
+  .tl .hd, .tl .rw { display: grid; grid-template-columns: 1fr 1fr; }
+  .tl .hd { background: var(--surface); font-weight: 700; border-bottom: 1px solid var(--border); }
+  .tl .hd div, .tl .rw div { padding: 5px 10px; }
+  .tl .rw { min-height: 3.1em; border-bottom: 1px solid var(--border); }
+  .tl .rw:last-child { border-bottom: 0; }
+  .tl .rw.hide { visibility: hidden; }
+  .tl .rw.now { background: var(--surface); }
+  .tl .rw div + div { border-left: 1px solid var(--border); }
+  .tl .rw small { display: block; color: var(--muted); font-size: 12px; font-family: Inter, system-ui, sans-serif; }
+  .state { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; min-height: 3.4em; align-content: flex-start; }
+  .state span { color: var(--muted); font-size: 12px; }
+  .state b { color: var(--text); font-size: 13px; }
+  .state b.bad { color: var(--bad); }
+  .state b.ok { color: var(--ok); }
+  .free .grp { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .free .lbl { color: var(--muted); font-size: 12px; }
+  .vd { min-height: 4.6em; }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="tl" id="tl" role="table" aria-label="Two interleaved transactions, T1 and T2, shown as a timeline">
+  <div class="hd"><div>T1</div><div>T2</div></div>
+  <div id="rows"></div>
+</div>
+<div class="state" id="state" aria-live="polite"></div>
+<div class="msg vd" id="msg"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <span class="grp"><span class="lbl">Isolation level:</span>
+      <button class="btn" data-l="ru">Read Uncommitted</button>
+      <button class="btn" data-l="rc">Read Committed</button>
+      <button class="btn" data-l="rr">Repeatable Read / Snapshot</button>
+      <button class="btn" data-l="se">Serialisable</button></span>
+    <span class="grp"><span class="lbl">Anomaly:</span>
+      <button class="btn" data-a="dirty">Dirty read</button>
+      <button class="btn" data-a="nr">Non-repeatable read</button>
+      <button class="btn" data-a="phantom">Phantom</button>
+      <button class="btn" data-a="lost">Lost update</button>
+      <button class="btn" data-a="skew">Write skew</button></span>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The balances, counters and room names are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  function O(t, op, d, st) { return { t: t, op: op, d: d, st: st }; }
+  /* state strings are "label|value;label|value"; a trailing "!" on a value marks it as wrong, "+" as right */
+  var A = {
+    dirty: { name: 'Dirty read',
+      bad: [
+        O(2, 'BEGIN; UPDATE balance = £150', 'not committed', 'Committed balance|£100;T2 pending|£150'),
+        O(1, 'SELECT balance → £150', 'reads T2’s uncommitted value', 'Committed balance|£100;T2 pending|£150;T1 saw|£150!'),
+        O(2, 'ROLLBACK', '', 'Committed balance|£100;T2 pending|rolled back;T1 saw|£150!'),
+        O(1, 'USE the £150 it read', '', 'Committed balance|£100;T1 relied on|£150 (never existed)!')],
+      good: [
+        O(2, 'BEGIN; UPDATE balance = £150', 'not committed', 'Committed balance|£100;T2 pending|£150'),
+        O(1, 'SELECT balance → £100', 'reads the last committed version', 'Committed balance|£100;T2 pending|£150;T1 saw|£100+'),
+        O(2, 'ROLLBACK', '', 'Committed balance|£100;T2 pending|rolled back;T1 saw|£100+'),
+        O(1, 'CONTINUE with £100', '', 'Committed balance|£100;T1 relied on|£100 (valid)+')],
+      bt: 'T1 reads £150, but T2 rolls back. The value T1 relied on never existed in committed state.',
+      gt: 'Read Committed excludes uncommitted changes: the database serves the last committed version (or makes the reader wait). T1 never sees £150.' },
+    nr: { name: 'Non-repeatable read',
+      bad: [
+        O(1, 'SELECT balance → £100', 'first read', 'Committed balance|£100;T1 first read|£100'),
+        O(2, 'UPDATE balance = £80', '', 'Committed balance|£100;T1 first read|£100;T2 pending|£80'),
+        O(2, 'COMMIT', '', 'Committed balance|£80;T1 first read|£100'),
+        O(1, 'SELECT balance → £80', 'second read, same row', 'Committed balance|£80;T1 first read|£100;T1 second read|£80!')],
+      good: [
+        O(1, 'BEGIN; SELECT → £100', 'T1’s snapshot is taken', 'Committed balance|£100;T1 snapshot|£100'),
+        O(2, 'UPDATE balance = £80', '', 'Committed balance|£100;T1 snapshot|£100;T2 pending|£80'),
+        O(2, 'COMMIT', 'new value, but T1’s snapshot is unchanged', 'Committed balance|£80;T1 snapshot|£100'),
+        O(1, 'SELECT balance → £100', 'reads from its snapshot', 'Committed balance|£80;T1 first read|£100;T1 second read|£100+')],
+      bt: 'T1 sees £100, then £80, for the same row inside one transaction.',
+      gt: 'A transaction-level snapshot keeps the version visible when T1 started. Both of T1’s reads return £100, even though the latest committed value is £80.' },
+    phantom: { name: 'Phantom',
+      bad: [
+        O(1, 'SELECT free rooms → [A]', 'first query', 'Committed free rooms|[A];T1 first query|[A]'),
+        O(2, 'INSERT room B (free)', 'matches T1’s WHERE status=\'free\'', 'Committed free rooms|[A];T2 pending|[B]'),
+        O(2, 'COMMIT', '', 'Committed free rooms|[A, B];T1 first query|[A]'),
+        O(1, 'SELECT free rooms → [A, B]', 'same query, new row', 'Committed free rooms|[A, B];T1 first query|[A];T1 second query|[A, B]!')],
+      good: [
+        O(1, 'SELECT free rooms → [A]', 'snapshot captures the visible rows', 'Committed free rooms|[A];T1 snapshot|[A]'),
+        O(2, 'INSERT room B (free)', '', 'Committed free rooms|[A];T2 pending|[B]'),
+        O(2, 'COMMIT', 'T1’s snapshot does not change', 'Committed free rooms|[A, B];T1 snapshot|[A]'),
+        O(1, 'SELECT free rooms → [A]', 'same row set', 'Committed free rooms|[A, B];T1 second query|[A]+')],
+      bt: 'T1’s second query returns room B, which was not in the first result: the set of matching rows changed.',
+      gt: 'A stable snapshot hides the new row from T1. To protect a rule like "no overlapping bookings" against concurrent inserts, you still need Serialisable, a constraint, or predicate/range locks.' },
+    lost: { name: 'Lost update',
+      bad: [
+        O(1, 'READ counter → 100', '', 'Stored counter|100;T1 local|100'),
+        O(2, 'READ counter → 100', '', 'Stored counter|100;T1 local|100;T2 local|100'),
+        O(1, 'WRITE 100 + 10 = 110; COMMIT', '', 'Stored counter|110;T2 local|100 (stale)'),
+        O(2, 'WRITE 100 + 20 = 120; COMMIT', 'overwrites using a stale read', 'Stored counter|120!;Expected|130;Lost|+10!')],
+      good: [
+        O(1, 'READ counter → 100', '', 'Stored counter|100;T1 local|100'),
+        O(2, 'READ counter → 100', '', 'Stored counter|100;T1 local|100;T2 local|100'),
+        O(1, 'WRITE 110; COMMIT', '', 'Stored counter|110;T2 local|100 (stale)'),
+        O(2, 'WRITE 120 → ABORT', 'the database sees the row changed since T2 read it', 'Stored counter|110;T2|aborted'),
+        O(2, 'RETRY: READ 110; WRITE 130; COMMIT', '', 'Stored counter|130+;Expected|130;Lost|none+')],
+      bt: 'Final value 120. T1’s +10 was lost although both transactions succeeded.',
+      gt: 'The conflict is detected and one transaction aborts; its retry reads 110 and writes 130. Without that detection, the fix is in your SQL: an atomic UPDATE counter = counter + n, a version check, or SELECT FOR UPDATE.' },
+    skew: { name: 'Write skew',
+      bad: [
+        O(1, 'CHECK: is Bob on call? → yes', '', 'Alice on call|yes;Bob on call|yes;T1 saw Bob|yes'),
+        O(2, 'CHECK: is Alice on call? → yes', '', 'Alice on call|yes;Bob on call|yes;T2 saw Alice|yes'),
+        O(1, 'SET Alice off call; COMMIT', 'updates Alice’s row', 'Alice on call|no;Bob on call|yes;On call|1'),
+        O(2, 'SET Bob off call; COMMIT', 'updates a different row: no write conflict', 'Alice on call|no;Bob on call|no;On call|0 (rule broken)!')],
+      good: [
+        O(1, 'CHECK: is Bob on call? → yes', '', 'Alice on call|yes;Bob on call|yes;T1 saw Bob|yes'),
+        O(2, 'CHECK: is Alice on call? → yes', '', 'Alice on call|yes;Bob on call|yes;T2 saw Alice|yes'),
+        O(1, 'SET Alice off call; COMMIT', '', 'Alice on call|no;Bob on call|yes;On call|1'),
+        O(2, 'SET Bob off call → ABORT', 'serialisation failure', 'Alice on call|no;Bob on call|yes;T2|aborted'),
+        O(2, 'RETRY: CHECK Alice → no', 'so T2 must not go off call', 'Alice on call|no;Bob on call|yes;On call|1 (rule holds)+')],
+      bt: 'Both commits succeed, leaving nobody on call, although each transaction checked the rule first.',
+      gt: 'Serialisable isolation detects the dangerous interleaving and aborts one transaction. After the retry the rule holds. A shared guard row or a constraint would also work.' }
+  };
+  var LV = { ru: 'Read Uncommitted', rc: 'Read Committed', rr: 'Repeatable Read / Snapshot', se: 'Serialisable' };
+  /* P prevented, A allowed, E engine-specific */
+  var M = {
+    ru: { dirty: 'A', nr: 'A', phantom: 'A', lost: 'A', skew: 'A' },
+    rc: { dirty: 'P', nr: 'A', phantom: 'A', lost: 'A', skew: 'A' },
+    rr: { dirty: 'P', nr: 'P', phantom: 'E', lost: 'E', skew: 'A' },
+    se: { dirty: 'P', nr: 'P', phantom: 'P', lost: 'P', skew: 'P' }
+  };
+  var WHY = {
+    dirty: 'Read Committed and stronger only ever return committed data.',
+    nr: 'Repeatable Read / snapshot isolation gives each transaction one consistent snapshot, so repeated reads agree.',
+    phantom: 'A stable snapshot hides rows inserted later; Serialisable also protects predicate-based rules.',
+    lost: 'Serialisable detects that T2 read a value that changed and aborts it.',
+    skew: 'Only Serialisable detects the dangerous read-write dependency between the two transactions.'
+  };
+  var STEPS = [];
+  ['dirty', 'nr', 'lost', 'skew'].forEach(function (k) {
+    STEPS.push({ k: k, n: 2, t: A[k].name + ': two operations in', x: ({
+      dirty: 'T2 updates a balance but has not committed. Then T1 reads the balance. Under Read Uncommitted, T1 sees T2’s pending £150.',
+      nr: 'T1 reads an account balance. Then T2 updates it and commits, so the committed value changes while T1 is still running.',
+      lost: 'T1 and T2 both read a counter of 100 into the application. Each is about to write a new value computed from that same old 100.',
+      skew: 'Alice and Bob are both on call; the rule is that at least one must be. Each transaction checks that the other doctor is on call and sees yes.' })[k], mode: 'bad' });
+    STEPS.push({ k: k, n: 4, t: A[k].name + ': the damage', x: 'Without protection the interleaving finishes like this. With protection: ' + A[k].gt, mode: 'bad', tone: 'bad' });
+  });
+  STEPS.push({ k: null, free: true, t: 'Your turn', x: 'Pick an isolation level and an anomaly. The timeline shows what happens at that level, and the verdict says whether the level prevents it.', mode: 'free' });
+  var F = { l: 'rc', a: 'dirty' };
+
+  function verdict() {
+    var v = M[F.l][F.a], nm = A[F.a].name, lv = LV[F.l];
+    if (v === 'A') return { tone: 'bad', ops: A[F.a].bad, text: lv + ' allows ' + nm.toLowerCase() + '. ' + A[F.a].bt };
+    if (v === 'E') return { tone: '', ops: A[F.a].bad, text: lv + ' and ' + nm.toLowerCase() + ': engine-specific. Some engines detect and abort this, others let it through, so do not rely on it. The unprotected interleaving is shown. ' + (F.a === 'lost' ? 'Fix it in the query: atomic update, version check or SELECT FOR UPDATE.' : 'For predicate rules use Serialisable, a constraint or range locks.') };
+    return { tone: 'ok', ops: A[F.a].good, text: lv + ' prevents ' + nm.toLowerCase() + '. ' + WHY[F.a] + ' ' + A[F.a].gt };
+  }
+  function parse(s) {
+    return s.split(';').map(function (p) { var kv = p.split('|'), v = kv[1], c = ''; if (/[!+]$/.test(v)) { c = v.slice(-1) === '!' ? 'bad' : 'ok'; v = v.slice(0, -1); } return { k: kv[0], v: v, c: c }; });
+  }
+  var shown = 0, curTone = '';
+  function render(i, st) {
+    var ops, n, tone = st.tone || '', text = '', h = '', r, r0, k, sp;
+    if (st.free) { var vd = verdict(); ops = vd.ops; n = ops.length; tone = vd.tone; text = vd.text; }
+    else { ops = A[st.k][st.mode]; n = st.n; text = n === 4 ? A[st.k].bt : ''; }
+    for (r = 0; r < 6; r++) {
+      var o = ops[r], vis = o && r < n;
+      var cell = vis ? '<code>' + o.op + '</code>' + (o.d ? '<small>' + o.d + '</small>' : '') : '';
+      h += '<div class="rw ' + (vis ? (r === n - 1 ? 'now' : '') : 'hide') + '"><div>' + (vis && o.t === 1 ? cell : '') + '</div><div>' + (vis && o.t === 2 ? cell : '') + '</div></div>';
+    }
+    $('rows').innerHTML = h;
+    sp = n > 0 ? parse(ops[n - 1].st) : [];
+    $('state').innerHTML = sp.map(function (p) { return '<span>' + p.k + ': <b class="' + p.c + '">' + p.v + '</b></span>'; }).join('');
+    $('msg').className = 'msg vd ' + tone;
+    $('msg').textContent = text;
+    shown = n; curTone = tone;
+    $('free').style.display = st.free ? 'flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-l]'), function (b) { b.classList.toggle('on', b.getAttribute('data-l') === F.l); });
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-a]'), function (b) { b.classList.toggle('on', b.getAttribute('data-a') === F.a); });
+  }
+  var ctl;
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-l]'), function (b) { b.onclick = function () { F.l = b.getAttribute('data-l'); ctl.render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-a]'), function (b) { b.onclick = function () { F.a = b.getAttribute('data-a'); ctl.render(); }; });
+  ctl = VizSteps.mount({ steps: STEPS.map(function (s) { return { t: s.t, x: s.x, free: s.free, k: s.k, n: s.n, mode: s.mode, tone: s.tone }; }), render: render, onRestart: function () { F = { l: 'rc', a: 'dirty' }; } });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), rows: document.querySelectorAll('#rows .rw:not(.hide)').length, shown: shown, tone: curTone, msg: $('msg').textContent, state: $('state').textContent, free: $('free').style.display, level: F.l, anomaly: F.a }; }, verdict: verdict, setFree: function (l, a) { F.l = l; F.a = a; ctl.render(); } };
+})();
+</script>
+</body>
+</html>

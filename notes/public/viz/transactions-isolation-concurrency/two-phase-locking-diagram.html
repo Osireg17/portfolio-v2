@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two-phase locking: locks held over time</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 196" role="img" aria-label="Two-phase locking: locks held over time"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><line x1="50" y1="20" x2="50" y2="170" stroke="var(--border)"/><line x1="50" y1="170" x2="690" y2="170" stroke="var(--border)"/><text class="m" x="56" y="14" text-anchor="start" style="font-size:10px;">locks held</text><text class="m" x="690" y="186" text-anchor="end" style="font-size:10px;">time: T start → T end</text><path d="M60 170 L60 150 L150 150 L150 125 L240 125 L240 100 L330 100 L330 75 L420 75 L420 100 L480 100 L480 125 L540 125 L540 150 L600 150 L600 170" fill="none" stroke="var(--accent)" stroke-width="2.5"/><text class="" x="190" y="66" text-anchor="middle" style="font-size:11px;">growing phase: acquire locks</text><text class="" x="530" y="66" text-anchor="middle" style="font-size:11px;">shrinking phase: release locks</text><line x1="420" y1="75" x2="420" y2="20" stroke="var(--warn)" stroke-dasharray="4 4"/><text class="" x="420" y="16" text-anchor="middle" style="font-size:11px;">lock point</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

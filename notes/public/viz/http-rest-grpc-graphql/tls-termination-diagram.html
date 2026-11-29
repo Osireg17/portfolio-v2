@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TLS terminates at the load balancer</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 160" role="img" aria-label="TLS terminates at the load balancer"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="50" width="120" height="50" rx="8"/><text class="" x="70.0" y="79.0" text-anchor="middle" style="font-size:12px;">Client</text><rect class="node hot" x="260" y="50" width="180" height="50" rx="8"/><text class="" x="350.0" y="71.0" text-anchor="middle" style="font-size:12px;">Load balancer or CDN</text><text class="m" x="350.0" y="87.0" text-anchor="middle" style="font-size:10px;">TLS terminates here</text><rect class="node" x="580" y="10" width="130" height="40" rx="8"/><text class="" x="645.0" y="34.0" text-anchor="middle" style="font-size:12px;">App server</text><rect class="node" x="580" y="100" width="130" height="40" rx="8"/><text class="" x="645.0" y="124.0" text-anchor="middle" style="font-size:12px;">App server</text><path class="edge" style="opacity:.8;stroke:var(--ok);opacity:1;" d="M130 75L260 75" marker-end="url(#ar)"/><text class="" x="195" y="64" text-anchor="middle" style="font-size:11px;">HTTPS</text><text class="m" x="195" y="92" text-anchor="middle" style="font-size:10px;">encrypted</text><path class="edge" style="opacity:.8;" d="M440 65L580 30" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M440 85L580 120" marker-end="url(#ar)"/><text class="" x="515" y="50" text-anchor="middle" style="font-size:11px;">HTTP</text><text class="m" x="515" y="142" text-anchor="middle" style="font-size:10px;">private network</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

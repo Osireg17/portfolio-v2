@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Push CDN: the origin sends content ahead of time</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 194" role="img" aria-label="Push CDN: the origin sends content ahead of time"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="" x="100" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Origin</text><path class="edge" style="opacity:.8" d="M100 28L100 186"/><text class="" x="360" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Edge</text><path class="edge" style="opacity:.8" d="M360 28L360 186"/><text class="" x="620" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Client</text><path class="edge" style="opacity:.8" d="M620 28L620 186"/><path class="edge" style="opacity:.8;" d="M100 66L360 66" marker-end="url(#ar)"/><text class="" x="230.0" y="58" text-anchor="middle" style="font-size:11px;">push content ahead of time</text><rect x="8" y="74" width="704" height="22" rx="4" fill="var(--surface)" stroke="var(--border)"/><text class="m" x="360.0" y="89" text-anchor="middle" style="font-size:11px;">first request is already a hit</text><path class="edge" style="opacity:.8;" d="M620 126L360 126" marker-end="url(#ar)"/><text class="" x="490.0" y="118" text-anchor="middle" style="font-size:11px;">GET /image.png</text><path class="edge" style="opacity:.8;stroke:var(--ok);opacity:1;" d="M360 156L620 156" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="" x="490.0" y="148" text-anchor="middle" style="font-size:11px;">image from edge cache (hit)</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

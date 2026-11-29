@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Replication, lag and failover</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>svg .node.bad{stroke:var(--bad);stroke-width:2}svg .node.ok{stroke:var(--ok);stroke-width:2}svg text.bad{fill:var(--bad)}svg text.ok{fill:var(--ok)}</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 260" style="margin-top:8px" role="img" aria-label="A client, a leader and two followers showing a write, replication, a stale read and leader failure">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="e-cl" d="M170 130H290" marker-end="url(#ar)"/>
+  <path class="edge" id="e-la" d="M430 110L560 70" marker-end="url(#ar)"/>
+  <path class="edge" id="e-lb" d="M430 150L560 200" marker-end="url(#ar)"/>
+  <path class="edge" id="e-ca" d="M105 90V38H560" marker-end="url(#ar)"/>
+  <text id="l-cl" x="230" y="120" text-anchor="middle" style="font-size:11px"></text>
+  <text id="l-la" x="500" y="78" text-anchor="middle" style="font-size:11px"></text>
+  <text id="l-lb" x="500" y="196" text-anchor="middle" style="font-size:11px"></text>
+  <text id="l-ca" x="330" y="30" text-anchor="middle" style="font-size:11px"></text>
+  <g><rect class="node" id="n-c" x="40" y="90" width="130" height="80" rx="8"/><text x="105" y="118" text-anchor="middle">Client</text><text class="m" id="t-c" x="105" y="140" text-anchor="middle" style="font-size:11px"></text><text class="m" id="t-c2" x="105" y="157" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" id="n-l" x="290" y="90" width="140" height="80" rx="8"/><text id="h-l" x="360" y="114" text-anchor="middle">Leader</text><text id="v-l" x="360" y="136" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" id="s-l" x="360" y="156" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" id="n-a" x="560" y="20" width="140" height="80" rx="8"/><text id="h-a" x="630" y="44" text-anchor="middle">Follower A</text><text id="v-a" x="630" y="66" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" id="s-a" x="630" y="86" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" id="n-b" x="560" y="160" width="140" height="80" rx="8"/><text id="h-b" x="630" y="184" text-anchor="middle">Follower B</text><text id="v-b" x="630" y="206" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" id="s-b" x="630" y="226" text-anchor="middle" style="font-size:11px"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:3.8em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-m="async">Async</button>
+    <button class="btn" data-m="semi">Semi-sync</button>
+    <button class="btn" data-m="sync">Sync</button>
+    <button class="btn primary" id="write">Write v2</button>
+    <button class="btn" id="repl">Replicate</button>
+    <button class="btn" id="rdf">Read from follower A</button>
+    <button class="btn" id="crash">Fail the leader</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Values v1 and v2 are illustrative, not from any real system.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  function S(o) { return Object.assign({ L: 'v1', A: 'v1', B: 'v1', hl: 'Leader', ha: 'Follower A', hb: 'Follower B', sl: '', sa: '', sb: '', dl: '', da: '', db: '', cl: '', la: '', lb: '', ca: '', lcl: '', lla: '', llb: '', lca: '', c: '', c2: '', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'One leader, two followers', x: 'All writes go to the leader. It streams each change to its followers, which apply it and can serve reads. Every node starts with the same value, v1.', s: S({ sl: 'term 1', c: 'value: v1', msg: 'Everything agrees: all three nodes hold v1.', tone: 'ok' }) },
+    { t: 'A write arrives', x: 'The client writes v2. It goes to the leader, which applies it locally. The followers have not heard about it yet. The next two steps differ in whether the leader waits for them before replying.', s: S({ L: 'v2', cl: 'on', lcl: 'write v2', sl: 'term 1', c: 'waiting for ack…', msg: 'Leader holds v2; followers still hold v1.', tone: '' }) },
+    { t: 'Synchronous: wait for followers', x: 'The leader sends the change to the followers and waits for them to confirm before it acknowledges the client. The client is told "done" only when every copy has it.', s: S({ L: 'v2', A: 'v2', B: 'v2', cl: 'ok', la: 'ok', lb: 'ok', lcl: 'ack', lla: 'v2', llb: 'v2', sl: 'term 1', c: 'ack received', c2: 'after the slowest follower', msg: 'No acknowledged write can be lost, but the write is as slow as the slowest follower, and one stuck follower blocks every write.', tone: 'ok' }) },
+    { t: 'Asynchronous: reply immediately', x: 'Now the leader acknowledges as soon as it has written locally and ships the change to the followers in the background. Fast, but the followers are behind. That gap is replication lag.', s: S({ L: 'v2', cl: 'ok', lcl: 'ack at once', la: 'on', lb: 'on', lla: 'v2 in flight', llb: 'v2 in flight', sl: 'term 1', sa: 'behind', sb: 'behind', c: 'ack received', msg: 'The client was told "done" while two of three copies still hold v1.', tone: 'bad' }) },
+    { t: 'Lag causes a stale read', x: 'The user refreshes and the read is sent to follower A, which has not applied v2. They see the old value right after saving. That is a read-your-writes violation.', s: S({ L: 'v2', ca: 'bad', lca: 'read', sl: 'term 1', sa: 'behind', sb: 'behind', c: 'saved v2, reads…', c2: 'sees v1', msg: 'Stale read: the user just wrote v2 but reads v1.', tone: 'bad' }) },
+    { t: 'Fix: read your own writes from the leader', x: 'For data the user just edited, read from the leader for a while after the write (or from a replica known to be caught up). Other reads can still go to followers.', s: S({ L: 'v2', ca: '', cl: 'ok', lcl: 'read', sl: 'term 1', sa: 'behind', sb: 'behind', c: 'saved v2, reads…', c2: 'sees v2', msg: 'Read-your-writes holds: the user sees v2.', tone: 'ok' }) },
+    { t: 'The leader dies before followers catch up', x: 'With asynchronous replication, the leader fails after acknowledging v2 but before shipping it. The only copy of v2 was on the leader.', s: S({ L: 'v2', hl: 'Leader (down)', sl: 'FAILED', dl: 'bad', sa: 'v2 never arrived', sb: 'v2 never arrived', c: 'was told: saved', msg: 'The acknowledged write exists only on a dead node.', tone: 'bad' }) },
+    { t: 'Failover and fencing', x: 'The followers detect the failure by timeout and elect the most up-to-date one by majority vote; here A becomes leader with term 2. v2 is gone: an acknowledged write was lost. If the old leader returns with term 1, it sees the higher term and steps down, so there is no split brain.', s: S({ L: 'v2', hl: 'Old leader (down)', sl: 'term 1, fenced', dl: 'bad', A: 'v1', ha: 'New leader', sa: 'term 2', da: 'ok', c: 'reads v1', c2: 'v2 is lost', msg: 'Writes lost, but exactly one leader. Timeout choice: too short causes needless failovers, too long means a longer outage.', tone: 'bad' }) },
+    { t: 'Semi-synchronous: wait for one follower', x: 'The usual compromise. The leader waits for one follower, here A, and lets the rest catch up later. There are always at least two copies of an acknowledged write.', s: S({ L: 'v2', A: 'v2', cl: 'ok', lcl: 'ack', la: 'ok', lb: 'on', lla: 'v2', llb: 'v2 in flight', sl: 'term 1', sb: 'behind', c: 'ack received', msg: 'If the leader dies now, A has v2 and can be elected. The slow follower B does not block writes.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Pick a mode, press Write v2, then try Read from follower A before pressing Replicate, and Fail the leader before and after replication. Compare what each mode loses.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree(keep) {
+    var m = keep ? F.mode : 'async';
+    F = { mode: m, L: 'v1', A: 'v1', B: 'v1', acked: false, wrote: false, down: false, read: '', msg: 'Choose a mode and press Write v2.', tone: '' };
+  }
+  initFree();
+  function freeState() {
+    var s = S({ L: F.L, A: F.A, B: F.B, sl: 'term 1', msg: F.msg, tone: F.tone });
+    if (F.wrote) { s.cl = 'ok'; s.lcl = F.acked ? 'ack' : 'write v2'; s.c = F.acked ? 'ack received' : 'waiting…'; }
+    if (F.wrote && F.A === 'v1') s.sa = 'behind';
+    if (F.wrote && F.B === 'v1') s.sb = 'behind';
+    if (F.read) { s.ca = F.read === 'v1' && F.wrote ? 'bad' : 'ok'; s.lca = 'read'; s.c2 = 'read ' + F.read; }
+    if (F.down) { s.hl = 'Leader (down)'; s.sl = 'FAILED'; s.dl = 'bad'; s.cl = ''; s.lcl = ''; }
+    if (F.down && F.newLeader) { s['h' + F.newLeader.toLowerCase()] = 'New leader'; s['s' + F.newLeader.toLowerCase()] = 'term 2'; s['d' + F.newLeader.toLowerCase()] = 'ok'; }
+    return s;
+  }
+  function render(i, st) {
+    var s = st.free ? freeState() : st.s, k, all = svg.querySelectorAll('.edge');
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    if (s.cl) $('e-cl').classList.add(s.cl); if (s.la) $('e-la').classList.add(s.la); if (s.lb) $('e-lb').classList.add(s.lb); if (s.ca) $('e-ca').classList.add(s.ca);
+    $('l-cl').textContent = s.lcl; $('l-la').textContent = s.lla; $('l-lb').textContent = s.llb; $('l-ca').textContent = s.lca;
+    ['l', 'a', 'b'].forEach(function (n) {
+      var u = n.toUpperCase();
+      $('h-' + n).textContent = s['h' + n]; $('v-' + n).textContent = n === 'l' ? s.L : s[u]; $('s-' + n).textContent = s['s' + n];
+      $('n-' + n).setAttribute('class', 'node' + (s['d' + n] ? ' ' + s['d' + n] : ''));
+      $('v-' + n).setAttribute('class', s['d' + n] === 'bad' ? 'bad' : '');
+    });
+    $('t-c').textContent = s.c; $('t-c2').textContent = s.c2;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) { b.classList.toggle('on', b.getAttribute('data-m') === F.mode); });
+    $('write').disabled = F.wrote || F.down;
+    $('repl').disabled = !F.wrote || F.down || (F.A === 'v2' && F.B === 'v2');
+    $('rdf').disabled = F.down && !F.newLeader;
+    $('crash').disabled = F.down;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) {
+    b.onclick = function () { initFree(); F.mode = b.getAttribute('data-m'); F.msg = 'Mode set. Press Write v2.'; ctl.render(); };
+  });
+  $('write').onclick = function () {
+    F.wrote = true; F.L = 'v2'; F.acked = true;
+    if (F.mode === 'async') { F.msg = 'Acknowledged at once. Both followers still hold v1.'; F.tone = 'bad'; }
+    else if (F.mode === 'semi') { F.A = 'v2'; F.msg = 'Acknowledged after follower A confirmed. B is still behind.'; F.tone = 'ok'; }
+    else { F.A = 'v2'; F.B = 'v2'; F.msg = 'Acknowledged after both followers confirmed. Slower, but every copy has v2.'; F.tone = 'ok'; }
+    ctl.render();
+  };
+  $('repl').onclick = function () { F.A = 'v2'; F.B = 'v2'; F.msg = 'The followers caught up: all copies hold v2.'; F.tone = 'ok'; ctl.render(); };
+  $('rdf').onclick = function () {
+    var v = F.A; F.read = v;
+    F.msg = (F.wrote && v === 'v1') ? 'Follower A returned v1 although the write of v2 was acknowledged: a stale read (read-your-writes violated).' : 'Follower A returned ' + v + '.';
+    F.tone = (F.wrote && v === 'v1') ? 'bad' : 'ok'; ctl.render();
+  };
+  $('crash').onclick = function () {
+    F.down = true; F.read = '';
+    var best = F.A === 'v2' ? 'A' : (F.B === 'v2' ? 'B' : 'A'); F.newLeader = best;
+    if (F.wrote && F[best] !== 'v2') { F.L = 'v2'; F.msg = 'Failover: ' + best + ' becomes leader (term 2) holding v1. The acknowledged v2 is lost.'; F.tone = 'bad'; }
+    else if (F.wrote) { F.msg = 'Failover: ' + best + ' becomes leader (term 2) and still has v2. The acknowledged write survived.'; F.tone = 'ok'; }
+    else { F.msg = 'Failover: ' + best + ' becomes leader (term 2). Nothing was lost because no write had been acknowledged.'; F.tone = 'ok'; }
+    ctl.render();
+  };
+  $('reset').onclick = function () { initFree(true); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { initFree(); } });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), msg: $('msg').textContent, L: $('v-l').textContent, A: $('v-a').textContent, B: $('v-b').textContent, hl: $('h-l').textContent, ha: $('h-a').textContent, ecl: $('e-cl').getAttribute('class'), eca: $('e-ca').getAttribute('class'), c2: $('t-c2').textContent, free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

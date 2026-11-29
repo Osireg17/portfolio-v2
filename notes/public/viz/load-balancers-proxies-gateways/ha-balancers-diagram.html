@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two balancers in different zones: active-active or active-standby</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 218" role="img" aria-label="Two balancers in different zones: active-active or active-standby"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="m" x="180" y="16" text-anchor="middle" style="font-size:12px;">Zone A</text><text class="m" x="540" y="16" text-anchor="middle" style="font-size:12px;">Zone B</text><rect class="node hot" x="100" y="26" width="160" height="50" rx="8"/><text class="" x="180.0" y="47.0" text-anchor="middle" style="font-size:12px;">Load balancer A</text><text class="m" x="180.0" y="63.0" text-anchor="middle" style="font-size:10px;">active</text><rect class="node" x="460" y="26" width="160" height="50" rx="8"/><text class="" x="540.0" y="47.0" text-anchor="middle" style="font-size:12px;">Load balancer B</text><text class="m" x="540.0" y="63.0" text-anchor="middle" style="font-size:10px;">active or on standby</text><rect class="node" x="250" y="120" width="220" height="44" rx="8"/><text class="" x="360.0" y="146.0" text-anchor="middle" style="font-size:12px;">Servers</text><path class="edge" style="opacity:.8;" d="M180 76L320 120" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M540 76L400 120" marker-end="url(#ar)" stroke-dasharray="5 4"/><rect class="node" x="280" y="176" width="160" height="30" rx="8" stroke-dasharray="5 4"/><text class="" x="360.0" y="195.0" text-anchor="middle" style="font-size:12px;">Fails: B takes all traffic</text><path d="M110 26L250 76M250 26L110 76" stroke="none"/></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

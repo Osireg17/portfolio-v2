@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Serverless, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 280" style="margin-top:8px" role="img" aria-label="A web app calling an API gateway, which invokes serverless functions that use an external API and database">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <rect x="8" y="8" width="130" height="264" rx="10" fill="none" stroke="var(--border)" stroke-dasharray="6 5"/>
+  <rect x="160" y="8" width="552" height="264" rx="10" fill="none" stroke="var(--border)" stroke-dasharray="6 5"/>
+  <text class="m" x="73" y="26" text-anchor="middle" style="font-size:11px">client</text>
+  <text class="m" x="436" y="26" text-anchor="middle" style="font-size:11px">run by the provider</text>
+  <path class="edge" id="a1" d="M118 140H198" marker-end="url(#ar)"/>
+  <path class="edge" id="a2" d="M278 120L360 66" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="a3" d="M290 140H388" marker-end="url(#ar)"/>
+  <path class="edge" id="a4" d="M278 160L360 214" marker-end="url(#ar)"/>
+  <path class="edge" id="a5" d="M520 140H590" marker-end="url(#ar)"/>
+  <path class="edge" id="a6" d="M520 224H590" marker-end="url(#ar)"/>
+  <g id="n-web"><rect class="node" x="22" y="112" width="96" height="56" rx="8"/><text x="70" y="145" text-anchor="middle">Web app</text></g>
+  <g id="n-gw"><rect class="node" x="200" y="112" width="90" height="56" rx="8"/><text x="245" y="136" text-anchor="middle">API</text><text x="245" y="152" text-anchor="middle">gateway</text></g>
+  <g id="n-auth"><rect class="node" x="362" y="40" width="130" height="50" rx="8"/><text x="427" y="62" text-anchor="middle">Authorizer</text><text class="m" id="auth-s" x="427" y="78" text-anchor="middle" style="font-size:10px"></text></g>
+  <g id="n-content"><rect class="node" x="392" y="112" width="130" height="56" rx="8"/><text x="457" y="134" text-anchor="middle">Content service</text><text class="m" id="content-s" x="457" y="154" text-anchor="middle" style="font-size:10px"></text></g>
+  <g id="n-user"><rect class="node" x="362" y="196" width="130" height="56" rx="8"/><text x="427" y="218" text-anchor="middle">User service</text><text class="m" id="user-s" x="427" y="238" text-anchor="middle" style="font-size:10px"></text></g>
+  <g id="n-ext"><rect class="node" x="594" y="112" width="106" height="56" rx="8"/><text x="647" y="134" text-anchor="middle">External API</text></g>
+  <g id="n-db"><rect class="node" x="594" y="196" width="106" height="56" rx="8"/><text x="647" y="224" text-anchor="middle">External DB</text></g>
+</svg>
+<div id="costbox" style="display:none">
+  <svg id="chart" viewBox="0 0 720 150" style="margin-top:6px" role="img" aria-label="Illustrative chart of serverless cost rising with traffic against a flat always-on server cost"></svg>
+  <div class="bar"><label class="ctl">Traffic <input type="range" id="tr" min="0" max="100" value="20"><b id="trv" style="min-width:4em"></b></label><span class="msg" id="cmsg"></span></div>
+</div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The cost chart uses illustrative numbers, only to show the shape of the trade-off.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  // fn: state label for each function: '' idle, 'cold start' or 'warm' while invoked, 'scaled to zero'.
+  var STEPS = [
+    { t: 'You deploy functions, not servers', x: 'In a serverless design the provider runs, scales and patches the servers. You deploy small stateless functions and use managed services. Here a web app talks to an API gateway, which invokes functions behind it.', e: [], f: { auth: 'idle', content: 'idle', user: 'idle' } },
+    { t: 'A trigger arrives', x: 'Functions run in response to triggers: an HTTP call through an API gateway here, but also a file upload, a database change, a queue message or a schedule. The web app’s request reaches the gateway.', e: [['a1', 'on']], f: { auth: 'idle', content: 'idle', user: 'idle' } },
+    { t: 'The authorizer function runs', x: 'The gateway first invokes an authorizer function to check who is calling. It runs only for as long as the check takes, and you pay only for that.', e: [['a1', 'on'], ['a2', 'on']], f: { auth: 'run', content: 'idle', user: 'idle' } },
+    { t: 'The content function runs', x: 'If the caller is allowed, the gateway routes the request to the content service function, which calls an external API and returns the result. The function is stateless: anything it needs to remember lives elsewhere.', e: [['a1', 'ok'], ['a2', 'ok'], ['a3', 'ok'], ['a5', 'ok']], f: { auth: 'run', content: 'run', user: 'idle' } },
+    { t: 'State lives outside the function', x: 'A different request goes to the user service function, which reads and writes an external database. Functions keep no state of their own, so any instance can serve any request and the platform can run as many as needed.', e: [['a1', 'ok'], ['a2', 'ok'], ['a4', 'ok'], ['a6', 'ok']], f: { auth: 'run', content: 'idle', user: 'run' } },
+    { t: 'Scale to zero, and cold starts', x: 'When nothing is calling, the functions scale to zero and cost nothing. The price is that the first call after a quiet spell hits a cold start, extra latency while an instance is created. Provisioned concurrency and small packages reduce it.', e: [], f: { auth: 'zero', content: 'zero', user: 'cold' } },
+    { t: 'Pay per use versus always on', x: 'You pay per invocation and per duration, so the bill follows traffic. That is cheap for spiky or low traffic, but at a steady high load an always-on container or server costs less. Move the slider to find the crossover. The numbers are illustrative.', e: [], f: { auth: 'idle', content: 'idle', user: 'idle' }, cost: true },
+    { t: 'Watch out for', x: 'Cold starts; thousands of concurrent functions overwhelming a relational database’s connections (use a connection proxy); long jobs hitting time limits; debugging without SSH (use tracing and central logs); many moving parts (use infrastructure as code). It fits image processing on upload, webhooks, scheduled jobs and spiky APIs, and fits poorly for latency-critical hot paths or long-running, steady, high-throughput work.', e: [], f: { auth: 'idle', content: 'idle', user: 'idle' } }
+  ];
+  var LAST = STEPS.length - 1, ctl;
+  var LABEL = { idle: '', run: 'running', zero: 'scaled to zero', cold: 'cold start' };
+
+  function chart() {
+    var t = +$('tr').value, h = '', x0 = 50, x1 = 690, y0 = 20, y1 = 120, SERVER = 40, RATE = 0.8; // illustrative: server cost flat, serverless cost grows with traffic
+    function X(v) { return x0 + v / 100 * (x1 - x0); } function Y(c) { return y1 - c / 100 * (y1 - y0); }
+    var cross = SERVER / RATE;
+    h += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + y1 + '" y2="' + y1 + '" stroke="var(--border)"/><line x1="' + x0 + '" x2="' + x0 + '" y1="' + y0 + '" y2="' + y1 + '" stroke="var(--border)"/>';
+    h += '<line x1="' + X(0) + '" y1="' + Y(SERVER) + '" x2="' + X(100) + '" y2="' + Y(SERVER) + '" stroke="var(--muted)" stroke-width="2.5"/><text class="m" x="' + (x1 - 4) + '" y="' + (Y(SERVER) - 6) + '" text-anchor="end">always-on server (flat)</text>';
+    h += '<line x1="' + X(0) + '" y1="' + Y(0) + '" x2="' + X(100) + '" y2="' + Y(Math.min(100, RATE * 100)) + '" stroke="var(--accent)" stroke-width="2.5"/><text style="fill:var(--accent)" x="' + (X(cross) - 6) + '" y="' + (Y(RATE * cross) - 16) + '" text-anchor="end">serverless (per use)</text>';
+    h += '<line x1="' + X(cross) + '" x2="' + X(cross) + '" y1="' + y0 + '" y2="' + y1 + '" stroke="var(--warn)" stroke-dasharray="4 4"/><text class="m" x="' + (X(cross) + 4) + '" y="' + (y0 + 10) + '">crossover</text>';
+    h += '<circle cx="' + X(t) + '" cy="' + Y(RATE * t) + '" r="6" fill="var(--accent)"/><circle cx="' + X(t) + '" cy="' + Y(SERVER) + '" r="6" fill="var(--muted)"/>';
+    h += '<text class="m" x="' + x0 + '" y="144">traffic &rarr;</text><text class="m" x="' + (x0 + 4) + '" y="' + (y0 + 8) + '">cost</text>';
+    $('chart').innerHTML = h;
+    $('trv').textContent = t + '%';
+    var cheaper = RATE * t < SERVER ? 'Serverless is cheaper at this traffic.' : 'The always-on server is cheaper at this traffic.';
+    $('cmsg').className = 'msg ' + (RATE * t < SERVER ? 'ok' : 'bad'); $('cmsg').textContent = cheaper;
+    return { sless: RATE * t, server: SERVER, cross: cross };
+  }
+  function render(i, st) {
+    var all = svg.querySelectorAll('.edge'), k;
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    st.e.forEach(function (e) { svg.querySelector('#' + e[0]).classList.add(e[1]); });
+    ['auth', 'content', 'user'].forEach(function (f) {
+      var r = svg.querySelector('#n-' + f + ' .node'), s = st.f[f];
+      r.style.stroke = s === 'run' ? 'var(--ok)' : s === 'cold' ? 'var(--warn)' : ''; r.style.opacity = s === 'zero' ? '0.45' : '';
+      $(f + '-s').textContent = LABEL[s];
+    });
+    $('costbox').style.display = st.cost ? 'block' : 'none';
+    if (st.cost) chart();
+  }
+  $('tr').oninput = function () { chart(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var lit = {}; svg.querySelectorAll('.edge').forEach(function (e) { ['on', 'ok', 'bad'].forEach(function (c) { if (e.classList.contains(c)) lit[e.id] = c; }); });
+      return { i: ctl.index(), lit: lit, labels: [$('auth-s').textContent, $('content-s').textContent, $('user-s').textContent], cost: $('costbox').style.display, cmsg: $('cmsg').textContent };
+    }
+  };
+})();
+</script>
+</body>
+</html>

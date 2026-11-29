@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inside a DBMS: following a query</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text" style="min-height:5.9em"></p></div>
+<svg id="svg" viewBox="0 0 680 570" style="margin-top:8px" role="img" aria-label="DBMS architecture: client, transport, query processor, optimiser, execution engine and a storage engine containing transaction manager, lock manager, access methods, buffer manager and recovery manager"></svg>
+<div class="msg" id="msg" style="min-height:2.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn on" data-m="read">SELECT query</button>
+    <button class="btn" data-m="write">UPDATE transaction</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Simplified: real systems interleave locking, logging, caching and access methods rather than running a fixed sequence.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg';
+  var N = {
+    client: ['Client / application', 225, 10, 230, 40],
+    transport: ['Transport subsystem', 225, 72, 230, 40],
+    parser: ['Query processor', 225, 134, 230, 40],
+    optimizer: ['Query optimiser', 225, 196, 230, 40],
+    executor: ['Execution engine', 225, 258, 230, 40],
+    storage: ['Storage engine', 225, 320, 230, 40],
+    txn: ['Transaction manager', 22, 400, 199, 42],
+    locks: ['Concurrency manager', 242, 400, 199, 42],
+    access: ['Access methods', 462, 400, 199, 42],
+    buffer: ['Buffer manager', 123, 480, 200, 42],
+    recovery: ['Recovery manager / WAL', 358, 480, 200, 42]
+  };
+  var D = {
+    client: 'Sends SQL over a database connection. Receives result rows or the transaction outcome.',
+    transport: 'Manages connections, receives SQL requests and sends responses. Distributed DBMSs may communicate with other nodes.',
+    parser: 'Parses and validates SQL, resolves names and types, and applies access and privilege checks.',
+    optimizer: 'Uses statistics and cost estimates to choose access paths, join order and an execution plan. EXPLAIN shows the plan. The optimiser decides how; the storage engine does it.',
+    executor: 'Runs the plan operators, coordinates local or distributed operations, and builds the result.',
+    storage: 'Reads or modifies physical data through access methods, caching, logging and concurrency control.',
+    txn: 'Coordinates transaction boundaries, isolation rules and commit or rollback; works with concurrency control and recovery.',
+    locks: 'Coordinates concurrent access using locks or other mechanisms such as MVCC, depending on the database.',
+    access: 'Finds or modifies records via B-trees, LSM structures, heap files or other on-disk layouts.',
+    buffer: 'Caches data pages in RAM and fetches or evicts pages as needed, reducing disk I/O.',
+    recovery: 'Records recovery information such as write-ahead log entries, supporting crash recovery and durable commits.'
+  };
+  var PATH = {
+    read: ['client', 'transport', 'parser', 'optimizer', 'executor', 'storage', 'access', 'buffer'],
+    write: ['client', 'transport', 'parser', 'optimizer', 'executor', 'storage', 'txn', 'locks', 'access', 'buffer', 'recovery']
+  };
+  var EDGES = [['client', 'transport'], ['transport', 'parser'], ['parser', 'optimizer'], ['optimizer', 'executor'], ['executor', 'storage'],
+    ['storage', 'txn'], ['storage', 'locks'], ['storage', 'access'], ['storage', 'buffer'], ['storage', 'recovery']];
+  var STEPS = PATH.read.map(function (k, i) {
+    return { t: N[k][0], x: (i === 0 ? 'Follow a SELECT query through the engine. ' : '') + D[k], k: k };
+  });
+  STEPS.push({ t: 'Your turn', x: 'Switch between a SELECT and an UPDATE transaction. Green boxes are the components the query touches. The UPDATE adds the transaction manager, locking and the write-ahead log, because it changes data.', free: true });
+  var mode = 'read', cur = '', lit = [];
+  function el(tag, a, parent, txt) { var e = document.createElementNS(NS, tag); for (var k in a) e.setAttribute(k, a[k]); if (txt !== undefined) e.textContent = txt; parent.appendChild(e); return e; }
+  function center(k) { var n = N[k]; return [n[1] + n[3] / 2, n[2]]; }
+  function draw() {
+    var svg = $('svg'), on = {};
+    svg.innerHTML = '';
+    lit.forEach(function (k) { on[k] = true; });
+    EDGES.forEach(function (e) {
+      var a = N[e[0]], b = N[e[1]], x1 = a[1] + a[3] / 2, y1 = a[2] + a[4], x2 = b[1] + b[3] / 2, y2 = b[2];
+      if (e[0] === 'storage' && b[2] > 460) { y1 = 360; }
+      var p = el('path', { d: 'M' + x1 + ' ' + y1 + ' C' + x1 + ' ' + (y1 + 22) + ' ' + x2 + ' ' + (y2 - 18) + ' ' + x2 + ' ' + y2, 'class': 'edge' + (on[e[0]] && on[e[1]] ? ' ok' : '') }, svg);
+    });
+    Object.keys(N).forEach(function (k) {
+      var n = N[k], g = el('g', {}, svg);
+      el('rect', { 'class': 'node' + (k === cur ? ' hot' : ''), x: n[1], y: n[2], width: n[3], height: n[4], rx: 8, style: on[k] ? 'stroke:var(--ok);stroke-width:2.4' : '' }, g);
+      el('text', { x: n[1] + n[3] / 2, y: n[2] + n[4] / 2 + 4, 'text-anchor': 'middle', style: k === cur ? 'font-weight:700' : '' }, g, n[0]);
+    });
+  }
+  function render(i, st) {
+    if (st.free) { cur = ''; lit = PATH[mode].slice(); $('msg').textContent = mode === 'read' ? 'SELECT: ' + lit.length + ' components. No transaction manager, locks or WAL needed to read here.' : 'UPDATE: ' + lit.length + ' components, including the transaction manager, locking and the write-ahead log.'; }
+    else { cur = st.k; lit = PATH.read.slice(0, i + 1); $('msg').textContent = 'Components used so far: ' + lit.length + ' of ' + PATH.read.length + ' on the SELECT path.'; }
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) { b.classList.toggle('on', b.getAttribute('data-m') === mode); });
+    draw();
+  }
+  var ctl;
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) { b.onclick = function () { mode = b.getAttribute('data-m'); ctl.render(); }; });
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { mode = 'read'; } });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), cur: cur, lit: lit.slice(), mode: mode, msg: $('msg').textContent, free: $('free').style.display, ok: $('svg').querySelectorAll('rect[style*="--ok"]').length }; } };
+})();
+</script>
+</body>
+</html>

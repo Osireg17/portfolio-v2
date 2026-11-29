@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token bucket, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  .dots { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border); background: transparent; padding: 0; cursor: pointer; }
+  .dot.done { background: var(--border); }
+  .dot.now { border-color: var(--accent); background: var(--accent); }
+  .count { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .story h3 { margin: 0 0 4px; font-size: 16px; }
+  .story p { margin: 0; min-height: 4.4em; }
+  .scene { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; margin-top: 10px; }
+  .bucketbox { border: 2px solid var(--border); border-top: 0; border-radius: 0 0 12px 12px; padding: 10px 12px; display: flex; gap: 6px; }
+  .pop { animation: pop 0.45s ease-out; }
+  @keyframes pop { 0% { transform: scale(1.6); } 100% { transform: scale(1); } }
+  .clock { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .chips { min-height: 3.2em; }
+  .chip { display: inline-block; padding: 1px 9px; margin: 2px 3px 2px 0; border-radius: 12px; font-weight: 600; font-size: 12px; border: 1px solid; }
+  .chip.ok { color: var(--ok); border-color: var(--ok); }
+  .chip.bad { color: var(--bad); border-color: var(--bad); }
+  .chip.wait { color: var(--muted); border-color: var(--border); border-style: dashed; }
+  .chip.old { opacity: 0.4; }
+  .nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="scene">
+  <div>
+    <div class="muted" style="font-size:12px;margin-bottom:4px" id="tcount"></div>
+    <div class="bucketbox" id="bucket"></div>
+  </div>
+  <div>
+    <div class="clock" id="clock"></div>
+    <div class="chips" id="chips"></div>
+    <div class="stats" style="margin:6px 0 0">
+      <div class="stat">Accepted<b class="ok" id="acc">0</b></div>
+      <div class="stat">Dropped<b class="bad" id="drop">0</b></div>
+    </div>
+  </div>
+</div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span id="free" hidden style="display:none;gap:8px">
+    <button class="btn" id="send">Send request</button>
+    <button class="btn" id="wait">Wait 1 s</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Capacity is 5 tokens and the refill is 1 token per second. On the last step you drive it yourself.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var CAP = 5;
+  var STEPS = [
+    { t: 'The bucket', x: 'A bucket holds up to 5 tokens. One new token drops in every second, and the bucket never holds more than 5. It starts full.', ev: [] },
+    { t: 'A request arrives', x: 'Every request must take one token. A token is available, so request A is accepted.', ev: [['req', 'A']] },
+    { t: 'A burst', x: 'Four more requests arrive at the same instant. There are 4 tokens left, so all four are accepted. Capacity sets the largest burst: 5 requests in one moment.', ev: [['req', 'B'], ['req', 'C'], ['req', 'D'], ['req', 'E']] },
+    { t: 'The bucket is empty', x: 'Request F arrives straight afterwards. There are no tokens left, so it is dropped.', ev: [['req', 'F']] },
+    { t: 'Time passes', x: 'Two seconds go by with no traffic. Two tokens drip back in.', ev: [['wait', 2]] },
+    { t: 'Back to normal', x: 'Requests G and H are accepted using the two new tokens.', ev: [['req', 'G'], ['req', 'H']] },
+    { t: 'The sustained rate', x: 'One more second gives one token, so request I is accepted. An immediate request J is dropped. Refilling 1 token per second means about 1 request per second over time.', ev: [['wait', 1], ['req', 'I'], ['req', 'J']] },
+    { t: 'A quiet period', x: 'Seven quiet seconds would add 7 tokens, but the bucket is capped at 5. Unused tokens do not pile up beyond capacity.', ev: [['wait', 7]] },
+    { t: 'Your turn', x: 'tokens = min(capacity, tokens + refill_rate × elapsed). Capacity controls the burst; the refill rate controls the sustained rate. Send requests and let time pass to see it for yourself.', ev: [], free: true }
+  ];
+  var LAST = STEPS.length - 1, i = 0, extra = [], nextId = 0;
+
+  function name(n) { return n < 16 ? String.fromCharCode(75 + n) : 'R' + (n - 15); } // K, L, M ...
+  function apply(st, ev, step) {
+    ev.forEach(function (e) {
+      if (e[0] === 'wait') {
+        st.t += e[1]; st.tokens = Math.min(CAP, st.tokens + e[1]); st.log.push({ k: 'wait', s: e[1], step: step });
+      } else {
+        var ok = st.tokens >= 1;
+        if (ok) { st.tokens--; st.acc++; } else st.drop++;
+        st.log.push({ k: 'req', id: e[1], ok: ok, step: step });
+      }
+    });
+  }
+  function stateAt(n) {
+    var st = { tokens: CAP, t: 0, acc: 0, drop: 0, log: [], before: CAP };
+    for (var k = 0; k <= n; k++) {
+      if (k === n) st.before = st.tokens;
+      apply(st, STEPS[k].ev, k);
+    }
+    if (n === LAST) apply(st, extra, LAST + 1);
+    return st;
+  }
+  function render(flash) {
+    var s = stateAt(i), st = STEPS[i], h = '', k;
+    $('title').textContent = (i + 1) + '. ' + st.t;
+    $('text').textContent = st.x;
+    for (k = 0; k < STEPS.length; k++) h += '<button class="dot ' + (k === i ? 'now' : k < i ? 'done' : '') + '" data-k="' + k + '" aria-label="Go to step ' + (k + 1) + '"></button>';
+    $('dots').innerHTML = h + '<span class="count">step ' + (i + 1) + ' of ' + STEPS.length + '</span>';
+    var lo = Math.min(s.before, s.tokens), hi = Math.max(s.before, s.tokens);
+    h = '';
+    for (k = 0; k < CAP; k++) {
+      h += '<div class="tok' + (flash && k >= lo && k < hi ? ' pop' : '') + '" style="--f:' + (k < s.tokens ? 1 : 0) + '"></div>';
+    }
+    $('bucket').innerHTML = h;
+    $('tcount').textContent = 'tokens: ' + s.tokens + ' / ' + CAP;
+    $('clock').textContent = 'time: ' + s.t + ' s';
+    h = '';
+    s.log.forEach(function (e) {
+      var old = e.step < i || (i === LAST && e.step > LAST ? false : e.step < i) ? ' old' : '';
+      if (e.k === 'wait') h += '<span class="chip wait' + old + '">+' + e.s + ' s</span>';
+      else h += '<span class="chip ' + (e.ok ? 'ok' : 'bad') + old + '">' + e.id + (e.ok ? ' ✓' : ' ✗') + '</span>';
+    });
+    $('chips').innerHTML = h || '<span class="muted">No requests yet.</span>';
+    $('acc').textContent = s.acc; $('drop').textContent = s.drop;
+    $('back').disabled = i === 0; $('next').disabled = i === LAST;
+    $('free').style.display = i === LAST ? 'inline-flex' : 'none';
+  }
+  function go(n) { n = Math.max(0, Math.min(LAST, n)); var moved = n !== i; i = n; render(moved); }
+  $('next').onclick = function () { go(i + 1); };
+  $('back').onclick = function () { go(i - 1); };
+  $('restart').onclick = function () { extra = []; nextId = 0; i = 0; render(false); };
+  $('dots').onclick = function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-k'); if (k !== null && k !== undefined) go(+k); };
+  $('send').onclick = function () { extra.push(['req', name(nextId++)]); render(true); };
+  $('wait').onclick = function () { extra.push(['wait', 1]); render(true); };
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight') go(i + 1); else if (e.key === 'ArrowLeft') go(i - 1);
+  });
+  window.__viz = { go: go, state: function () { var s = stateAt(i); return { i: i, tokens: s.tokens, t: s.t, acc: s.acc, drop: s.drop }; } };
+  render(false);
+})();
+</script>
+</body>
+</html>

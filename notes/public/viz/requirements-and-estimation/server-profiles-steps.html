@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Server resource profiles, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 270" style="margin-top:8px" role="img" aria-label="Resource demand of web, application and storage servers across RAM, processor and hard drive"></svg>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-a="0">Web</button>
+    <button class="btn" data-a="1">Application</button>
+    <button class="btn" data-a="2">Storage</button>
+    <button class="btn" data-a="-1">All</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Bars show how heavily each server type leans on RAM, processor and hard drive.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var TYPES = [
+    { name: 'Web server', lv: [0, 2, 0], hot: 1 },          // RAM low, processor high, drive low
+    { name: 'Application server', lv: [2, 1, 1], hot: 0 },  // RAM high, processor medium, drive medium
+    { name: 'Storage server', lv: [0, 1, 2], hot: 2 }       // RAM low, processor medium, drive high
+  ];
+  var RES = ['RAM', 'Processor', 'Hard drive'], LEVEL = ['Low', 'Medium', 'High'], HEIGHT = [36, 72, 112];
+  var COLOUR = ['var(--ok)', 'var(--accent)', 'var(--muted)'];
+  var STEPS = [
+    { t: 'Three kinds of server', x: 'Servers in a datacenter do different jobs, so they lean on different resources. Each chart shows how heavily one server type uses RAM, the processor and the hard drive.', a: -1, hot: false },
+    { t: 'Web servers are CPU-heavy', x: 'A web server’s demand on the processor is high, while RAM and disk stay low. If you are estimating web servers, count CPU.', a: 0, hot: true },
+    { t: 'Application servers need RAM', x: 'An application server needs lots of RAM, with medium processor and disk use. Memory is what you size these by.', a: 1, hot: true },
+    { t: 'Storage servers need disk', x: 'A storage server is dominated by the hard drive, with medium processor use and little RAM. Capacity and disk throughput are what matter.', a: 2, hot: true },
+    { t: 'Size by the bottleneck', x: 'When you estimate how many servers a tier needs, divide the load by the capacity of its bottleneck resource: CPU for web, RAM for application, disk for storage.', a: -1, hot: true },
+    { t: 'Your turn', x: 'Pick a server type to focus on it, or choose All to compare them. The outlined bar is the bottleneck.', free: true, a: -1, hot: true }
+  ];
+  var LAST = STEPS.length - 1, freeA = -1, ctl;
+
+  function draw(active, hot) {
+    var h = '';
+    TYPES.forEach(function (ty, p) {
+      var x0 = 10 + p * 240, on = active === -1 || active === p, base = 205;
+      h += '<g opacity="' + (on ? 1 : 0.28) + '">';
+      h += '<rect x="' + x0 + '" y="6" width="220" height="256" rx="10" fill="none" stroke="' + (active === p ? 'var(--accent)' : 'var(--border)') + '" stroke-width="' + (active === p ? 2 : 1) + '"/>';
+      h += '<text x="' + (x0 + 110) + '" y="28" text-anchor="middle" font-weight="600">' + ty.name + '</text>';
+      h += '<line x1="' + (x0 + 14) + '" x2="' + (x0 + 206) + '" y1="' + base + '" y2="' + base + '" stroke="var(--border)"/>';
+      ty.lv.forEach(function (lv, r) {
+        var bx = x0 + 30 + r * 60, bh = HEIGHT[lv], isHot = hot && on && ty.hot === r;
+        h += '<rect x="' + bx + '" y="' + (base - bh) + '" width="40" height="' + bh + '" rx="3" fill="' + COLOUR[r] + '"' +
+             (isHot ? ' stroke="var(--text)" stroke-width="2.5"' : '') + '/>';
+        h += '<text x="' + (bx + 20) + '" y="' + (base - bh - 6) + '" text-anchor="middle" class="m">' + LEVEL[lv] + '</text>';
+        h += '<text x="' + (bx + 20) + '" y="' + (base + 18) + '" text-anchor="middle" style="font-size:11px">' + RES[r] + '</text>';
+        if (isHot && on) h += '<text x="' + (bx + 20) + '" y="' + (base + 34) + '" text-anchor="middle" style="fill:var(--accent);font-size:11px;font-weight:600">bottleneck</text>';
+      });
+      h += '</g>';
+    });
+    $('svg').innerHTML = h;
+  }
+  function render(i, st) {
+    draw(st.free ? freeA : st.a, st.hot);
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-a]'), function (b) { b.classList.toggle('on', +b.getAttribute('data-a') === freeA); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-a]'), function (b) {
+    b.onclick = function () { freeA = +b.getAttribute('data-a'); ctl.render(); };
+  });
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { freeA = -1; } });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var panels = $('svg').querySelectorAll('g'), op = [], hots = $('svg').querySelectorAll('rect[stroke-width="2.5"]').length;
+      Array.prototype.forEach.call(panels, function (g) { op.push(+g.getAttribute('opacity')); });
+      return { i: ctl.index(), opacity: op, hotBars: hots, text: $('svg').textContent };
+    }
+  };
+})();
+</script>
+</body>
+</html>

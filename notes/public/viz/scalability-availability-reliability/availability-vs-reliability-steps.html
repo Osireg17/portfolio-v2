@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Availability versus reliability, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 300" style="margin-top:8px" role="img" aria-label="Chart with reliability on the horizontal axis and availability on the vertical axis"></svg>
+<div class="stats" style="margin-top:4px">
+  <div class="stat">MTBF<b id="mtbf">&ndash;</b></div>
+  <div class="stat">MTTR<b id="mttr">&ndash;</b></div>
+  <div class="stat">Availability<b id="av">&ndash;</b></div>
+  <div class="stat">Downtime / year<b id="dt">&ndash;</b></div>
+</div>
+<div class="bar" id="sliders" style="display:none">
+  <label class="ctl">MTBF <input type="range" id="sb" min="0" max="4" step="0.1" value="2"><b id="sbv" style="min-width:5.5em"></b></label>
+  <label class="ctl">MTTR <input type="range" id="sr" min="-3" max="3" step="0.1" value="0"><b id="srv" style="min-width:5.5em"></b></label>
+</div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Availability = MTBF / (MTBF + MTTR). The chart uses log scales so the whole range fits.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  // MTBF and MTTR in hours.
+  var STEPS = [
+    { t: 'Two different questions', x: 'Availability asks how much of the time the service is usable. Reliability asks how likely it is to work correctly without failing. A system can be strong at one and weak at the other.', pt: null },
+    { t: 'Highly available, but unreliable', x: 'It fails often (a low MTBF) but recovers in seconds (a tiny MTTR), so total downtime stays small. Users rarely notice, yet it is not dependable.', pt: { mtbf: 2, mttr: 10 / 3600, name: 'fails often, recovers fast' } },
+    { t: 'Reliable, but poorly available', x: 'It rarely fails (a high MTBF) but when it does it takes days to fix (a large MTTR), so it is down for long stretches.', pt: { mtbf: 2000, mttr: 240, name: 'rarely fails, slow to fix' } },
+    { t: 'Neither', x: 'Fails often and recovers slowly: poor on both counts.', pt: { mtbf: 2, mttr: 5, name: 'fails often, slow to fix' } },
+    { t: 'The desirable region', x: 'Fails rarely and recovers quickly. High reliability and high availability together is what you design for.', pt: { mtbf: 5000, mttr: 0.1, name: 'rarely fails, recovers fast' } },
+    { t: 'The link between them', x: 'Availability ≈ MTBF / (MTBF + MTTR). Raising MTBF, or lowering MTTR, both push availability up. That is why fast recovery matters as much as avoiding failure.', pt: { mtbf: 5000, mttr: 0.1, name: 'rarely fails, recovers fast' } },
+    { t: 'Your turn', x: 'Drag MTBF and MTTR and watch the point move. Notice how cutting MTTR gives more availability than you might expect.', free: true, pt: null }
+  ];
+  var LAST = STEPS.length - 1, F, ctl;
+  function initFree() { F = { mtbf: 100, mttr: 1 }; }
+  initFree();
+
+  function fmtH(h) {
+    if (h < 1 / 60) return (h * 3600).toFixed(0) + ' s';
+    if (h < 1) return (h * 60).toFixed(0) + ' min';
+    if (h < 48) return (h < 10 ? h.toFixed(1) : Math.round(h)) + ' h';
+    return (h / 24 < 10 ? (h / 24).toFixed(1) : Math.round(h / 24)) + ' days';
+  }
+  function avail(p) { return p.mtbf / (p.mtbf + p.mttr); }
+  function nines(a) { return Math.min(5, -Math.log10(Math.max(1 - a, 1e-6))); }
+  var X0 = 90, X1 = 690, Y0 = 20, Y1 = 250;
+  function px(p) { return X0 + (Math.log10(p.mtbf) / 4) * (X1 - X0); }          // MTBF 1 h .. 10,000 h
+  function py(p) { return Y1 - (nines(avail(p)) / 5) * (Y1 - Y0); }              // 0 .. 5 nines
+  function draw(p, name) {
+    var h = '';
+    h += '<rect x="' + X0 + '" y="' + Y0 + '" width="' + (X1 - X0) + '" height="' + (Y1 - Y0) + '" fill="var(--surface)" stroke="var(--border)" rx="4"/>';
+    h += '<rect x="' + (X0 + (X1 - X0) * 0.6) + '" y="' + Y0 + '" width="' + ((X1 - X0) * 0.4) + '" height="' + ((Y1 - Y0) * 0.4) + '" fill="var(--ok)" fill-opacity="0.12"/>';
+    h += '<text x="' + (X1 - 8) + '" y="' + (Y0 + 18) + '" text-anchor="end" style="fill:var(--ok);font-weight:600">desirable region</text>';
+    h += '<text class="m" x="' + (X0 + 8) + '" y="' + (Y0 + 16) + '">high</text><text class="m" x="' + (X0 + 8) + '" y="' + (Y1 - 8) + '">low</text>';
+    h += '<text class="m" x="' + (X1 - 8) + '" y="' + (Y1 + 16) + '" text-anchor="end">high</text><text class="m" x="' + X0 + '" y="' + (Y1 + 16) + '">low</text>';
+    h += '<text x="' + ((X0 + X1) / 2) + '" y="' + (Y1 + 36) + '" text-anchor="middle">Reliability: how long between failures (MTBF)</text>';
+    h += '<text x="22" y="' + ((Y0 + Y1) / 2) + '" text-anchor="middle" transform="rotate(-90 22 ' + ((Y0 + Y1) / 2) + ')">Availability: share of time up</text>';
+    if (p) {
+      var x = px(p), y = py(p), good = p.mtbf >= 1000 && nines(avail(p)) >= 3;
+      h += '<circle class="fade" cx="' + x + '" cy="' + y + '" r="9" fill="var(--' + (good ? 'ok' : 'bad') + ')"/>';
+      if (name) h += '<text class="fade" x="' + Math.min(Math.max(x, 150), 600) + '" y="' + (y < 60 ? y + 28 : y - 16) + '" text-anchor="middle">' + name + '</text>';
+    }
+    $('svg').innerHTML = h;
+  }
+  function readout(p) {
+    if (!p) { ['mtbf', 'mttr', 'av', 'dt'].forEach(function (k) { $(k).textContent = '–'; }); return; }
+    var a = avail(p);
+    $('mtbf').textContent = fmtH(p.mtbf); $('mttr').textContent = fmtH(p.mttr);
+    $('av').textContent = (a * 100).toFixed(a > 0.999 ? 3 : a > 0.99 ? 2 : 1) + '%';
+    $('dt').textContent = fmtH((1 - a) * 8760);
+  }
+  function render(i, st) {
+    var p = st.free ? { mtbf: F.mtbf, mttr: F.mttr } : st.pt;
+    draw(p, st.free ? '' : (st.pt && st.pt.name)); readout(p);
+    $('sliders').style.display = st.free ? 'flex' : 'none';
+    $('sbv').textContent = fmtH(F.mtbf); $('srv').textContent = fmtH(F.mttr);
+  }
+  $('sb').oninput = function () { F.mtbf = Math.pow(10, +this.value); ctl.render(); };
+  $('sr').oninput = function () { F.mttr = Math.pow(10, +this.value); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { initFree(); $('sb').value = 2; $('sr').value = 0; } });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var st = STEPS[ctl.index()], p = st.free ? F : st.pt;
+      return { i: ctl.index(), a: p ? avail(p) : null, x: p ? px(p) : null, y: p ? py(p) : null, av: $('av').textContent, dt: $('dt').textContent, dots: $('svg').querySelectorAll('circle').length };
+    }
+  };
+})();
+</script>
+</body>
+</html>

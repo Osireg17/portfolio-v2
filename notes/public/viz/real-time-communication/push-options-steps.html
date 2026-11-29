@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polling, long polling, SSE and WebSocket for one event</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 250" style="margin-top:8px" role="img" aria-label="Timeline from 0 to 20 seconds showing how each push option delivers one server event to a client">
+  <g id="axis"></g>
+  <g id="rows"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:2.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <label class="ctl">Event at <b id="evv">12 s</b><input type="range" id="ev" min="1" max="19" value="12"></label>
+    <span class="ctl muted">Poll every</span>
+    <button class="btn" data-i="2">2 s</button>
+    <button class="btn on" data-i="5">5 s</button>
+    <button class="btn" data-i="10">10 s</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The same event, delivered four different ways.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg';
+  var X0 = 140, W = 560, T = 20, Y = [58, 108, 158, 208];
+  var NAMES = ['Polling', 'Long polling', 'SSE', 'WebSocket'];
+  var cfg = { ev: 12, iv: 5 };
+  function px(t) { return X0 + (t / T) * W; }
+  function calc() {
+    var E = cfg.ev, I = cfg.iv, d = Math.ceil(E / I) * I, n = d / I;
+    return [
+      { stat: n + ' requests · lag ' + (d - E) + ' s', d: d, n: n },
+      { stat: '2 requests · lag ~0 s' },
+      { stat: '1 request · lag ~0 s' },
+      { stat: '1 upgrade · lag ~0 s' }
+    ];
+  }
+  function el(tag, attrs, txt) {
+    var e = document.createElementNS(NS, tag), k;
+    for (k in attrs) e.setAttribute(k, attrs[k]);
+    if (txt !== undefined) e.textContent = txt;
+    return e;
+  }
+  function drawRow(g, r, c) {
+    var y = Y[r], E = cfg.ev, I = cfg.iv, t;
+    g.appendChild(el('text', { x: 8, y: y - 2, style: 'font-size:13px;font-weight:700' }, NAMES[r]));
+    g.appendChild(el('text', { x: 8, y: y + 14, class: 'm', style: 'font-size:11px' }, c[r].stat));
+    if (r === 0) {
+      for (t = I; t < c[0].d; t += I) g.appendChild(el('circle', { cx: px(t), cy: y, r: 5, fill: 'none', stroke: 'var(--muted)', 'stroke-width': 2 }));
+      g.appendChild(el('circle', { cx: px(c[0].d), cy: y, r: 6, fill: 'var(--ok)' }));
+      g.appendChild(el('path', { d: 'M' + px(E) + ' ' + y + 'H' + px(c[0].d), stroke: 'var(--bad)', 'stroke-width': 2, 'stroke-dasharray': '4 3', fill: 'none' }));
+    } else if (r === 1) {
+      g.appendChild(el('path', { d: 'M' + px(0) + ' ' + y + 'H' + px(E), stroke: 'var(--warn)', 'stroke-width': 6, fill: 'none', 'stroke-linecap': 'round' }));
+      g.appendChild(el('circle', { cx: px(E), cy: y, r: 6, fill: 'var(--ok)' }));
+      g.appendChild(el('circle', { cx: Math.min(px(E) + 14, X0 + W), cy: y, r: 5, fill: 'none', stroke: 'var(--muted)', 'stroke-width': 2 }));
+    } else if (r === 2) {
+      g.appendChild(el('path', { d: 'M' + px(0) + ' ' + y + 'H' + px(T), stroke: 'var(--accent)', 'stroke-width': 3, fill: 'none', opacity: 0.6 }));
+      g.appendChild(el('circle', { cx: px(E), cy: y, r: 6, fill: 'var(--ok)' }));
+    } else {
+      g.appendChild(el('path', { d: 'M' + px(0) + ' ' + y + 'H' + px(T), stroke: 'var(--accent)', 'stroke-width': 3, fill: 'none', opacity: 0.6 }));
+      g.appendChild(el('circle', { cx: px(0) + 6, cy: y, r: 5, fill: 'none', stroke: 'var(--muted)', 'stroke-width': 2 }));
+      g.appendChild(el('circle', { cx: px(E), cy: y, r: 6, fill: 'var(--ok)' }));
+    }
+  }
+  var STEPS = [
+    { t: 'One event, four delivery styles', x: 'The server learns something new 12 seconds in. How quickly does the client find out, and how many messages does it cost? The dashed line marks the event.', rows: 0, msg: 'HTTP only lets the client ask. Each rung of the ladder works around that.', tone: '' },
+    { t: 'Polling', x: 'The client asks every 5 seconds. Empty circles are “anything new?” answered “no”. The event happens at 12 s but the next poll is at 15 s, so the client waits 3 seconds.', rows: 1, msg: '3 requests, 2 of them wasted. Lag is up to one interval.', tone: 'bad' },
+    { t: 'Long polling', x: 'The client asks once and the server holds the request open. When the event arrives at 12 s the server answers at once, and the client immediately asks again.', rows: 2, msg: '2 requests and near-zero lag, but a held connection per client.', tone: 'ok' },
+    { t: 'SSE', x: 'The client opens one HTTP response that never finishes. The server writes each event down it as it happens. The event arrives at 12 s with no extra request.', rows: 3, msg: '1 request, one-way server to client, plain HTTP.', tone: 'ok' },
+    { t: 'WebSocket', x: 'An HTTP upgrade opens a persistent two-way channel. The event is pushed at 12 s, and the client could equally send messages up the same connection at any time.', rows: 4, msg: 'Real time both ways, but servers become stateful.', tone: 'ok' },
+    { t: 'Side by side', x: 'Polling trades waste and lag for simplicity. The other three cut the lag by holding a connection open. Pick the simplest rung that meets the requirement.', rows: 4, msg: 'Lag: polling up to one interval; the rest near zero.', tone: '' },
+    { t: 'Your turn', x: 'Move the event time and change the polling interval. Watch how polling cost and lag change while the other three stay the same.', rows: 4, free: true, msg: '', tone: '' }
+  ];
+  var cur = 0;
+  function render(i, st) {
+    var c = calc(), g = $('rows'), a = $('axis'), t, r;
+    cur = i;
+    while (g.firstChild) g.removeChild(g.firstChild);
+    while (a.firstChild) a.removeChild(a.firstChild);
+    a.appendChild(el('path', { d: 'M' + X0 + ' 28H' + (X0 + W), stroke: 'var(--border)', 'stroke-width': 1.4, fill: 'none' }));
+    for (t = 0; t <= T; t += 5) {
+      a.appendChild(el('path', { d: 'M' + px(t) + ' 24V32', stroke: 'var(--border)', 'stroke-width': 1.4, fill: 'none' }));
+      a.appendChild(el('text', { x: px(t), y: 18, 'text-anchor': 'middle', class: 'm', style: 'font-size:11px' }, t + ' s'));
+    }
+    a.appendChild(el('path', { d: 'M' + px(cfg.ev) + ' 28V' + (Y[3] + 20), stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-dasharray': '5 4', fill: 'none' }));
+    a.appendChild(el('text', { x: px(cfg.ev), y: Y[3] + 36, 'text-anchor': 'middle', style: 'font-size:11px;font-weight:700' }, 'event at ' + cfg.ev + ' s'));
+    for (r = 0; r < st.rows; r++) drawRow(g, r, c);
+    var m = st.free ? 'Polling: ' + c[0].stat + '. Long polling, SSE and WebSocket deliver at once.' : st.msg;
+    $('msg').className = 'msg ' + (st.free ? (c[0].d - cfg.ev > 0 ? 'bad' : 'ok') : st.tone);
+    $('msg').textContent = m;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    $('evv').textContent = cfg.ev + ' s';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-i]'), function (b) { b.classList.toggle('on', +b.getAttribute('data-i') === cfg.iv); });
+  }
+  var ctl;
+  function reset() { cfg.ev = 12; cfg.iv = 5; $('ev').value = 12; }
+  $('ev').oninput = function () { cfg.ev = +$('ev').value; ctl.render(); };
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-i]'), function (b) { b.onclick = function () { cfg.iv = +b.getAttribute('data-i'); ctl.render(); }; });
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: reset });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), rows: $('rows').querySelectorAll('text').length / 2, circles: $('rows').querySelectorAll('circle').length, msg: $('msg').textContent, stats: Array.prototype.map.call($('rows').querySelectorAll('text.m'), function (t) { return t.textContent; }), ev: cfg.ev, iv: cfg.iv, free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

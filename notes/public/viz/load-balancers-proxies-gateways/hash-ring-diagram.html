@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consistent hashing on a ring</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 214" role="img" aria-label="Consistent hashing on a ring"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><circle cx="360" cy="112" r="80" fill="none" stroke="var(--border)" stroke-width="3"/><circle cx="360" cy="32" r="15" fill="var(--accent)"/><text x="360" y="36" text-anchor="middle" style="fill:#fff;font-weight:700">S1</text><circle cx="440" cy="112" r="15" fill="var(--accent)"/><text x="440" y="116" text-anchor="middle" style="fill:#fff;font-weight:700">S2</text><circle cx="360" cy="192" r="15" fill="var(--accent)"/><text x="360" y="196" text-anchor="middle" style="fill:#fff;font-weight:700">S3</text><circle cx="280" cy="112" r="15" fill="var(--accent)"/><text x="280" y="116" text-anchor="middle" style="fill:#fff;font-weight:700">S4</text><circle cx="400" cy="42" r="5" fill="var(--warn)"/><circle cx="429" cy="72" r="5" fill="var(--warn)"/><circle cx="432" cy="145" r="5" fill="var(--warn)"/><circle cx="405" cy="177" r="5" fill="var(--warn)"/><circle cx="326" cy="184" r="5" fill="var(--warn)"/><circle cx="290" cy="152" r="5" fill="var(--warn)"/><circle cx="308" cy="50" r="5" fill="var(--warn)"/><text class="m" x="10" y="60" text-anchor="start" style="font-size:11px;">Servers are placed on the ring.</text><text class="m" x="10" y="78" text-anchor="start" style="font-size:11px;">Each key (amber dot) goes to the next</text><text class="m" x="10" y="94" text-anchor="start" style="font-size:11px;">server clockwise.</text><text class="m" x="470" y="60" text-anchor="start" style="font-size:11px;">Add or remove a server and only</text><text class="m" x="470" y="78" text-anchor="start" style="font-size:11px;">the keys next to it move.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

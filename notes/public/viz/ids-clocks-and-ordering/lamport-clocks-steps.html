@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lamport clocks across three processes</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 230" style="margin-top:8px" role="img" aria-label="Three processes P1, P2 and P3 drawn as horizontal lines. Events sit on the lines with their Lamport timestamps and messages are arrows between lines.">
+  <text x="8" y="64" style="font-weight:700">P1</text>
+  <text x="8" y="124" style="font-weight:700">P2</text>
+  <text x="8" y="184" style="font-weight:700">P3</text>
+  <line x1="36" y1="60" x2="710" y2="60" stroke="var(--border)" stroke-width="2"/>
+  <line x1="36" y1="120" x2="710" y2="120" stroke="var(--border)" stroke-width="2"/>
+  <line x1="36" y1="180" x2="710" y2="180" stroke="var(--border)" stroke-width="2"/>
+  <g id="stage"></g>
+  <text class="m" id="c0" x="710" y="40" text-anchor="end" style="font-size:11px"></text>
+  <text class="m" id="c1" x="710" y="100" text-anchor="end" style="font-size:11px"></text>
+  <text class="m" id="c2" x="710" y="160" text-anchor="end" style="font-size:11px"></text>
+  <text class="m" x="36" y="222" style="font-size:11px">time runs left to right; the number inside each circle is the event's Lamport timestamp</text>
+</svg>
+<div class="msg" id="msg" style="min-height:3.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="e0">Event on P1</button>
+    <button class="btn" id="e1">Event on P2</button>
+    <button class="btn" id="e2">Event on P3</button>
+    <label class="ctl">Send from <select id="from"><option value="0">P1</option><option value="1">P2</option><option value="2">P3</option></select></label>
+    <label class="ctl">to <select id="to"><option value="0">P1</option><option value="1" selected>P2</option><option value="2">P3</option></select></label>
+    <button class="btn primary" id="send">Send message</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Rule: increment before each event; on receive, set the clock to max(local, received) + 1.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var YS = [60, 120, 180], MAX = 14;
+  // Scripted events. kind: local | send | recv; from = index of the matching send.
+  var ALL = [
+    { p: 0, v: 1, kind: 'local' },
+    { p: 0, v: 2, kind: 'send' },
+    { p: 1, v: 3, kind: 'recv', from: 1 },
+    { p: 2, v: 1, kind: 'local' },
+    { p: 1, v: 4, kind: 'send' },
+    { p: 2, v: 5, kind: 'recv', from: 4 }
+  ];
+  var STEPS = [
+    { t: 'Three processes, three counters', x: 'Each process keeps a counter that starts at 0. It cannot trust wall clocks, so it counts events instead. The rule: increment before each event, attach the counter to every message, and on receive take max(local, received) + 1.', n: 0, hl: [], msg: 'All clocks start at 0.', tone: '' },
+    { t: 'A local event', x: 'P1 does something local. Counter goes from 0 to 1, so the event gets timestamp 1.', n: 1, hl: [0], msg: 'P1: 0 + 1 = 1.', tone: '' },
+    { t: 'Send a message', x: 'P1 sends a message to P2. Sending is an event too, so P1 increments first (1 to 2) and attaches 2 to the message.', n: 2, hl: [1], msg: 'P1: 1 + 1 = 2. The message carries timestamp 2.', tone: '' },
+    { t: 'Receive: take the max, plus one', x: 'P2 had counter 0 and receives a message stamped 2. It sets its counter to max(0, 2) + 1 = 3. The receive is stamped higher than the send, which is how causality is captured.', n: 3, hl: [1, 2], msg: 'P2: max(0, 2) + 1 = 3. Send (2) < receive (3).', tone: 'ok' },
+    { t: 'An unrelated event on P3', x: 'Meanwhile P3 does a local event and gets timestamp 1. No message links it to anything on P1 or P2, so it is concurrent with them.', n: 4, hl: [3], msg: 'P3: 0 + 1 = 1. Concurrent with everything on P1 and P2.', tone: '' },
+    { t: 'The clock jumps forward', x: 'P2 sends to P3 (P2 increments 3 to 4). P3 has counter 1, receives 4 and sets max(1, 4) + 1 = 5. A slow clock is dragged forward to match the sender.', n: 6, hl: [4, 5], msg: 'P3: max(1, 4) + 1 = 5. Send (4) < receive (5).', tone: 'ok' },
+    { t: 'Smaller does not mean earlier-and-related', x: 'P3’s first event has timestamp 1 and P1’s send has timestamp 2. 1 < 2, but neither caused the other: they are concurrent. Lamport timestamps only guarantee one direction: if A happened before B then L(A) < L(B).', n: 6, hl: [3, 1], msg: 'L = 1 < 2 does not prove causation.', tone: 'bad' },
+    { t: 'Tie-break gives a total order', x: 'P1’s first event and P3’s first event both have timestamp 1. Break the tie with the process ID: (1, P1) sorts before (1, P3). This gives every event a place in one order consistent with causality, but you still cannot tell which pairs were concurrent.', n: 6, hl: [0, 3], msg: 'Order by (timestamp, process ID). Useful for ordering, not for detecting concurrency.', tone: '' },
+    { t: 'Your turn', x: 'Add local events and send messages between any two processes. Watch the receiver jump to max + 1, and try to make a smaller timestamp on an event that is not causally earlier.', free: true, n: 0, hl: [], msg: '', tone: '' }
+  ];
+  var F;
+  function initFree() { F = { ev: [], c: [0, 0, 0], msg: 'Add an event or send a message.', tone: '' }; }
+  initFree();
+  function clocksOf(ev) { var c = [0, 0, 0], k; for (k = 0; k < ev.length; k++) c[ev[k].p] = ev[k].v; return c; }
+  function draw(ev, hl) {
+    var n = Math.max(ev.length, 6), sp = Math.min(90, 640 / n), x0 = 70, h = '', k, e, s, xs = [];
+    for (k = 0; k < ev.length; k++) xs.push(x0 + k * sp);
+    for (k = 0; k < ev.length; k++) {
+      e = ev[k];
+      if (e.kind === 'recv') { s = ev[e.from]; h += '<line class="edge on" x1="' + xs[e.from] + '" y1="' + YS[s.p] + '" x2="' + xs[k] + '" y2="' + YS[e.p] + '"/>'; }
+    }
+    for (k = 0; k < ev.length; k++) {
+      e = ev[k];
+      h += '<g><circle class="node' + (hl.indexOf(k) >= 0 ? ' hot' : '') + '" cx="' + xs[k] + '" cy="' + YS[e.p] + '" r="14"/><text x="' + xs[k] + '" y="' + (YS[e.p] + 4) + '" text-anchor="middle" style="font-weight:700">' + e.v + '</text>' +
+        '<text class="m" x="' + xs[k] + '" y="' + (YS[e.p] - 20) + '" text-anchor="middle" style="font-size:10px">' + (e.kind === 'local' ? 'event' : e.kind === 'send' ? 'send' : 'receive') + '</text></g>';
+    }
+    $('stage').innerHTML = h;
+  }
+  function render(i, st) {
+    var ev, hl, msg, tone, c;
+    if (st.free) { ev = F.ev; hl = []; msg = F.msg; tone = F.tone; }
+    else { ev = ALL.slice(0, st.n); hl = st.hl; msg = st.msg; tone = st.tone; }
+    draw(ev, hl);
+    c = clocksOf(ev);
+    for (var p = 0; p < 3; p++) $('c' + p).textContent = 'clock: ' + c[p];
+    $('msg').className = 'msg ' + tone; $('msg').textContent = msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  function full() { if (F.ev.length >= MAX - 1) { F.msg = 'The diagram is full. Press Reset to start again.'; F.tone = ''; ctl.render(); return true; } return false; }
+  function local(p) {
+    if (full()) return;
+    var c = clocksOf(F.ev); F.ev.push({ p: p, v: c[p] + 1, kind: 'local' });
+    F.msg = 'P' + (p + 1) + ': ' + c[p] + ' + 1 = ' + (c[p] + 1) + '.'; F.tone = ''; ctl.render();
+  }
+  var ctl;
+  [0, 1, 2].forEach(function (p) { $('e' + p).onclick = function () { local(p); }; });
+  $('send').onclick = function () {
+    var a = +$('from').value, b = +$('to').value, c, sv, rv, si;
+    if (a === b) { F.msg = 'Pick two different processes.'; F.tone = 'bad'; ctl.render(); return; }
+    if (full()) return;
+    c = clocksOf(F.ev); sv = c[a] + 1; si = F.ev.length;
+    F.ev.push({ p: a, v: sv, kind: 'send' });
+    rv = Math.max(c[b], sv) + 1; F.ev.push({ p: b, v: rv, kind: 'recv', from: si });
+    F.msg = 'P' + (a + 1) + ' sends with timestamp ' + sv + '. P' + (b + 1) + ': max(' + c[b] + ', ' + sv + ') + 1 = ' + rv + '.';
+    F.tone = c[b] >= sv ? 'ok' : ''; ctl.render();
+  };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () {
+    return { i: ctl.index(), n: $('stage').querySelectorAll('circle').length, hot: $('stage').querySelectorAll('circle.hot').length, arrows: $('stage').querySelectorAll('line').length,
+      clocks: [$('c0').textContent, $('c1').textContent, $('c2').textContent], msg: $('msg').textContent, free: $('free').style.display };
+  } };
+})();
+</script>
+</body>
+</html>

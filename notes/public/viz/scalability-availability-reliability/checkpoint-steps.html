@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consistent checkpoints, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 270" style="margin-top:8px" role="img" aria-label="Three processes with checkpoints and messages between them"></svg>
+<div class="msg" id="msg" style="min-height:3em"></div>
+<div class="bar" id="sliders" style="display:none">
+  <label class="ctl">Checkpoint j <input type="range" id="cj" min="2" max="98" value="20"><b id="cjv"></b></label>
+  <label class="ctl">Checkpoint i <input type="range" id="ci" min="2" max="98" value="62"><b id="civ"></b></label>
+  <label class="ctl">Checkpoint k <input type="range" id="ck" min="2" max="98" value="88"><b id="ckv"></b></label>
+</div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Black bars are checkpoints; arrows are messages (m1 from j to i, m2 from i to k). Time runs left to right.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var PROCS = ['j', 'i', 'k'], X0 = 100, XW = 590, YS = { j: 70, i: 150, k: 230 };
+  function tx(t) { return X0 + t / 100 * XW; }
+  // Scenario A (consistent) and B (inconsistent). Times are 0..100 along the timeline.
+  var A = { cp: { j: 20, i: 50, k: 48 }, msgs: [{ id: 'm1', from: 'j', to: 'i', s: 38, r: 52 }, { id: 'm2', from: 'i', to: 'k', s: 22, r: 36 }] };
+  var B = { cp: { j: 20, i: 62, k: 88 }, msgs: [{ id: 'm1', from: 'j', to: 'i', s: 38, r: 52 }, { id: 'm2', from: 'i', to: 'k', s: 66, r: 78 }] };
+  var STEPS = [
+    { t: 'Processes and messages', x: 'Three processes, j, i and k, run side by side and send each other messages. Each saves a checkpoint, the black bar, so that it can restart from there after a failure.', sc: A, marks: false, verdict: false },
+    { t: 'What a checkpoint records', x: 'A checkpoint records everything a process did before it. So a send or a receive is recorded in a checkpoint only if it happened before that process’s bar. A filled dot is recorded; a hollow dot is not.', sc: A, marks: true, verdict: false },
+    { t: 'A consistent state', x: 'm1 is sent and received after both checkpoints, so neither end is recorded. m2 is sent and received before both checkpoints, so both ends are recorded. Restoring these checkpoints never contradicts itself.', sc: A, marks: true, verdict: true },
+    { t: 'An inconsistent state', x: 'Here the checkpoints are taken at different moments. i’s checkpoint records receiving m1, but j’s checkpoint says m1 was never sent. Restoring would give an effect with no cause.', sc: B, marks: true, verdict: true },
+    { t: 'The rule', x: 'A set of checkpoints is consistent when no process records receiving a message that the sender’s checkpoint says was never sent.', sc: B, marks: true, verdict: true },
+    { t: 'Your turn', x: 'Slide the three checkpoints. Can you make the state consistent again? (Hint: move a checkpoint earlier or later so each receive is matched by its send.)', free: true, sc: B, marks: true, verdict: true }
+  ];
+  var LAST = STEPS.length - 1, F, ctl;
+  function initFree() { F = { cj: 20, ci: 62, ck: 88 }; }
+  initFree();
+
+  function classify(sc, cp) {
+    return sc.msgs.map(function (m) {
+      var sr = m.s < cp[m.from], rr = m.r < cp[m.to];
+      return { m: m, sendRec: sr, recvRec: rr, orphan: rr && !sr };
+    });
+  }
+  function draw(sc, cp, marks, verdict) {
+    var h = '<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>', res = classify(sc, cp);
+    h += '<text class="m" x="' + (X0 + XW) + '" y="262" text-anchor="end">time &rarr;</text>';
+    PROCS.forEach(function (p) {
+      var y = YS[p];
+      h += '<text x="14" y="' + (y + 4) + '">Process ' + p + '</text>';
+      h += '<line x1="' + X0 + '" x2="' + (X0 + XW) + '" y1="' + y + '" y2="' + y + '" stroke="var(--muted)" stroke-width="1.6"/>';
+      h += '<rect x="' + (tx(cp[p]) - 5) + '" y="' + (y - 16) + '" width="10" height="32" rx="2" fill="var(--text)"/>';
+      h += '<text class="m" x="' + tx(cp[p]) + '" y="' + (y + 32) + '" text-anchor="middle" style="font-size:11px">C ' + p + '</text>';
+    });
+    res.forEach(function (r) {
+      var m = r.m, x1 = tx(m.s), y1 = YS[m.from], x2 = tx(m.r), y2 = YS[m.to];
+      var col = !verdict ? 'var(--muted)' : r.orphan ? 'var(--bad)' : 'var(--accent)';
+      h += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + col + '" stroke-width="2.4" marker-end="url(#ar)"/>';
+      h += '<text x="' + ((x1 + x2) / 2 + 10) + '" y="' + ((y1 + y2) / 2 + 4) + '" style="fill:' + col + ';font-weight:600">' + m.id + '</text>';
+      if (marks) {
+        h += '<circle cx="' + x1 + '" cy="' + y1 + '" r="5.5" fill="' + (r.sendRec ? col : 'var(--bg)') + '" stroke="' + col + '" stroke-width="2"/>';
+        h += '<circle cx="' + x2 + '" cy="' + y2 + '" r="5.5" fill="' + (r.recvRec ? col : 'var(--bg)') + '" stroke="' + col + '" stroke-width="2"/>';
+      } else {
+        h += '<circle cx="' + x2 + '" cy="' + y2 + '" r="3.5" fill="' + col + '"/>';
+      }
+    });
+    $('svg').innerHTML = h;
+    return res;
+  }
+  function render(i, st) {
+    var cp = st.free ? { j: F.cj, i: F.ci, k: F.ck } : st.sc.cp, res = draw(st.free ? B : st.sc, cp, st.marks, st.verdict), m = $('msg');
+    var bad = res.filter(function (r) { return r.orphan; });
+    if (!st.verdict) { m.className = 'msg'; m.textContent = ''; }
+    else if (bad.length) { m.className = 'msg bad'; m.textContent = 'Inconsistent: ' + bad.map(function (r) { return r.m.id + ' is received in ' + r.m.to + '’s checkpoint but its send is not in ' + r.m.from + '’s'; }).join('; ') + '.'; }
+    else { m.className = 'msg ok'; m.textContent = 'Consistent: no checkpoint records receiving a message that was not recorded as sent.'; }
+    $('sliders').style.display = st.free ? 'flex' : 'none';
+    $('cjv').textContent = F.cj; $('civ').textContent = F.ci; $('ckv').textContent = F.ck;
+  }
+  [['cj', 'cj'], ['ci', 'ci'], ['ck', 'ck']].forEach(function (p) { $(p[0]).oninput = function () { F[p[1]] = +this.value; ctl.render(); }; });
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { initFree(); $('cj').value = 20; $('ci').value = 62; $('ck').value = 88; } });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var st = STEPS[ctl.index()], cp = st.free ? { j: F.cj, i: F.ci, k: F.ck } : st.sc.cp, res = classify(st.free ? B : st.sc, cp);
+      return { i: ctl.index(), orphans: res.filter(function (r) { return r.orphan; }).map(function (r) { return r.m.id; }), msg: $('msg').textContent, filled: $('svg').querySelectorAll('circle[fill^="var(--accent"],circle[fill^="var(--bad"]').length };
+    }
+  };
+})();
+</script>
+</body>
+</html>

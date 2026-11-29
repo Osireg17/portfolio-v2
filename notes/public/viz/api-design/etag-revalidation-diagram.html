@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ETag revalidation with If-None-Match</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 330" role="img" aria-label="ETag revalidation with If-None-Match"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="" x="110" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Client</text><path class="edge" style="opacity:.8" d="M110 28L110 322"/><text class="" x="610" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Server</text><path class="edge" style="opacity:.8" d="M610 28L610 322"/><path class="edge" style="opacity:.8;" d="M110 66L610 66" marker-end="url(#ar)"/><text class="" x="360.0" y="58" text-anchor="middle" style="font-size:11px;">GET /events/123</text><path class="edge" style="opacity:.8;" d="M610 98L110 98" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="" x="360.0" y="90" text-anchor="middle" style="font-size:11px;">200 OK, ETag "v7", full body</text><rect x="8" y="108" width="704" height="22" rx="4" fill="var(--surface)" stroke="var(--border)"/><text class="m" x="360.0" y="123" text-anchor="middle" style="font-size:11px;">later, the cache is stale</text><path class="edge" style="opacity:.8;" d="M110 162L610 162" marker-end="url(#ar)"/><text class="" x="360.0" y="154" text-anchor="middle" style="font-size:11px;">GET /events/123, If-None-Match "v7"</text><rect x="8" y="172" width="704" height="22" rx="4" fill="var(--surface)" stroke="var(--border)"/><text class="m" x="360.0" y="187" text-anchor="middle" style="font-size:11px;">unchanged</text><path class="edge" style="opacity:.8;stroke:var(--ok);opacity:1;" d="M610 226L110 226" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="" x="360.0" y="218" text-anchor="middle" style="font-size:11px;">304 Not Modified, no body</text><rect x="8" y="236" width="704" height="22" rx="4" fill="var(--surface)" stroke="var(--border)"/><text class="m" x="360.0" y="251" text-anchor="middle" style="font-size:11px;">changed</text><path class="edge" style="opacity:.8;" d="M610 290L110 290" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="" x="360.0" y="282" text-anchor="middle" style="font-size:11px;">200 OK, ETag "v8", new body</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A saga and its compensations</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 200" style="margin-top:8px" role="img" aria-label="Four saga steps in a row: create order, reserve stock, charge card, approve order, with forward arrows and compensation arrows going back">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="f0" d="M160 70H200" marker-end="url(#ar)"/>
+  <path class="edge" id="f1" d="M340 70H380" marker-end="url(#ar)"/>
+  <path class="edge" id="f2" d="M520 70H560" marker-end="url(#ar)"/>
+  <path class="edge" id="b0" d="M200 120H160" marker-end="url(#ar)"/>
+  <path class="edge" id="b1" d="M380 120H340" marker-end="url(#ar)"/>
+  <path class="edge" id="b2" d="M560 120H520" marker-end="url(#ar)"/>
+  <g><rect class="node" id="n0" x="20" y="30" width="140" height="120" rx="8"/><text x="90" y="54" text-anchor="middle" style="font-weight:700">T1 Create order</text><text id="s0" x="90" y="92" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" x="90" y="130" text-anchor="middle" style="font-size:11px">undo: cancel order</text></g>
+  <g><rect class="node" id="n1" x="200" y="30" width="140" height="120" rx="8"/><text x="270" y="54" text-anchor="middle" style="font-weight:700">T2 Reserve stock</text><text id="s1" x="270" y="92" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" x="270" y="130" text-anchor="middle" style="font-size:11px">undo: release stock</text></g>
+  <g><rect class="node" id="n2" x="380" y="30" width="140" height="120" rx="8"/><text x="450" y="54" text-anchor="middle" style="font-weight:700">T3 Charge card</text><text id="s2" x="450" y="92" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" x="450" y="130" text-anchor="middle" style="font-size:11px">undo: refund</text></g>
+  <g><rect class="node" id="n3" x="560" y="30" width="140" height="120" rx="8"/><text x="630" y="54" text-anchor="middle" style="font-weight:700">T4 Approve order</text><text id="s3" x="630" y="92" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" x="630" y="130" text-anchor="middle" style="font-size:11px">undo: revert approval</text></g>
+  <text class="m" x="360" y="182" text-anchor="middle" style="font-size:11px">top arrows: forward steps. bottom arrows: compensations, last committed step first</text>
+</svg>
+<div class="msg" id="msg" style="min-height:3.8em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-f="1">Fail T2</button>
+    <button class="btn" data-f="2">Fail T3</button>
+    <button class="btn" data-f="3">Fail T4</button>
+    <button class="btn primary" id="run">Run saga</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. A compensation is a new write, not a rollback.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var LABEL = { '': '', pending: 'PENDING', done: 'COMMITTED', fail: 'FAILED', comp: 'COMPENSATED' };
+  var COMP = ['Order cancelled', 'Stock released', 'Card refunded', 'Approval reverted'];
+  function S(o) { return Object.assign({ st: ['', '', '', ''], f: ['', '', ''], b: ['', '', ''], msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Checkout across three services', x: 'Four local transactions, each committed in its own service. Each has a compensating transaction, shown under it, that reverses its business effect if a later step fails.', s: S({ msg: 'No single ACID transaction spans these services, so each step commits on its own.' }) },
+    { t: 'T1: create the order', x: 'The order service commits locally and immediately. The order is marked PENDING so other readers know it is not final.', s: S({ st: ['pending', '', '', ''], msg: 'Committed: order (PENDING).' }) },
+    { t: 'T2: reserve stock', x: 'The inventory service reserves the items and commits. Two steps are now committed, and the data is only eventually consistent.', s: S({ st: ['pending', 'done', '', ''], f: ['ok', '', ''], msg: 'Committed: order (PENDING), stock reserved.' }) },
+    { t: 'T3: the charge fails', x: 'The card is declined. The payment step fails, but T1 and T2 are already committed and cannot be rolled back. Another service may even have read them.', s: S({ st: ['pending', 'done', 'fail', ''], f: ['ok', 'bad', ''], msg: 'Failure. The saga must now undo what already committed.', tone: 'bad' }) },
+    { t: 'C2: release the stock', x: 'Compensations run in reverse order. The last committed step is undone first, by a new write in the inventory service.', s: S({ st: ['pending', 'comp', 'fail', ''], f: ['ok', 'bad', ''], b: ['', 'on', ''], msg: 'Compensated: stock released. Next in reverse: the order.', tone: 'ok' }) },
+    { t: 'C1: cancel the order', x: 'Finally the order is cancelled. Every step that committed has now been compensated.', s: S({ st: ['comp', 'comp', 'fail', ''], f: ['ok', 'bad', ''], b: ['on', 'on', ''], msg: 'A saga ends in one of two states: everything committed, or everything that committed was compensated.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Choose which step fails, then press Run saga. Watch which compensations run and in what order.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree() { F = { fail: 2, ran: false }; }
+  initFree();
+  function freeState() {
+    var st = ['', '', '', ''], f = ['', '', ''], b = ['', '', ''], i, msg, order = [];
+    if (!F.ran) return S({ msg: 'Failing step: T' + (F.fail + 1) + '. Press Run saga.' });
+    for (i = 0; i < F.fail; i++) { st[i] = 'done'; if (i < F.fail - 1) f[i] = 'ok'; }
+    st[F.fail] = 'fail'; f[F.fail - 1] = 'bad';
+    for (i = F.fail - 1; i >= 0; i--) { st[i] = 'comp'; order.push('C' + (i + 1) + ' ' + COMP[i].toLowerCase()); if (i < F.fail) b[i] = 'on'; }
+    msg = 'T' + (F.fail + 1) + ' failed. Compensations in reverse: ' + order.join(', then ') + '.';
+    if (F.fail === 3) msg += ' The card was already charged, so a slow, costly refund is needed. This is why the hardest-to-undo step goes last.';
+    if (F.fail === 1) msg += ' Only one step had committed, so the undo is cheap.';
+    if (F.fail === 2) msg += ' Stock release is cheap; nothing was charged.';
+    return S({ st: st, f: f, b: b, msg: msg, tone: 'ok' });
+  }
+  function render(i, stp) {
+    var s = stp.free ? freeState() : stp.s, k, all = $('svg').querySelectorAll('.edge');
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    for (k = 0; k < 3; k++) { if (s.f[k]) $('f' + k).classList.add(s.f[k]); if (s.b[k]) $('b' + k).classList.add(s.b[k]); }
+    for (k = 0; k < 4; k++) {
+      $('s' + k).textContent = LABEL[s.st[k]];
+      $('n' + k).classList.toggle('hot', s.st[k] === 'done' || s.st[k] === 'pending');
+      $('n' + k).style.stroke = s.st[k] === 'fail' ? 'var(--bad)' : s.st[k] === 'comp' ? 'var(--ok)' : '';
+    }
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = stp.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-f]'), function (b) { b.classList.toggle('on', +b.getAttribute('data-f') === F.fail); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-f]'), function (b) { b.onclick = function () { F.fail = +b.getAttribute('data-f'); F.ran = false; ctl.render(); }; });
+  $('run').onclick = function () { F.ran = true; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), st: [0, 1, 2, 3].map(function (k) { return $('s' + k).textContent; }), msg: $('msg').textContent, free: $('free').style.display, b: [0, 1, 2].map(function (k) { return $('b' + k).getAttribute('class'); }) }; } };
+})();
+</script>
+</body>
+</html>

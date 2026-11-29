@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The cursor request and response loop</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 266" role="img" aria-label="The cursor request and response loop"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="" x="110" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Client</text><path class="edge" style="opacity:.8" d="M110 28L110 258"/><text class="" x="610" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Server</text><path class="edge" style="opacity:.8" d="M610 28L610 258"/><path class="edge" style="opacity:.8;" d="M110 66L610 66" marker-end="url(#ar)"/><text class="" x="360.0" y="58" text-anchor="middle" style="font-size:11px;">GET /items?limit=100</text><path class="edge" style="opacity:.8;" d="M610 98L110 98" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="" x="360.0" y="90" text-anchor="middle" style="font-size:11px;">items, next_cursor = "eyJ…"</text><path class="edge" style="opacity:.8;" d="M110 130L610 130" marker-end="url(#ar)"/><text class="" x="360.0" y="122" text-anchor="middle" style="font-size:11px;">GET /items?limit=100&amp;cursor=eyJ…</text><path class="edge" style="opacity:.8;" d="M610 162L110 162" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="" x="360.0" y="154" text-anchor="middle" style="font-size:11px;">items, next_cursor = "eyK…"</text><path class="edge" style="opacity:.8;" d="M110 194L610 194" marker-end="url(#ar)"/><text class="" x="360.0" y="186" text-anchor="middle" style="font-size:11px;">… repeat …</text><path class="edge" style="opacity:.8;" d="M610 226L110 226" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="" x="360.0" y="218" text-anchor="middle" style="font-size:11px;">items, next_cursor = null  (the end)</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

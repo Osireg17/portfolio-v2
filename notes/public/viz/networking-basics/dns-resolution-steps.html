@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNS resolution, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 250" style="margin-top:8px" role="img" aria-label="A client, a recursive resolver, and the root, TLD and authoritative servers">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="e-cr" d="M115 132H195" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="e-rr" d="M305 124L425 52" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="e-rt" d="M305 132H425" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="e-ra" d="M305 140L425 212" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <g><rect class="node" x="5" y="110" width="110" height="44" rx="8"/><text x="60" y="137" text-anchor="middle">Client</text></g>
+  <g><rect class="node" x="195" y="110" width="110" height="44" rx="8"/><text x="250" y="130" text-anchor="middle">Resolver</text><text class="m" x="250" y="145" text-anchor="middle" style="font-size:10px">recursive, caches</text></g>
+  <g><rect class="node" x="425" y="30" width="110" height="44" rx="8"/><text x="480" y="57" text-anchor="middle">Root</text></g>
+  <g><rect class="node" x="425" y="110" width="110" height="44" rx="8"/><text x="480" y="137" text-anchor="middle">.com TLD</text></g>
+  <g><rect class="node" x="425" y="190" width="110" height="44" rx="8"/><text x="480" y="209" text-anchor="middle">Authoritative</text><text class="m" x="480" y="224" text-anchor="middle" style="font-size:10px">example.com</text></g>
+  <text class="m" id="l-root" x="545" y="56" style="font-size:11px"></text>
+  <text class="m" id="l-tld" x="545" y="136" style="font-size:11px"></text>
+  <text class="m" id="l-auth" x="545" y="216" style="font-size:11px"></text>
+  <text class="m" id="l-cli" x="60" y="176" text-anchor="middle" style="font-size:11px"></text>
+  <text class="m" id="l-res" x="250" y="176" text-anchor="middle" style="font-size:11px"></text>
+</svg>
+<div id="ttlbox" style="display:none">
+  <div class="bar"><label class="ctl">TTL <input type="range" id="ttl" min="0" max="3" value="1"><b id="ttlv" style="min-width:5em"></b></label><button class="btn primary" id="chg">Change the DNS record now</button></div>
+</div>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Green lines are the request in flight; the resolver does the walking.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  var TTLS = [['60 s', 60], ['5 min', 300], ['1 hour', 3600], ['1 day', 86400]];
+  function S(o) { return Object.assign({ e: [], cli: '', res: '', root: '', tld: '', auth: '', msg: '', ttl: false }, o); }
+  var STEPS = [
+    { t: 'Name in, address out', x: 'DNS is the internet’s phone book: it turns example.com into an IP address and returns no page content. The browser checks its own cache and the OS cache first. Cold cache here, so it must ask.', s: S({ cli: 'browser + OS cache: miss', msg: 'Cold cache: nothing known yet.' }) },
+    { t: 'Ask the resolver (recursive)', x: 'The client sends one recursive request to its resolver (your ISP’s, or a public one such as 8.8.8.8): “get me the final answer.” From here the resolver does all the work.', s: S({ e: [['e-cr', 'on']], cli: 'asks: example.com?', res: 'cache: miss' }) },
+    { t: 'Ask a root server', x: 'The resolver asks a root server. The root does not know the address; it replies with a referral to the .com TLD servers. There are 13 logical root names, each served by many machines on the same address (anycast).', s: S({ e: [['e-cr', 'on'], ['e-rr', 'on']], root: 'refers to the .com TLD servers', res: 'walking the hierarchy' }) },
+    { t: 'Ask the TLD server', x: 'The .com TLD server does not know the address either. It refers the resolver to example.com’s authoritative name servers. This asking-and-being-referred is the iterative part.', s: S({ e: [['e-cr', 'on'], ['e-rr', 'ok'], ['e-rt', 'on']], root: 'referral received', tld: 'refers to example.com’s name servers', res: 'walking the hierarchy' }) },
+    { t: 'Ask the authoritative server', x: 'The authoritative server holds the real records, so it answers: the IP address plus a TTL that says how long the answer may be cached.', s: S({ e: [['e-cr', 'on'], ['e-rr', 'ok'], ['e-rt', 'ok'], ['e-ra', 'on']], auth: 'answers: 93.184.216.34, TTL 300 s', res: 'got the answer' }) },
+    { t: 'The answer comes back and is cached', x: 'The resolver returns the address to the client and caches it until the TTL expires. The client caches it too and can now connect. Root and TLD servers only ever answer with referrals, because carrying full lookups for the whole internet would overwhelm them.', s: S({ e: [['e-cr', 'ok'], ['e-rr', 'ok'], ['e-rt', 'ok'], ['e-ra', 'ok']], cli: 'has 93.184.216.34', res: 'cached for 300 s', auth: 'answered', msg: 'Four round trips of lookup, paid once.' }) },
+    { t: 'The next lookup is free', x: 'Ask again within the TTL and the answer comes straight from cache, with no walk up the hierarchy. The cache is also why a DNS change is never instant.', s: S({ e: [['e-cr', 'ok']], cli: 'asks again', res: 'cache hit, answers at once', msg: 'One hop instead of four.' }) },
+    { t: 'Your turn: TTL versus change speed', x: 'Pick a TTL, then change the record. Anyone who cached the old answer keeps using it until its TTL runs out, so a failover can be no faster than the TTL you already handed out.', ttl: true, s: S({ e: [['e-cr', 'ok']], cli: '', res: '' }) }
+  ];
+  var ctl;
+  function ttlMsg() {
+    var t = TTLS[+$('ttl').value];
+    $('ttlv').textContent = t[0];
+  }
+  function render(i, st) {
+    var s = st.s, k, all = svg.querySelectorAll('.edge');
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    s.e.forEach(function (e) { $(e[0]).classList.add(e[1]); });
+    $('l-cli').textContent = s.cli; $('l-res').textContent = s.res; $('l-root').textContent = s.root; $('l-tld').textContent = s.tld; $('l-auth').textContent = s.auth;
+    var m = $('msg'); m.className = 'msg ok'; m.textContent = s.msg;
+    $('ttlbox').style.display = st.ttl ? 'block' : 'none';
+    if (st.ttl) { ttlMsg(); m.className = 'msg'; m.textContent = 'Move the slider, then change the record.'; }
+  }
+  $('ttl').oninput = function () { ttlMsg(); $('msg').className = 'msg'; $('msg').textContent = 'Move the slider, then change the record.'; };
+  $('chg').onclick = function () {
+    var t = TTLS[+$('ttl').value];
+    $('msg').className = 'msg ' + (t[1] <= 300 ? 'ok' : 'bad');
+    $('msg').textContent = 'Record changed. Resolvers that cached the old address can keep serving it for up to ' + t[0] + '. ' + (t[1] <= 300 ? 'Short TTL: the change reaches most users within minutes.' : 'Long TTL: some users stay on the old address for a long time. Lower the TTL well before you need to fail over.');
+  };
+  ctl = VizSteps.mount({ steps: STEPS, render: render });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var lit = {}; svg.querySelectorAll('.edge').forEach(function (e) { ['on', 'ok', 'bad'].forEach(function (c) { if (e.classList.contains(c)) lit[e.id] = c; }); });
+      return { i: ctl.index(), lit: lit, root: $('l-root').textContent, tld: $('l-tld').textContent, auth: $('l-auth').textContent, res: $('l-res').textContent, msg: $('msg').textContent, ttl: $('ttlbox').style.display };
+    }
+  };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offset versus cursor pagination, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 120" style="margin-top:8px" role="img" aria-label="A list of rows, newest first, with the rows returned by the current page highlighted"></svg>
+<pre id="q" class="card" style="margin:6px 0;font-size:12px;white-space:pre-wrap"></pre>
+<div class="msg" id="msg" style="min-height:2.4em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-m="offset">Offset</button>
+    <button class="btn" data-m="cursor">Cursor</button>
+    <button class="btn primary" id="page">Read next page</button>
+    <button class="btn" id="ins">New row arrives</button>
+    <button class="btn" id="del">Delete a row already read</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Rows are newest first; each page holds 3 rows.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg'), PS = 3;
+  var STEPS = [
+    { t: 'Offset: read page 1', x: 'Twelve rows, newest first, 3 per page. Offset pagination asks for “3 rows, skipping 0”. Simple, and it maps to “page 1 of 4”.', mode: 'offset', ops: 'n' },
+    { t: 'Offset: page 2 repeats the work', x: 'Page 2 is “3 rows, skipping 3”. An index knows order, not position, so the database reads 6 rows and throws 3 away. Every page re-reads everything before it.', mode: 'offset', ops: 'nn' },
+    { t: 'Offset: deeper is slower', x: 'By page 4 the database reads 12 rows to return 3. A full walk of n rows costs about n²/2 reads. With 1.2 million products that is billions of reads, and an index does not help because the question is still “what is at position X”.', mode: 'offset', ops: 'nnnn' },
+    { t: 'Offset: an insert gives a duplicate', x: 'A page number names a position, not a row. After you read page 1, a new row arrives at the top and everything shifts down one place. Page 2 now starts with a row you already saw.', mode: 'offset', ops: 'nin' },
+    { t: 'Offset: a delete skips a row', x: 'Now a row you already read is deleted instead, and everything shifts up. Page 2 starts one row too late and a live row is skipped. Skips are worse than duplicates: a sync job that deletes “missing” items would remove live data.', mode: 'offset', ops: 'ndn' },
+    { t: 'Cursor: the same insert, no duplicate', x: 'A cursor names a row: “the 3 rows after id 10”. The database seeks straight to that key, so it reads only the 3 rows it returns, and the insert at the top changes nothing.', mode: 'cursor', ops: 'nin' },
+    { t: 'Cursor: the same delete, no skip', x: 'The delete shifts nothing either, because the cursor is a row, not a position. Page 11,999 would cost the same as page 2, and a job that crashes can resume from its last cursor.', mode: 'cursor', ops: 'ndn' },
+    { t: 'Your turn', x: 'Pick a style, read a page, then make rows arrive or disappear between pages. Watch for duplicates, skips and how many rows the database reads.', free: true, mode: 'offset', ops: '' }
+  ];
+  var F, ctl;
+  function initFree() { F = { mode: 'offset', ops: '' }; }
+  initFree();
+
+  function sim(mode, ops) {
+    var rows = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], nextId = 13, ins = [], seen = [], dups = [], gone = [], last = [], pageNo = 0, cur = null, scanned = 0, delta = 0, q = '', k, ins2 = 0;
+    for (k = 0; k < ops.length; k++) {
+      var o = ops.charAt(k), page, id;
+      if (o === 'n') {
+        if (mode === 'offset') { var off = pageNo * PS; page = rows.slice(off, off + PS); delta = Math.min(rows.length, off + PS); q = 'SELECT … ORDER BY id DESC LIMIT ' + PS + ' OFFSET ' + off + ';'; pageNo++; }
+        else { page = rows.filter(function (r) { return cur === null || r < cur; }).slice(0, PS); delta = page.length; q = 'SELECT … WHERE id < ' + (cur === null ? '∞' : cur) + ' ORDER BY id DESC LIMIT ' + PS + ';'; if (page.length) cur = Math.min.apply(null, page); }
+        scanned += delta;
+        page.forEach(function (r) { if (seen.indexOf(r) >= 0) dups.push(r); else seen.push(r); });
+        last = page;
+      } else if (o === 'i') { if (ins2 < 2) { rows.unshift(nextId); ins.push(nextId); nextId++; ins2++; } }
+      else if (o === 'd') { id = seen.filter(function (r) { return rows.indexOf(r) >= 0; })[0]; if (id !== undefined) { rows.splice(rows.indexOf(id), 1); gone.push(id); } }
+    }
+    var minSeen = last.length ? Math.min.apply(null, last) : 99;
+    var skipped = last.length ? rows.filter(function (r) { return r > minSeen && seen.indexOf(r) < 0 && ins.indexOf(r) < 0; }) : [];
+    return { rows: rows, ins: ins, seen: seen, dups: dups, gone: gone, last: last, scanned: scanned, delta: delta, q: q, skipped: skipped, pages: ops.split('n').length - 1 };
+  }
+  function render(i, st) {
+    var mode = st.free ? F.mode : st.mode, ops = st.free ? F.ops : st.ops, r = sim(mode, ops), h = '', k;
+    r.rows.forEach(function (id, n) {
+      var x = 8 + n * 50, cls = r.last.indexOf(id) >= 0 ? 'now' : r.seen.indexOf(id) >= 0 ? 'seen' : '', fill = 'var(--surface)', stroke = 'var(--border)', sw = 1.5;
+      if (cls === 'now') { fill = 'color-mix(in srgb,var(--accent) 35%,var(--surface))'; stroke = 'var(--accent)'; sw = 2.5; }
+      else if (cls === 'seen') { fill = 'color-mix(in srgb,var(--ok) 20%,var(--surface))'; stroke = 'var(--ok)'; }
+      if (r.skipped.indexOf(id) >= 0) { stroke = 'var(--bad)'; sw = 3; }
+      if (r.dups.indexOf(id) >= 0 && cls === 'now') { stroke = 'var(--bad)'; sw = 3; }
+      if (r.ins.indexOf(id) >= 0) { stroke = 'var(--warn)'; sw = 2.5; }
+      h += '<rect x="' + x + '" y="32" width="44" height="44" rx="6" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + sw + '"/><text x="' + (x + 22) + '" y="60" text-anchor="middle">' + id + '</text>';
+    });
+    h += '<text class="m" x="8" y="20" style="font-size:11px">newest</text><text class="m" x="712" y="20" text-anchor="end" style="font-size:11px">oldest</text>';
+    h += '<text class="m" x="8" y="100" style="font-size:11px">blue = this page, green = already read, amber = new row, red = problem</text>';
+    svg.innerHTML = h;
+    $('q').textContent = r.q || 'No page read yet.';
+    var m = $('msg'), parts = [], tone = '';
+    if (r.pages) parts.push('Returned ' + r.last.join(', ') + '. The database read ' + r.delta + ' rows to return ' + r.last.length + '. Total read so far: ' + r.scanned + '.');
+    if (r.dups.length) { parts.push('Duplicate: ' + r.dups.join(', ') + ' returned twice.'); tone = 'bad'; }
+    if (r.skipped.length) { parts.push('Skipped: ' + r.skipped.join(', ') + ' never returned.'); tone = 'bad'; }
+    if (r.pages > 1 && !r.dups.length && !r.skipped.length) { parts.push('No duplicates, no skips.'); tone = 'ok'; }
+    m.className = 'msg ' + tone; m.textContent = parts.join(' ');
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) { b.classList.toggle('on', b.getAttribute('data-m') === F.mode); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) { b.onclick = function () { F = { mode: b.getAttribute('data-m'), ops: '' }; ctl.render(); }; });
+  $('page').onclick = function () { F.ops += 'n'; ctl.render(); };
+  $('ins').onclick = function () { F.ops += 'i'; ctl.render(); };
+  $('del').onclick = function () { F.ops += 'd'; ctl.render(); };
+  $('reset').onclick = function () { F.ops = ''; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () {
+    var st = STEPS[ctl.index()], r = sim(st.free ? F.mode : st.mode, st.free ? F.ops : st.ops);
+    return { i: ctl.index(), last: r.last.join(','), dups: r.dups.join(','), skipped: r.skipped.join(','), scanned: r.scanned, delta: r.delta, q: $('q').textContent, msg: $('msg').textContent, free: $('free').style.display };
+  } };
+})();
+</script>
+</body>
+</html>

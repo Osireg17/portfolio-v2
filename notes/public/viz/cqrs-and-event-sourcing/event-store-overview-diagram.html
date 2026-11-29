@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Command handler, event store, snapshots and projections</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 228" role="img" aria-label="Command handler, event store, snapshots and projections"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="" x="90" y="16" text-anchor="middle" style="font-size:12px;font-weight:600;">Write side</text><rect class="node hot" x="10" y="28" width="170" height="60" rx="8"/><text class="" x="95.0" y="54.0" text-anchor="middle" style="font-size:12px;">Command handler</text><text class="m" x="95.0" y="70.0" text-anchor="middle" style="font-size:10px;">validates against replayed state</text><rect class="node" x="250" y="28" width="170" height="60" rx="8"/><text class="" x="335.0" y="54.0" text-anchor="middle" style="font-size:12px;">Event store</text><text class="m" x="335.0" y="70.0" text-anchor="middle" style="font-size:10px;">append only, versioned per aggregate</text><path class="edge" style="opacity:.8;" d="M180 58L250 58" marker-end="url(#ar)"/><rect class="node" x="250" y="120" width="170" height="44" rx="8"/><text class="" x="335.0" y="138.0" text-anchor="middle" style="font-size:12px;">Snapshots</text><text class="m" x="335.0" y="154.0" text-anchor="middle" style="font-size:10px;">state cached every N events</text><path class="edge" style="opacity:.8;" d="M335 88L335 120" marker-end="url(#ar)"/><text class="" x="600" y="16" text-anchor="middle" style="font-size:12px;font-weight:600;">Read side</text><rect class="node" x="510" y="28" width="200" height="60" rx="8"/><text class="" x="610.0" y="54.0" text-anchor="middle" style="font-size:12px;">Projections</text><text class="m" x="610.0" y="70.0" text-anchor="middle" style="font-size:10px;">read models for queries (CQRS)</text><path class="edge" style="opacity:.8;" d="M420 58L510 58" marker-end="url(#ar)"/><text class="m" x="465" y="50" text-anchor="middle" style="font-size:9px;">subscribe</text><text class="m" x="10" y="196" text-anchor="start" style="font-size:11px;">Write: append immutable facts, guarded by an expected version per aggregate.</text><text class="m" x="10" y="214" text-anchor="start" style="font-size:11px;">Read: projections consume the stream and serve queries, a short delay behind.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

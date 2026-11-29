@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The tiers from the internet down to the application servers</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 312" role="img" aria-label="The tiers from the internet down to the application servers"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="200" y="8" width="320" height="38" rx="8"/><text class="" x="360.0" y="31.0" text-anchor="middle" style="font-size:12px;">Internet</text><path class="edge" style="opacity:.8;" d="M360 46L360 58" marker-end="url(#ar)"/><rect class="node" x="200" y="58" width="320" height="38" rx="8"/><text class="" x="360.0" y="81.0" text-anchor="middle" style="font-size:12px;">DNS</text><path class="edge" style="opacity:.8;" d="M360 96L360 108" marker-end="url(#ar)"/><rect class="node" x="200" y="108" width="320" height="38" rx="8"/><text class="" x="360.0" y="123.0" text-anchor="middle" style="font-size:12px;">ECMP routers</text><text class="m" x="360.0" y="139.0" text-anchor="middle" style="font-size:10px;">spread flows across balancers</text><path class="edge" style="opacity:.8;" d="M360 146L360 158" marker-end="url(#ar)"/><rect class="node hot" x="200" y="158" width="320" height="38" rx="8"/><text class="" x="360.0" y="173.0" text-anchor="middle" style="font-size:12px;">L4 load balancers</text><text class="m" x="360.0" y="189.0" text-anchor="middle" style="font-size:10px;">TCP level</text><path class="edge" style="opacity:.8;" d="M360 196L360 208" marker-end="url(#ar)"/><rect class="node hot" x="200" y="208" width="320" height="38" rx="8"/><text class="" x="360.0" y="223.0" text-anchor="middle" style="font-size:12px;">L7 load balancers</text><text class="m" x="360.0" y="239.0" text-anchor="middle" style="font-size:10px;">HTTP level</text><path class="edge" style="opacity:.8;" d="M360 246L360 258" marker-end="url(#ar)"/><rect class="node" x="200" y="258" width="320" height="38" rx="8"/><text class="" x="360.0" y="281.0" text-anchor="middle" style="font-size:12px;">Application servers</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

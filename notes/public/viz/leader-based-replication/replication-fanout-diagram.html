@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A leader sending its changes to replicas</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 160" role="img" aria-label="A leader sending its changes to replicas"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="66" width="90" height="40" rx="8"/><text class="" x="55.0" y="90.0" text-anchor="middle" style="font-size:12px;">User</text><rect class="node" x="150" y="66" width="100" height="40" rx="8"/><text class="" x="200.0" y="90.0" text-anchor="middle" style="font-size:12px;">Server</text><path class="edge" style="opacity:.8;" d="M100 86L150 86" marker-end="url(#ar)" marker-start="url(#ar)"/><rect class="node hot" x="310" y="60" width="130" height="52" rx="8"/><text class="" x="375.0" y="82.0" text-anchor="middle" style="font-size:12px;">Original database</text><text class="m" x="375.0" y="98.0" text-anchor="middle" style="font-size:10px;">the leader</text><path class="edge" style="opacity:.8;" d="M250 86L310 86" marker-end="url(#ar)" marker-start="url(#ar)"/><rect class="node" x="540" y="10" width="160" height="38" rx="8"/><text class="" x="620.0" y="33.0" text-anchor="middle" style="font-size:12px;">Replica 1</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M440 86L540 29" marker-end="url(#ar)"/><rect class="node" x="540" y="62" width="160" height="38" rx="8"/><text class="" x="620.0" y="85.0" text-anchor="middle" style="font-size:12px;">Replica 2</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M440 86L540 81" marker-end="url(#ar)"/><rect class="node" x="540" y="114" width="160" height="38" rx="8"/><text class="" x="620.0" y="137.0" text-anchor="middle" style="font-size:12px;">Replica 3</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M440 86L540 133" marker-end="url(#ar)"/><text class="m" x="500" y="60" text-anchor="middle" style="font-size:9px;">changes</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

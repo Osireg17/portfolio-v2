@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Event log, projection, replay and snapshots</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 290" style="margin-top:8px" role="img" aria-label="A command handler appending events to an event store, with a balance projection and a replay cost readout">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="e1" d="M170 130H230" marker-end="url(#ar)"/>
+  <path class="edge" id="e2" d="M490 100H550" marker-end="url(#ar)"/>
+  <text id="l1" x="200" y="120" text-anchor="middle" style="font-size:10px"></text>
+  <text id="l2" x="520" y="90" text-anchor="middle" style="font-size:10px"></text>
+  <g><rect class="node" x="10" y="60" width="160" height="110" rx="8"/><text x="90" y="82" text-anchor="middle">Command handler</text><text id="h1" x="90" y="108" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" id="h2" x="90" y="130" text-anchor="middle" style="font-size:11px"></text><text class="m" id="h3" x="90" y="150" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="10" y="190" width="160" height="90" rx="8"/><text x="90" y="212" text-anchor="middle" style="font-size:12px">Loading the account</text><text class="m" id="r1" x="90" y="236" text-anchor="middle" style="font-size:11px"></text><text class="m" id="r2" x="90" y="256" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="230" y="6" width="260" height="278" rx="8"/><text x="360" y="24" text-anchor="middle" style="font-size:12px;font-weight:700">Event store: account-42</text>
+    <g id="rows"></g></g>
+  <g><rect class="node" x="550" y="50" width="160" height="110" rx="8"/><text x="630" y="72" text-anchor="middle">Balance view</text><text id="p1" x="630" y="102" text-anchor="middle" style="font-size:16px;font-weight:700"></text><text class="m" id="p2" x="630" y="124" text-anchor="middle" style="font-size:11px"></text><text class="m" id="p3" x="630" y="142" text-anchor="middle" style="font-size:11px"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:3.9em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="dep">Deposit 50</button>
+    <button class="btn" id="wd">Withdraw 30</button>
+    <button class="btn" id="proj">Run projection</button>
+    <button class="btn" id="snap">Take snapshot</button>
+    <button class="btn" id="rebuild">Rebuild view</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The log is the truth; the view and snapshots are derived from it.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', MAXR = 10, rowsG = $('rows'), R = [], k;
+  for (k = 0; k < MAXR; k++) {
+    var g = document.createElementNS(NS, 'g');
+    var rc = document.createElementNS(NS, 'rect'); rc.setAttribute('x', 242); rc.setAttribute('y', 32 + k * 25); rc.setAttribute('width', 236); rc.setAttribute('height', 21); rc.setAttribute('rx', 4); rc.setAttribute('class', 'node');
+    var t1 = document.createElementNS(NS, 'text'); t1.setAttribute('x', 250); t1.setAttribute('y', 47 + k * 25); t1.setAttribute('style', 'font-size:11.5px');
+    var t2 = document.createElementNS(NS, 'text'); t2.setAttribute('x', 470); t2.setAttribute('y', 47 + k * 25); t2.setAttribute('text-anchor', 'end'); t2.setAttribute('class', 'm'); t2.setAttribute('style', 'font-size:10px');
+    g.appendChild(rc); g.appendChild(t1); g.appendChild(t2); rowsG.appendChild(g); R.push({ rc: rc, t1: t1, t2: t2 });
+  }
+  var ALL = [['AccountOpened', 0], ['Deposited', 100], ['Deposited', 50], ['Withdrew', 30], ['Deposited', 20], ['Withdrew', 10], ['Deposited', 40], ['Withdrew', 5]];
+  function bal(evs, n) { var b = 0, i; for (i = 0; i < n; i++) { if (evs[i][0] === 'Deposited') b += evs[i][1]; else if (evs[i][0] === 'Withdrew') b -= evs[i][1]; } return b; }
+  function lab(e) { return e[0] + (e[1] ? ' £' + e[1] : ''); }
+  function S(o) { return Object.assign({ evs: ALL, n: 3, proj: 3, snap: 0, hf: 0, ht: 0, e1: '', e2: '', l1: '', l2: '', h2: '', h3: '', r1: '', r2: '', p3: '', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Store what happened, not what is', x: 'The account is a stream of facts: opened, deposited £100, deposited £50. There is no balance column. The balance is computed by adding the facts up, and a separate balance view keeps a copy for fast reads.', s: S({ h2: 'idle', msg: 'Three events stored. Truth: £150. The view agrees (it has applied up to v3).', tone: 'ok' }) },
+    { t: 'A command arrives and is validated', x: 'Command: Withdraw £30. The handler must check against the real balance, so it loads the stream and replays it from an empty object, applying each event in order. It never reads the view, which may be stale.', s: S({ hf: 1, ht: 3, e1: 'on', l1: 'load', h2: 'Withdraw £30', h3: 'checks 30 <= 150', r1: 'Replay v1 to v3', r2: 'state = £150', msg: 'Rules pass, so the command is accepted. A rejected command would write nothing.', tone: 'ok' }) },
+    { t: 'Append v4, expecting version 3', x: 'The accepted command becomes an event: Withdrew £30. It is appended with expected version 3, so the store only accepts it if nobody else got there first. The event is now a fact and is never edited.', s: S({ n: 4, e1: 'ok', l1: 'append', h2: 'Withdrew £30', h3: 'expected v3, now v4', msg: 'Truth is now £120, but the balance view still shows £150. It has not applied v4 yet: this is the stale-read window.', tone: 'bad' }) },
+    { t: 'The projection catches up', x: 'A projection subscribes to the store, applies v4 to the balance view and records the position it reached. The view is a derived copy, a short delay behind the log.', s: S({ n: 4, proj: 4, e2: 'ok', l2: 'subscribe', p3: 'applied v4', msg: 'Truth £120, view £120. In sync again.', tone: 'ok' }) },
+    { t: 'Two writers, one version', x: 'Another handler loaded the stream at v3 and tries to append v4 expecting v3 (Withdraw £100). The store is already at v4, so the append is rejected. That handler reloads, replays to £120, and re-validates.', s: S({ n: 4, proj: 4, e1: 'bad', l1: 'rejected', h2: 'Withdraw £100', h3: 'expected v3, store at v4', r1: 'Reload, replay v1 to v4', r2: 'state = £120', msg: 'Optimistic concurrency: no locks, conflicts detected at write time. Nobody overdraws.', tone: 'bad' }) },
+    { t: 'Snapshots skip the long replay', x: 'Later the stream is longer. Every so often the derived state is stored as a snapshot (here at v6 = £130). To load, read the snapshot and replay only the events after it. If the snapshot and the events ever disagree, the events win.', s: S({ n: 8, proj: 8, snap: 6, hf: 7, ht: 8, e1: 'on', l1: 'load', h2: 'idle', r1: 'Snapshot v6 + replay', r2: '2 events instead of 8', p3: 'applied v8', msg: 'Truth £165. With 100,000 events and a snapshot every 100, a load is one snapshot plus at most 99 events.', tone: 'ok' }) },
+    { t: 'Rebuild a read model from history', x: 'Found a bug in the projection, or want a brand new view? Replay the whole log from v1 into a fresh view, then switch reads over. Raw facts were never overwritten, so derived data can always be fixed.', s: S({ n: 8, proj: 8, snap: 6, hf: 1, ht: 8, e2: 'on', l2: 'replay all', p3: 'rebuilt from v1 to v8', msg: 'New view built from all 8 events: £165.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Append events, run the projection one event at a time, take a snapshot, and rebuild the view. Watch the truth and the view drift apart and how many events a load must replay. Withdrawals are validated against the replayed balance.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree() { F = { evs: [['AccountOpened', 0], ['Deposited', 100]], proj: 2, snap: 0, e1: '', e2: '', l1: '', l2: '', msg: 'Truth £100. Append an event to begin.', tone: '' }; }
+  initFree();
+  function view(st) {
+    if (!st.free) return st.s;
+    var n = F.evs.length;
+    return S({ evs: F.evs, n: n, proj: F.proj, snap: F.snap, hf: F.snap + 1, ht: n, e1: F.e1, e2: F.e2, l1: F.l1, l2: F.l2, h2: 'validates vs replay', r1: F.snap ? 'Snapshot v' + F.snap + ' + replay' : 'Replay from v1', r2: (n - F.snap) + ' of ' + n + ' events', p3: 'applied v' + F.proj, msg: F.msg, tone: F.tone });
+  }
+  function render(i, st) {
+    var s = view(st), j, all = $('svg').querySelectorAll('.edge'), v;
+    for (j = 0; j < all.length; j++) all[j].classList.remove('on', 'ok', 'bad');
+    if (s.e1) $('e1').classList.add(s.e1); if (s.e2) $('e2').classList.add(s.e2);
+    $('l1').textContent = s.l1; $('l2').textContent = s.l2;
+    for (j = 0; j < MAXR; j++) {
+      v = j + 1;
+      if (j < s.n) {
+        R[j].t1.textContent = 'v' + v + '  ' + lab(s.evs[j]);
+        R[j].t2.textContent = (s.snap === v ? 'snapshot  ' : '') + (v > s.proj ? 'not in view yet' : '');
+        R[j].rc.setAttribute('class', 'node' + (s.hf && v >= s.hf && v <= s.ht ? ' hot' : ''));
+      } else { R[j].t1.textContent = ''; R[j].t2.textContent = ''; R[j].rc.setAttribute('class', 'node'); R[j].rc.style.opacity = 0.35; }
+      if (j < s.n) R[j].rc.style.opacity = 1;
+    }
+    $('h1').textContent = 'Truth: £' + bal(s.evs, s.n); $('h2').textContent = s.h2; $('h3').textContent = s.h3;
+    $('r1').textContent = s.r1; $('r2').textContent = s.r2;
+    $('p1').textContent = '£' + bal(s.evs, s.proj); $('p2').textContent = s.proj ? 'applied up to v' + s.proj : 'empty'; $('p3').textContent = s.p3 && !st.free ? s.p3 : (st.free ? (s.proj < s.n ? (s.n - s.proj) + ' event(s) behind' : 'up to date') : '');
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  function append(t, a) {
+    var n = F.evs.length;
+    F.e2 = ''; F.l2 = '';
+    if (n >= MAXR) { F.msg = 'Log full for this demo (10 events). Press Reset.'; F.tone = 'bad'; F.e1 = ''; F.l1 = ''; return; }
+    if (t === 'Withdrew' && a > bal(F.evs, n)) { F.e1 = 'bad'; F.l1 = 'rejected'; F.msg = 'Rejected: £' + a + ' exceeds the replayed balance £' + bal(F.evs, n) + '. Nothing was written.'; F.tone = 'bad'; return; }
+    F.evs = F.evs.concat([[t, a]]); F.e1 = 'ok'; F.l1 = 'append';
+    F.msg = t + ' £' + a + ' appended as v' + (n + 1) + '. Truth £' + bal(F.evs, n + 1) + (F.proj < n + 1 ? ', view still £' + bal(F.evs, F.proj) + '.' : '.'); F.tone = F.proj < n + 1 ? 'bad' : 'ok';
+  }
+  $('dep').onclick = function () { append('Deposited', 50); ctl.render(); };
+  $('wd').onclick = function () { append('Withdrew', 30); ctl.render(); };
+  $('proj').onclick = function () {
+    F.e1 = ''; F.l1 = '';
+    if (F.proj >= F.evs.length) { F.e2 = ''; F.l2 = ''; F.msg = 'The view is already up to date.'; F.tone = ''; }
+    else { F.proj += 1; F.e2 = 'ok'; F.l2 = 'apply v' + F.proj; F.msg = 'Projection applied v' + F.proj + '. View £' + bal(F.evs, F.proj) + ', truth £' + bal(F.evs, F.evs.length) + '.'; F.tone = F.proj === F.evs.length ? 'ok' : 'bad'; }
+    ctl.render();
+  };
+  $('snap').onclick = function () { F.e1 = ''; F.l1 = ''; F.e2 = ''; F.l2 = ''; F.snap = F.evs.length; F.msg = 'Snapshot stored at v' + F.snap + ' (£' + bal(F.evs, F.snap) + '). The next load replays 0 events plus anything appended after.'; F.tone = 'ok'; ctl.render(); };
+  $('rebuild').onclick = function () { F.e1 = ''; F.l1 = ''; F.proj = F.evs.length; F.e2 = 'on'; F.l2 = 'replay all'; F.msg = 'Fresh view built by replaying all ' + F.evs.length + ' events: £' + bal(F.evs, F.proj) + '. Snapshots could be deleted and rebuilt the same way.'; F.tone = 'ok'; ctl.render(); };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { var rows = 0, j; for (j = 0; j < MAXR; j++) if (R[j].t1.textContent) rows++; return { i: ctl.index(), rows: rows, truth: $('h1').textContent, view: $('p1').textContent, pos: $('p2').textContent, lag: $('p3').textContent, load: $('r1').textContent + ' | ' + $('r2').textContent, msg: $('msg').textContent, e1: $('e1').getAttribute('class'), e2: $('e2').getAttribute('class'), free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

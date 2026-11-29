@@ -23,3 +23,7 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# notes app
+/notes/node_modules
+/notes/.astro

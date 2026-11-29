@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Where the rate limiter sits</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="bar">
+  <button class="btn primary" id="go">Send burst</button>
+  <label class="ctl">Requests <input type="range" id="n" min="2" max="12" value="6"><b id="nv">6</b></label>
+  <label class="ctl">Limit <input type="range" id="lim" min="1" max="10" value="3"><b id="lv">3</b></label>
+</div>
+<svg id="svg" viewBox="0 0 720 220" role="img" aria-label="Client sending requests through a rate limiter to API servers">
+  <g id="layout"></g>
+  <g id="dots"></g>
+</svg>
+<div class="stats">
+  <div class="stat">Sent<b id="s">0</b></div>
+  <div class="stat">Allowed<b class="ok" id="a">0</b></div>
+  <div class="stat">Rejected (429)<b class="bad" id="r">0</b></div>
+</div>
+<div class="hint" id="note"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script>
+var NS = 'http://www.w3.org/2000/svg';
+var $ = function (i) { return document.getElementById(i); };
+var mode = new URLSearchParams(location.search).get('mode') === 'middleware' ? 'middleware' : 'server';
+var START = 165, LIM_X, SRV_X;
+var busy = false;
+
+function box(x, y, w, h, label, cls) {
+  return '<rect class="node ' + (cls || '') + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="8"/>' +
+    '<text x="' + (x + w / 2) + '" y="' + (y + h / 2 + 4) + '" text-anchor="middle">' + label + '</text>';
+}
+function layout() {
+  var h = box(20, 70, 130, 80, 'Client');
+  if (mode === 'server') {
+    h += '<rect class="node" x="400" y="14" width="300" height="192" rx="12"/><text class="m" x="550" y="34" text-anchor="middle">API servers</text>';
+    h += box(420, 70, 110, 80, 'Rate limiter', 'hot') + box(570, 70, 110, 80, 'API server');
+    LIM_X = 420; SRV_X = 570;
+    $('note').textContent = 'Server-side: the limiter is part of the API servers themselves. Requests all reach the servers; the limiter inside decides which to serve.';
+  } else {
+    h += box(300, 70, 120, 80, 'Rate limiter', 'hot') + box(540, 50, 150, 120, 'API servers');
+    LIM_X = 300; SRV_X = 540;
+    $('note').textContent = 'Middleware / gateway: a separate limiter sits in front, so only allowed requests are forwarded to the API servers.';
+  }
+  $('layout').innerHTML = h;
+}
+function dot(i, ok) {
+  var c = document.createElementNS(NS, 'circle');
+  c.setAttribute('r', 6); c.setAttribute('cx', START); c.setAttribute('cy', 88 + (i % 4) * 14);
+  c.style.fill = 'var(--accent)'; c.style.transition = 'transform .65s linear, opacity .4s, fill .2s';
+  $('dots').appendChild(c);
+  requestAnimationFrame(function () { requestAnimationFrame(function () { c.style.transform = 'translateX(' + (LIM_X - START - 8) + 'px)'; }); });
+  setTimeout(function () {
+    if (ok) {
+      c.style.fill = 'var(--ok)';
+      c.style.transform = 'translateX(' + (SRV_X + 12 - START) + 'px)';
+      setTimeout(function () { c.style.opacity = 0; }, 700);
+      setTimeout(function () { c.remove(); }, 1200);
+    } else {
+      c.style.fill = 'var(--bad)'; c.style.opacity = 0;
+      setTimeout(function () { c.remove(); }, 500);
+    }
+  }, 700);
+}
+$('go').onclick = function () {
+  if (busy) return;
+  busy = true;
+  var n = +$('n').value, lim = +$('lim').value, allowed = 0, rejected = 0;
+  $('s').textContent = n; $('a').textContent = 0; $('r').textContent = 0;
+  for (var i = 0; i < n; i++) (function (i) {
+    setTimeout(function () {
+      var ok = i < lim;
+      dot(i, ok);
+      setTimeout(function () {
+        if (ok) allowed++; else rejected++;
+        $('a').textContent = allowed; $('r').textContent = rejected;
+        if (i === n - 1) busy = false;
+      }, 700);
+    }, i * 220);
+  })(i);
+};
+$('n').oninput = function () { $('nv').textContent = this.value; };
+$('lim').oninput = function () { $('lv').textContent = this.value; };
+layout();
+</script>
+</body>
+</html>

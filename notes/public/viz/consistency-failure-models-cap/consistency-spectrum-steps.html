@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The consistency spectrum, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+  th, td { border: 1px solid var(--border); padding: 5px 10px; text-align: left; }
+  th { background: var(--surface); color: var(--muted); font-weight: 600; }
+  tr.cur td { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  tr.hid td { color: transparent; }
+  .can { color: var(--bad); font-weight: 600; } .cant { color: var(--ok); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 150" style="margin-top:8px" role="img" aria-label="Consistency models from weakest (eventual) to strongest (linearisable)"></svg>
+<table>
+  <thead><tr><th>Model</th><th>Stale read after a write completes</th><th>Reply visible before its comment</th></tr></thead>
+  <tbody id="tb"></tbody>
+</table>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-m="0">Eventual</button>
+    <button class="btn" data-m="1">Causal</button>
+    <button class="btn" data-m="2">Sequential</button>
+    <button class="btn" data-m="3">Linearisable</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. "Can happen" means the model permits that anomaly.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  // stale = a read right after a write completes may still return the old value; reply = a reply may be seen before the comment it answers.
+  var M = [
+    { name: 'Eventual', stale: true, reply: true, x: 90, h: 16 },
+    { name: 'Causal', stale: true, reply: false, x: 270, h: 40 },
+    { name: 'Sequential', stale: true, reply: false, x: 470, h: 62 },
+    { name: 'Linearisable', stale: false, reply: false, x: 640, h: 84 }
+  ];
+  var STEPS = [
+    { t: 'A spectrum of guarantees', x: 'A consistency model is a contract about what a read may return. They form a spectrum, from the weakest on the left to the strongest on the right. For each we will ask two questions: can a read be stale right after a write finishes, and can a reply be seen before the comment it answers?', m: -1 },
+    { t: 'Eventual consistency', x: 'If writes stop, replicas converge, and that is all it promises. In the meantime anything goes: stale reads and replies before comments can both happen. It is the cheapest and most available. Think DNS, like counts and view counts.', m: 0 },
+    { t: 'Causal consistency', x: 'If A could have caused B, everyone sees A before B, so a reply never shows before its comment. Unrelated writes may appear in any order, and a stale read with no causal link is still allowed. It stays available during a network partition, which makes it a useful middle ground.', m: 1 },
+    { t: 'Sequential consistency', x: 'All nodes see operations in the same order, and each client’s own order is kept, but that order is not tied to real time. So a stale read is still possible. It needs agreement on a global order and is rarely named in interviews.', m: 2 },
+    { t: 'Linearisability', x: 'The system behaves like a single copy: if operation A finishes before B starts, B must see A’s effect. Once any reader sees the new value, no later reader sees the old one. Neither anomaly can happen. Use it for leader election, locks, uniqueness checks and password changes.', m: 3 },
+    { t: 'What it costs', x: 'Moving right buys simpler reasoning but costs coordination on every operation: more latency, and less availability during partitions. Pick the weakest model each feature can live with, per feature, not per system.', m: 3 },
+    { t: 'Your turn', x: 'Pick a model to compare. Each row of the table says whether a given anomaly can happen under that model.', free: true, m: 3 }
+  ];
+  var LAST = STEPS.length - 1, sel = 3, ctl;
+
+  function draw(m) {
+    var h = '<line x1="40" x2="676" y1="104" y2="104" stroke="var(--muted)" stroke-width="3"/><path d="M676 96L690 104L676 112z" fill="var(--muted)"/>';
+    h += '<text x="40" y="132" style="font-weight:700">Weakest</text><text x="690" y="132" text-anchor="end" style="font-weight:700">Strongest</text>';
+    M.forEach(function (d, i) {
+      var on = m === i, op = m === -1 || on ? 1 : 0.3;
+      h += '<g opacity="' + op + '"><rect x="' + (d.x - 8) + '" y="' + (100 - d.h) + '" width="16" height="' + d.h + '" fill="' + (on ? 'var(--accent)' : 'var(--surface)') + '" stroke="' + (on ? 'var(--accent)' : 'var(--muted)') + '" stroke-width="1.5"/>';
+      h += '<text x="' + d.x + '" y="' + (92 - d.h) + '" text-anchor="middle"' + (on ? ' style="font-weight:700"' : '') + '>' + d.name + '</text></g>';
+    });
+    $('svg').innerHTML = h;
+  }
+  function table(m, free) {
+    var h = '';
+    M.forEach(function (d, i) {
+      var show = free || m >= i, cls = (m === i && (free || m >= 0)) ? ' class="cur"' : (show ? '' : ' class="hid"');
+      var c = function (v) { return show ? '<span class="' + (v ? 'can' : 'cant') + '">' + (v ? 'Can happen' : 'Cannot happen') + '</span>' : '&nbsp;'; };
+      h += '<tr' + cls + '><td>' + (show ? d.name : '&nbsp;') + '</td><td>' + c(d.stale) + '</td><td>' + c(d.reply) + '</td></tr>';
+    });
+    $('tb').innerHTML = h;
+  }
+  function render(i, st) {
+    var m = st.free ? sel : st.m;
+    draw(m); table(m, st.free);
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) { b.classList.toggle('on', +b.getAttribute('data-m') === sel); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) {
+    b.onclick = function () { sel = +b.getAttribute('data-m'); ctl.render(); };
+  });
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { sel = 3; } });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var rows = [].map.call($('tb').children, function (tr) { return { cur: tr.classList.contains('cur'), hid: tr.classList.contains('hid'), t: tr.textContent }; });
+      return { i: ctl.index(), rows: rows, bold: $('svg').querySelectorAll('text[style*="700"]').length };
+    }
+  };
+})();
+</script>
+</body>
+</html>

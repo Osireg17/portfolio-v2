@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Single-primary replication</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 212" role="img" aria-label="Single-primary replication"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node hot" x="260" y="10" width="200" height="50" rx="8"/><text class="" x="360.0" y="31.0" text-anchor="middle" style="font-size:12px;">Primary</text><text class="m" x="360.0" y="47.0" text-anchor="middle" style="font-size:10px;">receives all updates</text><rect class="node" x="60" y="130" width="160" height="44" rx="8"/><text class="" x="140.0" y="156.0" text-anchor="middle" style="font-size:12px;">Secondary 1</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M360 60L140 130" marker-end="url(#ar)"/><rect class="node" x="280" y="130" width="160" height="44" rx="8"/><text class="" x="360.0" y="156.0" text-anchor="middle" style="font-size:12px;">Secondary 2</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M360 60L360 130" marker-end="url(#ar)"/><rect class="node" x="500" y="130" width="160" height="44" rx="8"/><text class="" x="580.0" y="156.0" text-anchor="middle" style="font-size:12px;">Secondary 3</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M360 60L580 130" marker-end="url(#ar)"/><text class="m" x="360" y="100" text-anchor="middle" style="font-size:10px;">changes propagate</text><text class="m" x="360" y="198" text-anchor="middle" style="font-size:11px;">Reads can go to the primary or to any secondary.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

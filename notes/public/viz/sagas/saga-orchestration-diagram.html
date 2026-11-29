@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saga by orchestration</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 254" role="img" aria-label="Saga by orchestration"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="" x="150" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Checkout orchestrator + saga log</text><path class="edge" style="opacity:.8" d="M150 28L150 246"/><text class="" x="380" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Order</text><path class="edge" style="opacity:.8" d="M380 28L380 246"/><text class="" x="500" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Inventory</text><path class="edge" style="opacity:.8" d="M500 28L500 246"/><text class="" x="630" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Payment</text><path class="edge" style="opacity:.8" d="M630 28L630 246"/><path class="edge" style="opacity:.8;" d="M150 66L380 66" marker-end="url(#ar)"/><text class="" x="265.0" y="58" text-anchor="middle" style="font-size:11px;">1 createOrder</text><path class="edge" style="opacity:.8;" d="M150 96L500 96" marker-end="url(#ar)"/><text class="" x="325.0" y="88" text-anchor="middle" style="font-size:11px;">2 reserveStock</text><path class="edge" style="opacity:.8;stroke:var(--bad);opacity:1;" d="M150 126L630 126" marker-end="url(#ar)"/><text class="" x="390.0" y="118" text-anchor="middle" style="font-size:11px;">3 charge</text><rect x="8" y="134" width="704" height="22" rx="4" fill="var(--surface)" stroke="var(--border)"/><text class="m" x="360.0" y="149" text-anchor="middle" style="font-size:11px;">charge fails: the orchestrator compensates</text><path class="edge" style="opacity:.8;stroke:var(--ok);opacity:1;" d="M150 186L500 186" marker-end="url(#ar)"/><text class="" x="325.0" y="178" text-anchor="middle" style="font-size:11px;">releaseStock</text><path class="edge" style="opacity:.8;stroke:var(--ok);opacity:1;" d="M150 216L380 216" marker-end="url(#ar)"/><text class="" x="265.0" y="208" text-anchor="middle" style="font-size:11px;">cancelOrder</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

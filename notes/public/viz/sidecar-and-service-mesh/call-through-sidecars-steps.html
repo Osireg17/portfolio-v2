@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One call through two sidecars</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 215" style="margin-top:8px" role="img" aria-label="Checkout app and its outgoing sidecar in one instance, an encrypted call across the network, then the incoming sidecar and inventory app in a second instance">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <rect class="node" x="8" y="8" width="304" height="199" rx="10" style="stroke-dasharray:5 4;fill:none"/>
+  <rect class="node" x="408" y="8" width="304" height="199" rx="10" style="stroke-dasharray:5 4;fill:none"/>
+  <text x="160" y="28" text-anchor="middle" style="font-weight:700">Checkout instance</text>
+  <text x="560" y="28" text-anchor="middle" style="font-weight:700">Inventory instance</text>
+  <path class="edge" id="e1" d="M125 66H185" marker-end="url(#ar)"/>
+  <path class="edge" id="e2" d="M295 66H425" marker-end="url(#ar)"/>
+  <path class="edge" id="e3" d="M535 66H595" marker-end="url(#ar)"/>
+  <path class="edge" id="r3" d="M595 92H535" marker-end="url(#ar)"/>
+  <path class="edge" id="r2" d="M425 92H295" marker-end="url(#ar)"/>
+  <path class="edge" id="r1" d="M185 92H125" marker-end="url(#ar)"/>
+  <text id="l-net" x="360" y="56" text-anchor="middle" style="font-size:12px;font-weight:700"></text>
+  <text class="m" x="360" y="112" text-anchor="middle" style="font-size:11px">network</text>
+  <g><rect class="node" id="n-co" x="22" y="46" width="103" height="60" rx="8"/><text x="73" y="72" text-anchor="middle" style="font-weight:700">Checkout</text><text class="m" x="73" y="90" text-anchor="middle" style="font-size:11px">app code</text></g>
+  <g><rect class="node" id="n-so" x="185" y="46" width="110" height="60" rx="8"/><text x="240" y="72" text-anchor="middle" style="font-weight:700">Sidecar</text><text class="m" x="240" y="90" text-anchor="middle" style="font-size:11px">outgoing</text></g>
+  <g><rect class="node" id="n-si" x="425" y="46" width="110" height="60" rx="8"/><text x="480" y="72" text-anchor="middle" style="font-weight:700">Sidecar</text><text class="m" x="480" y="90" text-anchor="middle" style="font-size:11px">incoming</text></g>
+  <g><rect class="node" id="n-in" x="595" y="46" width="103" height="60" rx="8"/><text x="646" y="72" text-anchor="middle" style="font-weight:700">Inventory</text><text class="m" x="646" y="90" text-anchor="middle" style="font-size:11px">app code</text></g>
+  <text class="m" x="160" y="124" text-anchor="middle" style="font-size:11px">app to sidecar over localhost</text>
+  <text class="m" x="560" y="124" text-anchor="middle" style="font-size:11px">sidecar to app over localhost</text>
+  <text id="o1" x="30" y="148" style="font-size:12px"></text>
+  <text id="o2" x="30" y="165" style="font-size:12px"></text>
+  <text id="o3" x="30" y="182" style="font-size:12px"></text>
+  <text id="o4" x="30" y="199" style="font-size:12px"></text>
+  <text id="i1" x="430" y="148" style="font-size:12px"></text>
+  <text id="i2" x="430" y="165" style="font-size:12px"></text>
+  <text id="i3" x="430" y="182" style="font-size:12px"></text>
+</svg>
+<div class="msg" id="msg" style="min-height:3.9em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-n="0">0 attempts time out</button>
+    <button class="btn" data-n="1">1 times out</button>
+    <button class="btn" data-n="2">2 time out</button>
+    <button class="btn" data-n="3">3 time out</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Neither app contains any of the timeout, retry, TLS or metrics code.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var EDGES = ['e1', 'e2', 'e3', 'r3', 'r2', 'r1'];
+  var OUT = ['timeout 200 ms', '3 attempts for inventory reads', 'encrypt with TLS', 'record time and result'];
+  var IN = ['decrypt', 'record time and result', 'pass the plain request on'];
+  function S(o) { return Object.assign({ e: {}, hot: [], out: [], inn: [], net: '', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Checkout needs stock', x: 'Checkout asks inventory for stock. Each service instance is a pod: the app plus a proxy sidecar. The two apps never talk to each other directly; each talks only to the sidecar next to it.', s: S({ msg: 'Four boxes: app, sidecar, sidecar, app.' }) },
+    { t: 'The app calls its own sidecar', x: 'Checkout makes a plain call to a name such as http://inventory/stock. It lands on the outgoing sidecar over localhost, because the platform redirects traffic through it. The app does not know.', s: S({ e: { e1: 'on' }, hot: ['n-co'], msg: 'No timeout, retry or certificate code in the app.' }) },
+    { t: 'The outgoing sidecar does the work', x: 'The sidecar applies the rules for this destination: a timeout, a retry policy, encryption, and a metrics record of how long it took and how it ended.', s: S({ hot: ['n-so'], out: OUT, msg: 'Retries are configured for inventory reads, which are safe to repeat.' }) },
+    { t: 'Only the encrypted call crosses the network', x: 'The sidecar sends the request to the other instance over TLS. This is the only hop on the real network.', s: S({ e: { e2: 'on' }, hot: ['n-so'], out: OUT, net: 'TLS', msg: 'Anyone watching the network sees ciphertext.' }) },
+    { t: 'The incoming sidecar unwraps it', x: 'The sidecar in front of inventory decrypts the request, records the time and result, and passes the plain request on.', s: S({ e: { e2: 'on' }, hot: ['n-si'], out: OUT, inn: IN, net: 'TLS', msg: 'Inventory never handles a certificate.' }) },
+    { t: 'Inventory sees a plain request', x: 'Over localhost, inventory receives an ordinary request and answers it. It has no idea there was encryption, a timeout or a retry policy on the way in.', s: S({ e: { e3: 'on' }, hot: ['n-in'], out: OUT, inn: IN, msg: 'Business logic only.' }) },
+    { t: 'The answer returns the same way', x: 'The reply passes back through the incoming sidecar, across the network encrypted, through the outgoing sidecar, and arrives at checkout.', s: S({ e: { r3: 'ok', r2: 'ok', r1: 'ok' }, out: OUT, inn: IN, net: 'TLS', msg: 'Neither app contains this code.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Choose how many of the first attempts time out at 200 ms. The sidecar retries up to 3 attempts. Watch what checkout sees.', free: true, s: null }
+  ];
+  var F;
+  function initFree() { F = { n: 1 }; }
+  initFree();
+  function freeState() {
+    var n = F.n, out = [], e = {}, msg, tone, i;
+    for (i = 0; i < 3; i++) {
+      if (i < n) out.push('attempt ' + (i + 1) + ': timed out at 200 ms');
+      else if (i === n) { out.push('attempt ' + (i + 1) + ': answered'); break; }
+    }
+    if (n >= 3) {
+      out.push('gave up: sidecar answers 503');
+      e = { e1: 'on', e2: 'bad', r1: 'bad' };
+      msg = 'All 3 attempts timed out. Checkout gets a 503 that its own sidecar generated; inventory logged nothing. Check the proxy logs, not the app.'; tone = 'bad';
+    } else {
+      e = { e1: 'on', e2: 'ok', e3: 'ok', r3: 'ok', r2: 'ok', r1: 'ok' };
+      msg = n === 0 ? 'First attempt succeeded. Checkout saw one normal call.' : 'Attempt ' + (n + 1) + ' succeeded after ' + n + ' timeout' + (n > 1 ? 's' : '') + '. Checkout saw one call, slower by about ' + (n * 200) + ' ms; inventory may have seen several requests.'; tone = 'ok';
+    }
+    return S({ e: e, hot: ['n-so'], out: out, inn: n >= 3 ? [] : IN, net: n >= 3 ? 'TLS (no reply)' : 'TLS', msg: msg, tone: tone });
+  }
+  function render(i, st) {
+    var s = st.free ? freeState() : st.s, k;
+    for (k = 0; k < EDGES.length; k++) { $(EDGES[k]).setAttribute('class', 'edge' + (s.e[EDGES[k]] ? ' ' + s.e[EDGES[k]] : '')); }
+    ['n-co', 'n-so', 'n-si', 'n-in'].forEach(function (id) { $(id).setAttribute('class', 'node' + (s.hot.indexOf(id) >= 0 ? ' hot' : '')); });
+    $('l-net').textContent = s.net;
+    for (k = 0; k < 4; k++) $('o' + (k + 1)).textContent = s.out[k] || '';
+    for (k = 0; k < 3; k++) $('i' + (k + 1)).textContent = s.inn[k] || '';
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-n]'), function (b) { b.classList.toggle('on', +b.getAttribute('data-n') === F.n); });
+  }
+  var ctl;
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-n]'), function (b) { b.onclick = function () { F.n = +b.getAttribute('data-n'); ctl.render(); }; });
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () {
+    var ed = {}; EDGES.forEach(function (e) { ed[e] = $(e).getAttribute('class').replace('edge', '').trim(); });
+    return { i: ctl.index(), edges: ed, net: $('l-net').textContent, o1: $('o1').textContent, o3: $('o3').textContent, i1: $('i1').textContent, msg: $('msg').textContent, free: $('free').style.display, hot: ['n-co', 'n-so', 'n-si', 'n-in'].filter(function (id) { return $(id).getAttribute('class').indexOf('hot') >= 0; }) };
+  } };
+})();
+</script>
+</body>
+</html>

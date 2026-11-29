@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A compiler as pipe and filter</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 240" role="img" aria-label="A compiler as pipe and filter"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="30" width="120" height="48" rx="8"/><text class="" x="70.0" y="58.0" text-anchor="middle" style="font-size:12px;">Token stream</text><rect class="node hot" x="200" y="30" width="140" height="48" rx="8"/><text class="" x="270.0" y="50.0" text-anchor="middle" style="font-size:12px;">Grammar</text><text class="" x="270.0" y="66.0" text-anchor="middle" style="font-size:12px;">(parser)</text><rect class="node" x="410" y="30" width="120" height="48" rx="8"/><text class="" x="470.0" y="58.0" text-anchor="middle" style="font-size:12px;">Syntax tree</text><rect class="node" x="590" y="30" width="120" height="48" rx="8"/><text class="" x="650.0" y="58.0" text-anchor="middle" style="font-size:12px;">Error messages</text><path class="edge" style="opacity:.8;" d="M130 54L200 54" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M340 54L410 54" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M530 54L590 54" marker-end="url(#ar)"/><rect class="node" x="200" y="150" width="140" height="48" rx="8"/><text class="" x="270.0" y="178.0" text-anchor="middle" style="font-size:12px;">Symbol table</text><path class="edge" style="opacity:.8;" d="M270 78L270 150" marker-end="url(#ar)" marker-start="url(#ar)"/><rect class="node" x="410" y="150" width="120" height="48" rx="8"/><text class="" x="470.0" y="178.0" text-anchor="middle" style="font-size:12px;">Abstract code</text><rect class="node" x="590" y="150" width="120" height="48" rx="8"/><text class="" x="650.0" y="178.0" text-anchor="middle" style="font-size:12px;">Object code</text><path class="edge" style="opacity:.8;" d="M340 70L410 160" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M530 174L590 174" marker-end="url(#ar)"/><text class="m" x="360" y="226" text-anchor="middle" style="font-size:11px;">Each filter transforms data and passes it on; the pipes are the arrows.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leaky bucket, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  .slot { width: 38px; height: 32px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; }
+  .slot.full { color: #fff; }
+  .row { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; }
+  .row .lbl { width: 70px; color: var(--muted); font-size: 12px; padding-top: 4px; }
+  .row .chips { flex: 1; min-height: 2.2em; }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div style="margin-top:10px">
+  <div class="clock" id="clock"></div>
+  <div class="card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <span class="muted" style="font-size:12px">incoming &rarr;</span>
+    <div id="bucket" style="display:flex;flex-direction:row-reverse;gap:4px;padding:6px;border:2px solid var(--border);border-radius:6px"></div>
+    <span class="muted" style="font-size:12px">&rarr; processed at 1 per second</span>
+  </div>
+  <div class="row"><span class="lbl">Processed</span><div class="chips" id="proc"></div></div>
+  <div class="row"><span class="lbl">Dropped</span><div class="chips" id="drop"></div></div>
+</div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="send">Send request</button>
+    <button class="btn" id="wait">Wait 1 s</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The bucket holds 4 requests and releases one per second.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var CAP = 4;
+  var STEPS = [
+    { t: 'The bucket', x: 'Requests join a queue, the bucket, which holds at most 4. Requests leave it at a fixed pace of one per second, whatever the input looks like. It starts empty.', ev: [] },
+    { t: 'A request arrives', x: 'Request A finds room in the bucket and joins the queue.', ev: [['req', 'A']] },
+    { t: 'A burst', x: 'B, C and D arrive at the same instant. There is room for all of them, so the bucket is now full. Notice the order: the front of the queue, on the right, leaves first.', ev: [['req', 'B'], ['req', 'C'], ['req', 'D']] },
+    { t: 'The bucket is full', x: 'Request E arrives and there is no room, so it is dropped.', ev: [['req', 'E']] },
+    { t: 'One second passes', x: 'The bucket releases one request, A, at the fixed rate. It is processed and the queue moves up.', ev: [['wait', 1]] },
+    { t: 'Room again', x: 'There is a free slot, so request F joins the back of the queue.', ev: [['req', 'F']] },
+    { t: 'A constant output', x: 'Three more seconds pass. B, C and D, which arrived together, leave one per second. Processing is a steady 1 per second however bursty the arrivals were.', ev: [['wait', 3]] },
+    { t: 'The trade-off', x: 'Smooth output protects the backend, but bursts are not tolerated: extras are dropped, and requests wait in the queue, which adds latency. Unlike a token bucket, the output never bursts.', ev: [] },
+    { t: 'Your turn', x: 'Send requests and let time pass. Fill the bucket to see requests being dropped, then wait to watch it drain at a fixed pace.', ev: [], free: true }
+  ];
+  var LAST = STEPS.length - 1, extra = [], nid = 0, ctl;
+
+  function name(n) { return n < 20 ? String.fromCharCode(71 + n) : 'R' + (n - 19); } // G, H, I ...
+  function apply(st, ev, step) {
+    ev.forEach(function (e) {
+      if (e[0] === 'wait') {
+        for (var s = 0; s < e[1]; s++) { st.t++; if (st.q.length) st.proc.push({ id: st.q.shift(), step: step }); }
+      } else if (st.q.length < CAP) st.q.push(e[1]);
+      else st.drop.push({ id: e[1], step: step });
+    });
+  }
+  function stateAt(n) {
+    var st = { q: [], proc: [], drop: [], t: 0 };
+    for (var k = 0; k <= n; k++) apply(st, STEPS[k].ev, k);
+    if (n === LAST) apply(st, extra, LAST + 1);
+    return st;
+  }
+  function chips(list, cls, i) {
+    return list.map(function (c) { return '<span class="chip ' + cls + (c.step < i ? ' old' : '') + '">' + c.id + '</span>'; }).join('') || '<span class="muted">none yet</span>';
+  }
+  function render(i, st) {
+    var s = stateAt(i), h = '', j;
+    for (j = 0; j < CAP; j++) h += '<div class="slot' + (j < s.q.length ? ' full' : '') + '">' + (s.q[j] || '') + '</div>';
+    $('bucket').innerHTML = h; // row-reverse: slot 0 is the front of the queue, on the right
+    $('clock').textContent = 'time: ' + s.t + ' s';
+    $('proc').innerHTML = chips(s.proc, 'ok', i);
+    $('drop').innerHTML = chips(s.drop, 'bad', i);
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  $('send').onclick = function () { extra.push(['req', name(nid++)]); ctl.render(); };
+  $('wait').onclick = function () { extra.push(['wait', 1]); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { extra = []; nid = 0; } });
+  window.__viz = { go: ctl.go, state: function () { var s = stateAt(ctl.index()); return { i: ctl.index(), q: s.q.join(''), proc: s.proc.map(function (c) { return c.id; }).join(''), drop: s.drop.map(function (c) { return c.id; }).join(''), t: s.t }; } };
+})();
+</script>
+</body>
+</html>

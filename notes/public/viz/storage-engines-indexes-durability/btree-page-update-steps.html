@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B-tree page update</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.tree { margin-top: 8px; }
+.lv { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+.pg { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 6px 10px; min-width: 110px; text-align: center; }
+.pg small { display: block; color: var(--muted); font-size: 11px; }
+.pg.read { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.pg.wrote { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad) inset; }
+.pg.found { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset; }
+.k { display: inline-block; padding: 0 6px; margin: 1px; border: 1px solid var(--border); border-radius: 4px; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="tree" id="tree"></div>
+<div class="stats"><div class="stat">Pages read<b id="pr">0</b></div><div class="stat">Pages written in place<b id="pw">0</b></div></div>
+<div class="msg" id="msg" style="min-height:3.4em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <label class="ctl">Key <input type="number" id="num" value="35" min="1" max="99"></label>
+    <button class="btn primary" id="ins">Insert</button>
+    <button class="btn" id="fnd">Find</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Pages hold at most 3 keys here so splits are easy to see; real pages hold hundreds. Leaves are shown with their key lists only.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var CAP = 3, MAXLEAVES = 5;
+  function fresh() { return { leaves: [[10, 20], [30, 40], [50, 60]], read: [], wrote: [], found: -1, pr: 0, pw: 0, msg: '', tone: '' }; }
+  function seps(s) { return s.leaves.slice(1).map(function (l) { return l[0]; }); }
+  function leafFor(s, k) { var sp = seps(s), i = 0; while (i < sp.length && k >= sp[i]) i++; return i; }
+  function mark(s) { s.read = []; s.wrote = []; s.found = -1; s.pr = 0; s.pw = 0; }
+  function find(s, k) {
+    var li = leafFor(s, k), has = s.leaves[li].indexOf(k) >= 0;
+    mark(s); s.read = ['root', li]; s.pr = 2; s.found = has ? li : -1;
+    s.msg = 'Find ' + k + ': read the root, follow the separator to leaf ' + (li + 1) + ', ' + (has ? 'found it. Two page reads; the root is usually cached.' : 'key is not there. Still only two page reads.'); s.tone = has ? 'ok' : '';
+  }
+  function insert(s, k) {
+    var li = leafFor(s, k), leaf = s.leaves[li], all;
+    mark(s); s.read = ['root', li]; s.pr = 2;
+    if (leaf.indexOf(k) >= 0) { s.wrote = [li]; s.pw = 1; s.msg = 'Update ' + k + ': WAL record appended, then leaf ' + (li + 1) + ' modified in place. 1 page rewritten.'; s.tone = ''; return; }
+    if (leaf.length < CAP) { leaf.push(k); leaf.sort(function (a, b) { return a - b; }); s.wrote = [li]; s.pw = 1; s.msg = 'Insert ' + k + ': WAL record appended, then leaf ' + (li + 1) + ' has room, so one page is modified in place.'; s.tone = ''; return; }
+    if (s.leaves.length >= MAXLEAVES) { s.msg = 'Leaf is full and the root is full too. A real tree would split the root and grow a level; this toy stops here.'; s.tone = 'bad'; return; }
+    all = leaf.concat([k]).sort(function (a, b) { return a - b; });
+    s.leaves.splice(li, 1, all.slice(0, 2), all.slice(2));
+    s.wrote = [li, li + 1, 'root']; s.pw = 3;
+    s.msg = 'Insert ' + k + ': leaf ' + (li + 1) + ' was full, so it split into two pages and the root gained a separator. 3 pages rewritten; a crash halfway would leave a broken tree without the WAL.'; s.tone = 'bad';
+  }
+  var STEPS = [
+    { t: 'A two-level B-tree', x: 'The root holds separator keys. Each leaf is one disk page holding sorted keys. A page is the unit of I/O: the engine reads and writes whole pages.', ops: [] },
+    { t: 'Read: one root-to-leaf path', x: 'Find 40. Read the root, compare against the separators (30 and 50), follow the pointer to the middle leaf. A lookup touches one page per level, which is O(log n).', ops: [['f', 40]] },
+    { t: 'Write: modify the page in place', x: 'Insert 25. The leaf with 10 and 20 has room, so the engine finds it and rewrites that page. The WAL record is appended first. This is a random write: the page lives wherever it lives on disk.', ops: [['i', 25]] },
+    { t: 'Write: a full page splits', x: 'Insert 22. The leaf is full, so it splits into two pages and the root gets a new separator. One small insert rewrote three pages.', ops: [['i', 22]] },
+    { t: 'Why this needs a WAL', x: 'A split touches several pages. A crash after writing one but not the others leaves the tree inconsistent, so the intended change is logged first and replayed on recovery. Concurrent readers also need latches on the pages being changed.', ops: [] },
+    { t: 'Compare with the LSM write', x: 'An LSM tree would have turned all of these into one WAL append plus an in-memory insert, and merged later. B-tree: navigate and update pages now, giving predictable reads. LSM: append now, merge later, giving cheap writes.', ops: [] },
+    { t: 'Your turn', x: 'Insert and find keys. Try inserting 35, then 36: the second goes into the same leaf until it is full, and one more causes a split. Watch pages written.', free: true, ops: [] }
+  ];
+  var F = fresh(), ctl;
+  function replay(i) {
+    var s = fresh(), j, k, o;
+    for (j = 0; j <= i; j++) for (k = 0; k < STEPS[j].ops.length; k++) { o = STEPS[j].ops[k]; if (o[0] === 'f') find(s, o[1]); else insert(s, o[1]); }
+    if (!STEPS[i].ops.length) { mark(s); s.msg = ''; s.tone = ''; }
+    return s;
+  }
+  function cls(s, id, li) { return s.read.indexOf(id) >= 0 && s.wrote.indexOf(id) < 0 ? ' read' : ''; }
+  function render(i, st) {
+    var s = st.free ? F : replay(i), h = '', rc = '', n;
+    rc = s.wrote.indexOf('root') >= 0 ? ' wrote' : s.read.indexOf('root') >= 0 ? ' read' : '';
+    h += '<div class="lv"><div class="pg' + rc + '"><small>root (separators)</small>' + (seps(s).map(function (k) { return '<span class="k">' + k + '</span>'; }).join('') || '-') + '</div></div><div class="lv">';
+    s.leaves.forEach(function (l, li) {
+      var c = s.wrote.indexOf(li) >= 0 ? ' wrote' : s.found === li ? ' found' : s.read.indexOf(li) >= 0 ? ' read' : '';
+      h += '<div class="pg' + c + '"><small>leaf ' + (li + 1) + '</small>' + l.map(function (k) { return '<span class="k">' + k + '</span>'; }).join('') + '</div>';
+    });
+    h += '</div>';
+    $('tree').innerHTML = h;
+    $('pr').textContent = s.pr; $('pw').textContent = s.pw;
+    $('msg').className = 'msg ' + (s.tone || ''); $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    window.__last = s;
+  }
+  function num() { var v = parseInt($('num').value, 10); return isNaN(v) ? 0 : v; }
+  $('ins').onclick = function () { insert(F, num()); ctl.render(); };
+  $('fnd').onclick = function () { find(F, num()); ctl.render(); };
+  $('reset').onclick = function () { F = fresh(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { F = fresh(); } });
+  window.__viz = { go: ctl.go, state: function () {
+    var s = window.__last;
+    return { i: ctl.index(), leaves: JSON.stringify(s.leaves), pr: s.pr, pw: s.pw, msg: $('msg').textContent, free: $('free').style.display, pages: $('tree').querySelectorAll('.pg').length };
+  } };
+})();
+</script>
+</body>
+</html>

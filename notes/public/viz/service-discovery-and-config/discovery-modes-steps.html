@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Client-side and server-side discovery</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 250" style="margin-top:8px" role="img" aria-label="A client calling the inventory service through client-side or server-side discovery, with a registry and two instances">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="e-cg" d="M85 90V33H290" marker-end="url(#ar)"/>
+  <path class="edge" id="e-rg" d="M285 90V58" marker-end="url(#ar)"/>
+  <path class="edge" id="e-cr" d="M140 130H230" marker-end="url(#ar)"/>
+  <path class="edge" id="e-ra" d="M340 118L560 70" marker-end="url(#ar)"/>
+  <path class="edge" id="e-rb" d="M340 142L560 190" marker-end="url(#ar)"/>
+  <path class="edge" id="e-ca" d="M140 118L560 70" marker-end="url(#ar)"/>
+  <path class="edge" id="e-cb" d="M140 142L560 190" marker-end="url(#ar)"/>
+  <text id="l-g" x="190" y="26" text-anchor="middle" style="font-size:11px"></text>
+  <g><rect class="node" x="30" y="90" width="110" height="80" rx="8"/><text x="85" y="115" text-anchor="middle">Client</text><text class="m" id="t-c" x="85" y="135" text-anchor="middle" style="font-size:11px"></text><text class="m" id="t-c2" x="85" y="152" text-anchor="middle" style="font-size:11px"></text></g>
+  <g id="g-r"><rect class="node" x="230" y="90" width="110" height="80" rx="8"/><text x="285" y="115" text-anchor="middle">Router</text><text class="m" x="285" y="135" text-anchor="middle" style="font-size:11px">LB / gateway</text><text class="m" x="285" y="152" text-anchor="middle" style="font-size:11px">kube-proxy</text></g>
+  <g><rect class="node" x="290" y="8" width="170" height="50" rx="8"/><text x="375" y="28" text-anchor="middle">Registry</text><text class="m" id="t-reg" x="375" y="46" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="560" y="40" width="130" height="60" rx="8"/><text x="625" y="62" text-anchor="middle">Instance A</text><text id="s-A" x="625" y="82" text-anchor="middle" style="font-size:11px;font-weight:700"></text></g>
+  <g><rect class="node" x="560" y="160" width="130" height="60" rx="8"/><text x="625" y="182" text-anchor="middle">Instance B</text><text id="s-B" x="625" y="202" text-anchor="middle" style="font-size:11px;font-weight:700"></text></g>
+  <text class="m" id="t-hops" x="360" y="240" text-anchor="middle" style="font-size:12px"></text>
+</svg>
+<div class="msg" id="msg" style="min-height:2.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="mode">Mode: client-side</button>
+    <button class="btn" id="crash">Crash B</button>
+    <button class="btn" id="evict">Expiry window passes</button>
+    <button class="btn primary" id="send">Send request</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The registry is always slightly behind reality, so retries matter.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg'), EDGES = ['cg', 'rg', 'cr', 'ra', 'rb', 'ca', 'cb'];
+  function S(o) { return Object.assign({ mode: 'client', list: 'A, B', A: 'up', B: 'up', e: {}, lab: '', c: '', c2: '', hops: '', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Who finds the instance?', x: 'A client wants “inventory”. Instances A and B come and go, so their addresses cannot be hard-coded. The registry holds the current list. The two designs differ in who reads it and picks an instance.', s: S({ msg: 'Registry: inventory = A, B.' }) },
+    { t: 'Client-side: the client asks the registry', x: 'A discovery library inside the client queries the registry and caches the list. The registry is used only for lookups, not for every request.', s: S({ e: { cg: 'ok' }, lab: '1. lookup', c: 'library', c2: 'cache: A, B', msg: 'The client holds the list itself.', tone: 'ok' }) },
+    { t: 'Client-side: call the chosen instance', x: 'The client picks an instance itself (round robin here) and calls it directly. One network hop per request, and the client can apply its own routing logic.', s: S({ e: { cb: 'ok' }, c: 'library', c2: 'cache: A, B', hops: 'Hops per request: 1', msg: 'Cost: a discovery library in every service and language.', tone: 'ok' }) },
+    { t: 'Server-side: call one stable address', x: 'The client just calls “inventory” on a stable address. A router (load balancer, gateway or kube-proxy) looks up the registry and forwards to an instance. Two hops, but the client needs no discovery code.', s: S({ mode: 'server', e: { cr: 'ok', rg: 'on', ra: 'ok' }, c: 'plain HTTP', c2: 'no library', hops: 'Hops per request: 2', msg: 'Cost: an extra hop and a router that must be highly available.', tone: 'ok' }) },
+    { t: 'Instance B crashes', x: 'Back to client-side. B has just crashed, but the registry still lists it until the heartbeat window passes. The client picks B from its list and the call times out.', s: S({ B: 'crashed', e: { cb: 'bad' }, c: 'library', c2: 'cache: A, B', hops: 'Hops per request: 1', msg: 'Timeout: the list was a little behind reality.', tone: 'bad' }) },
+    { t: 'Fail fast, retry another instance', x: 'A short timeout limits the damage. The client retries on A, which works, and a per-instance circuit breaker stops it picking B again. Retrying like this is safe only for idempotent calls.', s: S({ B: 'crashed', e: { cb: 'bad', ca: 'ok' }, c: 'library', c2: 'B: breaker open', hops: 'Hops per request: 1', msg: 'The retry on A succeeded.', tone: 'ok' }) },
+    { t: 'The registry catches up', x: 'No heartbeat arrives, so the registry evicts B. The client refreshes its cache and now sends everything to A. With server-side discovery the router drops B from its forwarding list the same way.', s: S({ list: 'A', B: 'crashed', e: { cg: 'on', ca: 'ok' }, lab: 'refresh', c: 'library', c2: 'cache: A', hops: 'Hops per request: 1', msg: 'B is out of the list for both designs.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Switch between client-side and server-side, crash B, then send requests. While B is still listed, requests sent to it fail first and are retried on A. Let the expiry window pass to evict it.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree() { F = { mode: 'client', crashed: false, listed: { A: true, B: true }, rr: 0, msg: 'Send a request to begin.', tone: '', e: {} }; }
+  initFree();
+  function fstate() {
+    var l = ['A', 'B'].filter(function (k) { return F.listed[k]; });
+    return S({ mode: F.mode, list: l.join(', ') || 'none', B: F.crashed ? 'crashed' : 'up', e: F.e, c: F.mode === 'client' ? 'library' : 'plain HTTP', c2: F.mode === 'client' ? 'cache: ' + (l.join(', ') || 'none') : 'no library',
+      hops: Object.keys(F.e).length ? 'Hops per request: ' + (F.mode === 'client' ? 1 : 2) : '', msg: F.msg, tone: F.tone });
+  }
+  function render(i, st) {
+    var s = st.free ? fstate() : st.s, client = s.mode === 'client';
+    EDGES.forEach(function (k) { $('e-' + k).classList.remove('on', 'ok', 'bad'); if (s.e[k]) $('e-' + k).classList.add(s.e[k]); });
+    $('e-cr').style.display = $('e-rg').style.display = $('e-ra').style.display = $('e-rb').style.display = client ? 'none' : '';
+    $('e-cg').style.display = $('e-ca').style.display = $('e-cb').style.display = client ? '' : 'none';
+    $('g-r').style.display = client ? 'none' : '';
+    $('l-g').textContent = s.lab; $('t-reg').textContent = 'inventory = ' + s.list;
+    $('s-A').textContent = 'up'; $('s-B').textContent = s.B;
+    $('t-c').textContent = s.c; $('t-c2').textContent = s.c2; $('t-hops').textContent = s.hops;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    $('mode').textContent = 'Mode: ' + (F.mode === 'client' ? 'client-side' : 'server-side');
+    $('crash').disabled = F.crashed;
+  }
+  $('mode').onclick = function () { F.mode = F.mode === 'client' ? 'server' : 'client'; F.e = {}; F.msg = 'Switched mode. Send a request.'; F.tone = ''; ctl.render(); };
+  $('crash').onclick = function () { F.crashed = true; F.e = {}; F.msg = 'B crashed, but the registry still lists it.'; F.tone = 'bad'; ctl.render(); };
+  $('evict').onclick = function () {
+    F.e = {};
+    if (F.crashed && F.listed.B) { F.listed.B = false; F.msg = 'No heartbeat from B for the whole window, so the registry evicted it.'; F.tone = 'ok'; }
+    else { F.msg = 'Nothing to evict: every listed instance is healthy.'; F.tone = ''; }
+    ctl.render();
+  };
+  $('send').onclick = function () {
+    var l = ['A', 'B'].filter(function (k) { return F.listed[k]; }), c = F.mode === 'client', first, e = {}, who = c ? 'The client' : 'The router';
+    if (!l.length) { F.e = {}; F.msg = 'No instances are listed, so the request cannot be routed.'; F.tone = 'bad'; return ctl.render(); }
+    first = l[F.rr % l.length]; F.rr++;
+    if (c) e.cb = e.ca = ''; else { e.cr = 'ok'; e.rg = 'on'; }
+    var p = function (k) { return (c ? 'c' : 'r') + k.toLowerCase(); };
+    if (first === 'B' && F.crashed) {
+      var other = l.filter(function (k) { return k !== 'B'; })[0];
+      e[p('B')] = 'bad';
+      if (other) { e[p(other)] = 'ok'; F.msg = who + ' picked B first: timeout. It retried on A, which succeeded.'; F.tone = 'ok'; }
+      else { F.msg = who + ' picked B: timeout, and no other instance is listed. The request failed.'; F.tone = 'bad'; }
+    } else { e[p(first)] = 'ok'; F.msg = who + ' sent the request to ' + first + ' and it succeeded.'; F.tone = 'ok'; }
+    F.e = {}; Object.keys(e).forEach(function (k) { if (e[k]) F.e[k] = e[k]; });
+    if (!c) F.e.rg = 'on';
+    ctl.render();
+  };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () {
+    var lit = {}; EDGES.forEach(function (k) { var c = $('e-' + k).getAttribute('class').replace('edge', '').trim(); if (c) lit[k] = c; });
+    return { i: ctl.index(), msg: $('msg').textContent, lit: lit, reg: $('t-reg').textContent, B: $('s-B').textContent, hops: $('t-hops').textContent, router: $('g-r').style.display, free: $('free').style.display };
+  } };
+})();
+</script>
+</body>
+</html>

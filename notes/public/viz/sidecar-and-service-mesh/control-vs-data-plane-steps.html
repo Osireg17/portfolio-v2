@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control plane and data plane</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 250" style="margin-top:8px" role="img" aria-label="A control plane above three services with proxies; the control plane pushes rules and certificates, and requests flow between the proxies">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <text class="m" x="14" y="20" style="font-size:11px">Control plane: configures the proxies, never carries a request</text>
+  <text class="m" x="14" y="122" style="font-size:11px">Data plane: the proxies, on the path of every request</text>
+  <path class="edge" id="p1" d="M330 76L115 146" marker-end="url(#ar)" style="stroke-dasharray:5 4"/>
+  <path class="edge" id="p2" d="M360 76V146" marker-end="url(#ar)" style="stroke-dasharray:5 4"/>
+  <path class="edge" id="p3" d="M390 76L605 146" marker-end="url(#ar)" style="stroke-dasharray:5 4"/>
+  <text id="l-push" x="360" y="112" text-anchor="middle" style="font-size:11px;font-weight:700"></text>
+  <path class="edge" id="q1" d="M200 185H275" marker-end="url(#ar)"/>
+  <path class="edge" id="q2" d="M445 185H520" marker-end="url(#ar)"/>
+  <g><rect class="node" id="n-cp" x="260" y="28" width="200" height="48" rx="8"/><text x="360" y="50" text-anchor="middle" style="font-weight:700">Control plane</text><text class="m" id="t-cp" x="360" y="67" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="30" y="146" width="170" height="78" rx="8"/><text x="115" y="168" text-anchor="middle" style="font-weight:700">Service A + Proxy</text><text class="m" id="ta1" x="115" y="190" text-anchor="middle" style="font-size:11px"></text><text class="m" id="ta2" x="115" y="208" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="275" y="146" width="170" height="78" rx="8"/><text x="360" y="168" text-anchor="middle" style="font-weight:700">Service B + Proxy</text><text class="m" id="tb1" x="360" y="190" text-anchor="middle" style="font-size:11px"></text><text class="m" id="tb2" x="360" y="208" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="520" y="146" width="170" height="78" rx="8"/><text x="605" y="168" text-anchor="middle" style="font-weight:700">Service C + Proxy</text><text class="m" id="tc1" x="605" y="190" text-anchor="middle" style="font-size:11px"></text><text class="m" id="tc2" x="605" y="208" text-anchor="middle" style="font-size:11px"></text></g>
+  <text id="l-req" x="360" y="241" text-anchor="middle" style="font-size:12px;font-weight:700"></text>
+</svg>
+<div class="msg" id="msg" style="min-height:3.9em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="cp">Control plane: up</button>
+    <button class="btn" id="rule">Push a new rule</button>
+    <button class="btn" id="age">Let certificates age out</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The control plane is never on the request path.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var PUSH = ['p1', 'p2', 'p3'], REQ = ['q1', 'q2'];
+  function S(o) { return Object.assign({ push: '', req: '', cp: '', lpush: '', lreq: '', l1: '', l2: '', hot: false, msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Two planes', x: 'A mesh has a proxy beside every service. Together the proxies are the data plane. A separate control plane tells them what to do.', s: S({ cp: 'holds the rules', l1: 'no rules yet', msg: 'Same sidecar pattern, now managed centrally.' }) },
+    { t: 'The data plane carries every request', x: 'A call from service A passes through A’s proxy, then B’s proxy, then onward to C. Every hop goes through a proxy, so every hop can be measured and every rule applied.', s: S({ req: 'ok', lreq: 'requests flow through the proxies', cp: 'not involved', l1: 'rules v1', l2: 'cert valid', msg: 'On the request path: yes.', tone: 'ok' }) },
+    { t: 'The control plane pushes rules and certificates', x: 'The control plane watches the service registry, computes routing and policy, issues certificates, and pushes them to every proxy. It never handles a request itself.', s: S({ push: 'on', lpush: 'pushes rules and certificates', cp: 'rules v1', hot: true, l1: 'rules v1', l2: 'cert valid', msg: 'On the request path: no.' }) },
+    { t: 'Change a rule once', x: 'You write one rule, for example a 2 s timeout on payment calls, and it is translated and pushed to the proxies that need it. No service is rebuilt or redeployed.', s: S({ push: 'on', req: 'ok', lpush: 'pushes rules v2', cp: 'rules v2', hot: true, l1: 'rules v2', l2: 'cert valid', msg: 'One change, every proxy, no release.', tone: 'ok' }) },
+    { t: 'The control plane goes down', x: 'The control plane is not on the request path, so traffic keeps flowing. The proxies keep serving with the rules they already hold.', s: S({ req: 'ok', lreq: 'requests still flow', cp: 'DOWN', l1: 'rules v2 (held)', l2: 'cert valid', msg: 'Requests: still working.', tone: 'ok' }) },
+    { t: 'What stops while it is down', x: 'New rules stop reaching the proxies. New instances are not announced, so a deploy during the outage can start pods that no proxy knows about.', s: S({ req: 'ok', lreq: 'requests still flow', cp: 'DOWN', l1: 'rules v2 (stale)', l2: 'cert valid', msg: 'Rule changes and new instances are frozen.', tone: 'bad' }) },
+    { t: 'Past certificate expiry, calls fail', x: 'Certificates are short-lived and the control plane renews them. If the outage outlasts their lifetime, the mTLS handshake fails and service-to-service calls start failing.', s: S({ req: 'bad', lreq: 'mTLS handshake fails', cp: 'DOWN', l1: 'rules v2 (stale)', l2: 'cert EXPIRED', msg: 'Keep certificate lifetimes longer than plausible outages.', tone: 'bad' }) },
+    { t: 'Your turn', x: 'Take the control plane down, push a rule, and let certificates age out. Then bring it back and see what recovers.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree() { F = { up: true, cv: 1, pv: 1, exp: false, note: 'Everything in sync. Requests flow.' }; }
+  initFree();
+  function freeState() {
+    var s = S({
+      cp: F.up ? 'rules v' + F.cv : 'DOWN (last rules v' + F.cv + ')',
+      push: F.up ? 'on' : '', lpush: F.up ? 'pushes rules and certificates' : '',
+      req: F.exp ? 'bad' : 'ok', lreq: F.exp ? 'mTLS handshake fails' : 'requests flow',
+      l1: 'rules v' + F.pv + (F.pv < F.cv ? ' (stale)' : ''), l2: F.exp ? 'cert EXPIRED' : 'cert valid',
+      hot: F.up, msg: F.note, tone: F.exp || F.pv < F.cv ? 'bad' : 'ok'
+    });
+    return s;
+  }
+  function render(i, st) {
+    var s = st.free ? freeState() : st.s, k;
+    PUSH.forEach(function (id) { $(id).setAttribute('class', 'edge' + (s.push ? ' ' + s.push : '')); });
+    REQ.forEach(function (id) { $(id).setAttribute('class', 'edge' + (s.req ? ' ' + s.req : '')); });
+    $('l-push').textContent = s.lpush; $('l-req').textContent = s.lreq; $('t-cp').textContent = s.cp;
+    $('n-cp').setAttribute('class', 'node' + (s.hot ? ' hot' : ''));
+    ['a', 'b', 'c'].forEach(function (p) { $('t' + p + '1').textContent = s.l1; $('t' + p + '2').textContent = s.l2; });
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    $('cp').textContent = 'Control plane: ' + (F.up ? 'up' : 'down');
+    $('cp').classList.toggle('on', !F.up);
+  }
+  $('cp').onclick = function () {
+    F.up = !F.up;
+    if (F.up) { F.pv = F.cv; F.exp = false; F.note = 'Control plane back. Proxies received the latest rules and renewed certificates.'; }
+    else F.note = 'Control plane down. Requests still flow on the last rules.';
+    ctl.render();
+  };
+  $('rule').onclick = function () {
+    F.cv += 1;
+    if (F.up) { F.pv = F.cv; F.note = 'Rule v' + F.cv + ' pushed to every proxy with no redeploy.'; }
+    else F.note = 'Rule v' + F.cv + ' written, but the control plane is down, so no proxy receives it.';
+    ctl.render();
+  };
+  $('age').onclick = function () {
+    if (F.up) F.note = 'Nothing ages out: while the control plane is up it keeps renewing certificates. Take it down first.';
+    else { F.exp = true; F.note = 'The outage outlasted certificate lifetimes. Service-to-service mTLS calls now fail.'; }
+    ctl.render();
+  };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () {
+    return { i: ctl.index(), cp: $('t-cp').textContent, req: $('q1').getAttribute('class'), push: $('p1').getAttribute('class'), l1: $('ta1').textContent, l2: $('ta2').textContent, msg: $('msg').textContent, free: $('free').style.display };
+  } };
+})();
+</script>
+</body>
+</html>
