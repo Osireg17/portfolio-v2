@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LSM tree write and read path</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.box { flex: 1 1 200px; min-height: 76px; }
+.box h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.tables .card { margin-top: 6px; padding: 6px 10px; }
+.tables h4 { margin: 0 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.empty { color: var(--muted); font-size: 12px; }
+.chip.hit { color: var(--ok); border-color: var(--ok); }
+.chip.tomb { color: var(--bad); border-color: var(--bad); }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="row">
+  <div class="card box"><h4>Memtable (RAM, sorted)</h4><div id="mem"></div></div>
+  <div class="card box"><h4>WAL (disk, append-only)</h4><div id="wal"></div></div>
+</div>
+<div class="tables" id="tables"></div>
+<div class="msg" id="msg" style="min-height:3.4em;margin-top:8px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <label class="ctl">Key <select id="key"><option>a</option><option>b</option><option>c</option><option>d</option><option>e</option></select></label>
+    <button class="btn primary" id="w">Write</button>
+    <button class="btn" id="d">Delete</button>
+    <button class="btn" id="f">Flush</button>
+    <button class="btn" id="c">Compact</button>
+    <button class="btn primary" id="r">Read</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Flush and compaction are triggered by hand here so you can see each step; a real engine does them automatically.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  function fresh() { return { wal: [], mem: {}, ss: [], nid: 1, msg: '', tone: '', hit: null, skip: {}, n: 0 }; }
+  function keys(o) { return Object.keys(o).sort(); }
+  function fmt(v) { return v === null ? '✗' : v; }
+  function put(s, k, v) { s.wal.push([k, v]); s.mem[k] = v; s.msg = 'Appended ' + k + '=' + fmt(v) + ' to the WAL, then put it in the memtable.'; s.tone = ''; }
+  function flush(s) {
+    var ks = keys(s.mem), rows;
+    if (!ks.length) { s.msg = 'The memtable is empty, nothing to flush.'; return; }
+    rows = ks.map(function (k) { return [k, s.mem[k]]; });
+    s.ss.unshift({ id: s.nid++, rows: rows }); s.mem = {}; s.wal = [];
+    s.msg = 'Memtable written to disk as immutable SSTable #' + s.ss[0].id + '. Its WAL is no longer needed.'; s.tone = '';
+  }
+  function compact(s) {
+    var m = {}, i, j, rows;
+    if (s.ss.length < 2) { s.msg = 'Need at least two SSTables to compact.'; return; }
+    for (i = s.ss.length - 1; i >= 0; i--) for (j = 0; j < s.ss[i].rows.length; j++) m[s.ss[i].rows[j][0]] = s.ss[i].rows[j][1];
+    rows = keys(m).filter(function (k) { return m[k] !== null; }).map(function (k) { return [k, m[k]]; });
+    s.msg = 'Compaction merged ' + s.ss.length + ' SSTables into #' + s.nid + ': newest version of each key kept, tombstoned keys dropped.'; s.tone = 'ok';
+    s.ss = [{ id: s.nid++, rows: rows }];
+  }
+  function find(t, k) { for (var i = 0; i < t.rows.length; i++) if (t.rows[i][0] === k) return t.rows[i]; return null; }
+  function read(s, k) {
+    var trail = [], i, r, done = false;
+    s.hit = null; s.skip = {};
+    if (k in s.mem) { s.hit = 'mem'; trail.push('memtable has it'); done = true; s.msg = 'Memtable: found ' + k + '=' + fmt(s.mem[k]) + '. Newest data wins, so the read stops here.'; s.tone = s.mem[k] === null ? 'bad' : 'ok'; return; }
+    trail.push('memtable: miss');
+    for (i = 0; i < s.ss.length && !done; i++) {
+      r = find(s.ss[i], k);
+      if (!r) { s.skip[s.ss[i].id] = 1; trail.push('#' + s.ss[i].id + ': Bloom filter says no, skipped'); }
+      else { s.hit = s.ss[i].id; done = true; trail.push('#' + s.ss[i].id + ': opened, ' + (r[1] === null ? 'tombstone' : 'found ' + k + '=' + r[1])); s.tone = r[1] === null ? 'bad' : 'ok'; }
+    }
+    if (!done) { s.tone = 'bad'; trail.push('not found, and no file had to be opened'); }
+    s.msg = 'Read ' + k + ': ' + trail.join(' → ') + (done && s.tone === 'bad' ? '. A tombstone means deleted.' : '.');
+  }
+  var A = function (s) { return s.slice(); };
+  var STEPS = [
+    { t: 'Three places data lives', x: 'An LSM engine keeps a sorted memtable in RAM, an append-only write-ahead log (WAL) on disk, and immutable sorted files called SSTables on disk. Right now everything is empty.', ops: [] },
+    { t: 'A write: WAL first, then memtable', x: 'Write a=1 and b=2. Each write is appended to the WAL (sequential, so fast and crash-safe), then inserted into the sorted memtable. No data file is touched.', ops: [['p', 'a', 1], ['p', 'b', 2]] },
+    { t: 'More writes stay in memory', x: 'Write c=3. The memtable grows, the WAL grows. Everything so far is sequential appends and in-memory inserts.', ops: [['p', 'c', 3]] },
+    { t: 'Flush: memtable becomes an SSTable', x: 'When the memtable is full it is written to disk in one go as an immutable sorted SSTable. The memtable and WAL start fresh. Files are never edited afterwards.', ops: [['f']] },
+    { t: 'Updates and deletes are new writes', x: 'Write a=5 and delete b (a tombstone, shown as an X), then flush. The old a=1 and b=2 still sit in the older SSTable; the newer file shadows them.', ops: [['p', 'a', 5], ['p', 'b', null], ['f']] },
+    { t: 'Read: newest data first', x: 'Write d=4 so the memtable is not empty, then read a. Check the memtable (miss), then SSTables from newest to oldest. The newest SSTable has a=5, so the stale a=1 is never seen.', ops: [['p', 'd', 4], ['r', 'a']] },
+    { t: 'Read: a tombstone hides older values', x: 'Read b. The newest SSTable holds a tombstone for b, so the read stops with “deleted” and never reaches b=2 in the older file.', ops: [['r', 'b']] },
+    { t: 'Read: old data, more files checked', x: 'Read c. The memtable misses, the newest SSTable does not contain c (its Bloom filter says so, skipping the file), and the oldest one has it. More files means more read work.', ops: [['r', 'c']] },
+    { t: 'Read: a key that does not exist', x: 'Read z. Every Bloom filter says “definitely not here”, so no SSTable is opened. A Bloom filter has no false negatives, but can occasionally say “maybe” for a key that is absent.', ops: [['r', 'z']] },
+    { t: 'Compaction: merge and clean up', x: 'Flush d, then compact: the SSTables are merged into one, keeping only the newest version of each key and dropping the tombstoned b. Fewer files means cheaper reads, paid for by background I/O.', ops: [['f'], ['m']] },
+    { t: 'Your turn', x: 'Pick a key and write, delete, flush, compact and read. Try: write a, flush, write a again, flush, then read a; then compact and read again. Values are just a counter.', free: true, ops: [] }
+  ];
+  var F = fresh(), counter = 1, ctl;
+  function replay(i) {
+    var s = fresh(), j, k, o;
+    for (j = 0; j <= i; j++) for (k = 0; k < STEPS[j].ops.length; k++) {
+      o = STEPS[j].ops[k];
+      if (o[0] === 'p') put(s, o[1], o[2]); else if (o[0] === 'f') flush(s); else if (o[0] === 'm') compact(s); else read(s, o[1]);
+    }
+    if (STEPS[i].ops.length && STEPS[i].ops[STEPS[i].ops.length - 1][0] !== 'r') { s.hit = null; s.skip = {}; }
+    if (!STEPS[i].ops.length || STEPS[i].ops[STEPS[i].ops.length - 1][0] !== 'r') { s.msg = STEPS[i].ops.length ? s.msg : ''; }
+    return s;
+  }
+  function chips(rows, hitKey) {
+    return rows.map(function (r) { return '<span class="chip' + (r[1] === null ? ' tomb' : '') + '">' + r[0] + '=' + fmt(r[1]) + '</span>'; }).join('');
+  }
+  var lastKey = null;
+  function render(i, st) {
+    var s = st.free ? F : replay(i), h = '', ks, rows;
+    ks = keys(s.mem); rows = ks.map(function (k) { return [k, s.mem[k]]; });
+    $('mem').innerHTML = rows.length ? chips(rows) : '<span class="empty">empty</span>';
+    $('wal').innerHTML = s.wal.length ? chips(s.wal) : '<span class="empty">empty</span>';
+    s.ss.forEach(function (t, n) {
+      h += '<div class="card" style="' + (s.skip[t.id] ? 'opacity:.55' : '') + (s.hit === t.id ? ';border-color:var(--ok)' : '') + '"><h4>SSTable #' + t.id + (n === 0 ? ' (newest)' : '') + ' on disk' + (s.skip[t.id] ? ' — skipped by Bloom filter' : '') + '</h4>' + (t.rows.length ? chips(t.rows) : '<span class="empty">empty</span>') + '</div>';
+    });
+    if (!s.ss.length) h = '<div class="card" style="margin-top:6px"><h4>SSTables on disk</h4><span class="empty">none yet</span></div>';
+    $('tables').innerHTML = h;
+    $('msg').className = 'msg ' + (s.tone || ''); $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    window.__last = s;
+  }
+  function act(fn) { fn(); ctl.render(); }
+  $('w').onclick = function () { act(function () { put(F, $('key').value, counter++); F.hit = null; F.skip = {}; }); };
+  $('d').onclick = function () { act(function () { put(F, $('key').value, null); F.hit = null; F.skip = {}; }); };
+  $('f').onclick = function () { act(function () { flush(F); F.hit = null; F.skip = {}; }); };
+  $('c').onclick = function () { act(function () { compact(F); F.hit = null; F.skip = {}; }); };
+  $('r').onclick = function () { act(function () { read(F, $('key').value); }); };
+  $('reset').onclick = function () { act(function () { F = fresh(); counter = 1; }); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { F = fresh(); counter = 1; } });
+  window.__viz = { go: ctl.go, state: function () {
+    var s = window.__last;
+    return { i: ctl.index(), mem: $('mem').textContent, wal: $('wal').textContent, tables: $('tables').querySelectorAll('.card').length, tabletext: $('tables').textContent, msg: $('msg').textContent, free: $('free').style.display, ss: s.ss.length };
+  } };
+})();
+</script>
+</body>
+</html>

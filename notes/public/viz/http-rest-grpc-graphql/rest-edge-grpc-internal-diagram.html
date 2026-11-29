@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REST at the edge, gRPC between internal services</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 204" role="img" aria-label="REST at the edge, gRPC between internal services"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="20" width="150" height="38" rx="8"/><text class="" x="85.0" y="43.0" text-anchor="middle" style="font-size:12px;">Mobile and web clients</text><rect class="node" x="10" y="100" width="150" height="38" rx="8"/><text class="" x="85.0" y="123.0" text-anchor="middle" style="font-size:12px;">Partners</text><rect class="node hot" x="250" y="60" width="130" height="46" rx="8"/><text class="" x="315.0" y="87.0" text-anchor="middle" style="font-size:12px;">API gateway</text><path class="edge" style="opacity:.8;" d="M160 39L250 74" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M160 119L250 94" marker-end="url(#ar)"/><text class="m" x="205" y="50" text-anchor="middle" style="font-size:10px;">REST over HTTPS</text><rect class="node" x="430" y="60" width="120" height="46" rx="8"/><text class="" x="490.0" y="87.0" text-anchor="middle" style="font-size:12px;">Order service</text><path class="edge" style="opacity:.8;" d="M380 83L430 83" marker-end="url(#ar)"/><rect class="node" x="600" y="14" width="110" height="38" rx="8"/><text class="" x="655.0" y="37.0" text-anchor="middle" style="font-size:12px;">User service</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M550 83L600 33" marker-end="url(#ar)"/><rect class="node" x="600" y="82" width="110" height="38" rx="8"/><text class="" x="655.0" y="105.0" text-anchor="middle" style="font-size:12px;">Inventory service</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M550 83L600 101" marker-end="url(#ar)"/><rect class="node" x="600" y="150" width="110" height="38" rx="8"/><text class="" x="655.0" y="173.0" text-anchor="middle" style="font-size:12px;">Payment service</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M550 83L600 169" marker-end="url(#ar)"/><text class="m" x="572" y="40" text-anchor="middle" style="font-size:11px;">gRPC</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

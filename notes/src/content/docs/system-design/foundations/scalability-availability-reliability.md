@@ -55,8 +55,6 @@ DDIA frames every data system around three concerns:
 
 <iframe class="viz" src="/notes/viz/scalability-availability-reliability/scaling-steps.html" title="Scaling up versus scaling out" loading="lazy"></iframe>
 
-*Interactive: vertical scaling improves or replaces the existing server, going from 1 CPU, 8 GB RAM and 1 TB SSD, to dual-core, 16 GB and 3 TB, to quad-core, 32 GB and 5 TB, until it hits a hardware ceiling and stays a single point of failure. Horizontal scaling adds more same-size nodes behind a load balancer; three of the small servers give 3 CPU, 24 GB RAM and 3 TB SSD in total, and when one node fails the others take over.*
-
 :::tip[Hybrid is normal]
 Stateless app servers scale out; the database scales up first, then adds read replicas, then shards.
 :::
@@ -142,8 +140,6 @@ $$
 
 <iframe class="viz" src="/notes/viz/scalability-availability-reliability/availability-vs-reliability-steps.html" title="Availability versus reliability" loading="lazy"></iframe>
 
-*Interactive: a chart with reliability (how long between failures) on the horizontal axis and availability (share of time up) on the vertical axis. A system that is highly available but unreliable, one that is reliable but poorly available, and one that is poor at both are all undesirable. The top-right region, high on both, is the desirable region.*
-
 **Maintainability**: how quickly the system can be restored and changed. Low MTTR depends on it.
 
 - **Operability:** easy to run.
@@ -162,13 +158,9 @@ $$
 
 <iframe class="viz" src="/notes/viz/scalability-availability-reliability/failover-steps.html" title="Failover to a replica" loading="lazy"></iframe>
 
-*Interactive: an application server sends requests to a load balancer that spreads them across databases A, B and C. When one database fails, a failover component detects it and switches to a standby replica, and the load balancer routes that database's traffic to the replica.*
-
 - **Checkpointing:** save state periodically and restart from the last good checkpoint. The checkpoints must form a **consistent state**: no process should record receiving a message that another process's checkpoint says was never sent.
 
 <iframe class="viz" src="/notes/viz/scalability-availability-reliability/checkpoint-steps.html" title="Consistent and inconsistent checkpoints" loading="lazy"></iframe>
-
-*Interactive: three processes, j, i and k, each with a checkpoint, exchange messages m1 (j to i) and m2 (i to k). In a consistent state, no checkpoint records receiving a message whose send is not recorded. In an inconsistent state, a checkpoint records a receive whose send is not recorded, an effect without a cause.*
 
 - **Remove single points of failure:** multiple instances, multiple availability zones, multiple regions for the most critical paths.
 - **Failover:** detect failure and switch to a standby, automatically where possible.

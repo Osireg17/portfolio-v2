@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Registry lifecycle: register, heartbeat, lookup, evict</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 314" role="img" aria-label="Registry lifecycle: register, heartbeat, lookup, evict"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="" x="70" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Instance 10.0.1.9</text><path class="edge" style="opacity:.8" d="M70 28L70 306"/><text class="" x="300" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Registry</text><path class="edge" style="opacity:.8" d="M300 28L300 306"/><text class="" x="530" y="18" text-anchor="middle" style="font-size:12px;font-weight:600;">Caller</text><path class="edge" style="opacity:.8" d="M530 28L530 306"/><path class="edge" style="opacity:.8;" d="M70 66L300 66" marker-end="url(#ar)"/><text class="" x="185.0" y="58" text-anchor="middle" style="font-size:11px;">register(inventory, 10.0.1.9:8080)</text><path class="edge" style="opacity:.8;" d="M70 96L300 96" marker-end="url(#ar)"/><text class="" x="185.0" y="88" text-anchor="middle" style="font-size:11px;">heartbeat every 30 s (renews the lease)</text><path class="edge" style="opacity:.8;" d="M530 126L300 126" marker-end="url(#ar)"/><text class="" x="415.0" y="118" text-anchor="middle" style="font-size:11px;">lookup(inventory)</text><path class="edge" style="opacity:.8;" d="M300 156L530 156" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="" x="415.0" y="148" text-anchor="middle" style="font-size:11px;">[10.0.1.5, 10.0.1.9]</text><rect x="8" y="164" width="704" height="22" rx="4" fill="var(--surface)" stroke="var(--border)"/><text class="m" x="360.0" y="179" text-anchor="middle" style="font-size:11px;">the instance crashes: heartbeats stop</text><text class="" x="310" y="208" text-anchor="start" style="font-size:11px;">after the expiry window: evict 10.0.1.9</text><path class="edge" style="opacity:.8;" d="M530 246L300 246" marker-end="url(#ar)"/><text class="" x="415.0" y="238" text-anchor="middle" style="font-size:11px;">lookup(inventory)</text><path class="edge" style="opacity:.8;" d="M300 276L530 276" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="" x="415.0" y="268" text-anchor="middle" style="font-size:11px;">[10.0.1.5]</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

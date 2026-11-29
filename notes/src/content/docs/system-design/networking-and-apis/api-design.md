@@ -83,8 +83,6 @@ Use the principles as justifications out loud ("I'll cap limit at 100 so a list 
 
 <iframe class="viz" src="/notes/viz/api-design/pagination-steps.html" title="Offset versus cursor pagination" loading="lazy"></iframe>
 
-*Interactive: twelve rows, newest first, three per page. Offset pagination re-reads every earlier row for each page (page 4 reads 12 rows to return 3). An insert above the reader shifts rows down so page 2 repeats a row already seen (duplicate); a delete above the reader shifts rows up so a live row is never returned (skip). The same insert and delete under a cursor ("3 rows after id 10") cause neither problem and each page reads only the rows it returns. A last step lets you pick offset or cursor, read pages, and insert or delete rows between them.*
-
 ```sql
 SELECT id, name FROM products ORDER BY created_at DESC LIMIT 100 OFFSET 200;
 ```
@@ -99,7 +97,7 @@ SELECT id, name FROM products ORDER BY created_at DESC LIMIT 100 OFFSET 200;
 
 **Cursor / keyset** (`?limit=100&cursor=eyJ...`)
 
-*Diagram: the client sends the last key it saw; the database seeks to that key in the index and returns the next 100 rows, so every page reads the same small number of entries.*
+<iframe class="viz" src="/notes/viz/api-design/keyset-seek-diagram.html" title="Keyset pagination: seek to the cursor, read the next page" loading="lazy"></iframe>
 
 ```sql
 -- next page after the last row the client received
@@ -121,7 +119,7 @@ LIMIT 100;
 
 `next_cursor: null` means the end.
 
-*Diagram: the request and response loop. The client sends cursor and page size; the server returns items plus a next_cursor, and the client passes that back for the following page until next_cursor is null.*
+<iframe class="viz" src="/notes/viz/api-design/cursor-loop-diagram.html" title="The cursor request and response loop" loading="lazy"></iframe>
 
 **Implementation details worth saying out loud**
 
@@ -172,7 +170,7 @@ With created_at alone, 500 products imported in the same second break it.
 | Snapshot | A row changed behind you keeps its old value until the next pass |
 | Free sort orders | One index per offered sort order |
 
-*Diagram: decision. Do clients read deep into a list that changes while they read? No (short list, or users want page numbers): offset, with a max depth (e.g. 50 pages). Yes (feeds, infinite scroll, syncs, exports): cursor on a unique, indexed sort key.*
+<iframe class="viz" src="/notes/viz/api-design/offset-or-cursor-diagram.html" title="Offset or cursor?" loading="lazy"></iframe>
 
 | Situation | Choice |
 | --- | --- |
@@ -215,7 +213,7 @@ A conditional request asks the server to act only if the resource is (or is not)
 
 **Cheaper reads (cache revalidation)**
 
-*Diagram: the client calls GET /events/123 and the server replies 200 OK with ETag "v7" and the full body. Later, when its cache is stale, the client calls GET /events/123 with If-None-Match "v7". If unchanged, the server replies 304 Not Modified with no body. If changed, it replies 200 OK with ETag "v8" and the new body.*
+<iframe class="viz" src="/notes/viz/api-design/etag-revalidation-diagram.html" title="ETag revalidation with If-None-Match" loading="lazy"></iframe>
 
 - A 304 has no body, so it saves bandwidth, server work and latency. CDNs and browsers rely on it.
 
@@ -304,7 +302,7 @@ The same pattern applies to database columns; see Deployments and Zero-Downtime 
 
 **Deprecation and sunset**
 
-*Diagram: four stages in order. 1) v2 ships, v1 deprecated (Deprecation + Sunset headers). 2) Usage reports by API key; contact the biggest callers. 3) Brownouts: v1 returns 410 for 10 min, then 1 h. 4) Sunset date: v1 returns 410 Gone + migration link.*
+<iframe class="viz" src="/notes/viz/api-design/deprecation-stages-diagram.html" title="Deprecation and sunset in four stages" loading="lazy"></iframe>
 
 - Every v1 response carries Deprecation, Sunset (the end date) and a Link to the migration guide.
 - **Brownouts** make forgotten clients fail during a short announced window rather than on the final day.
@@ -323,7 +321,7 @@ Name the **trigger** and the **cost**.
 | High-volume internal calls with small typed messages | **gRPC** | Generated clients, binary payloads harder to inspect, a gateway for browsers |
 | Server needs to push live updates | SSE or WebSockets | See Real-Time Communication: Polling, SSE, WebSockets and Webhooks |
 
-*Diagram: the job-resource flow. The client sends POST /export-jobs with an Idempotency-Key. The API replies 202 Accepted with Location /export-jobs/job_81M and enqueues the job for a worker. The client polls GET /export-jobs/job_81M and receives status running, repeating until a terminal state. When the worker reports done with a result_url, the next poll returns status succeeded with the result_url.*
+<iframe class="viz" src="/notes/viz/api-design/job-resource-diagram.html" title="The job resource flow: 202 Accepted and polling" loading="lazy"></iframe>
 
 :::danger[Weak answers]
 "I'll raise the timeout", "GraphQL is more flexible", "gRPC is faster".

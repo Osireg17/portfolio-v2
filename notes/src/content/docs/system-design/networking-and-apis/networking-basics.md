@@ -31,7 +31,7 @@ sidebar:
 
 ## 2. The layers worth knowing
 
-*Diagram: a stack of layers. Data goes down the stack on the sender (each layer adds a header) and up the stack on the receiver (each layer strips one): application, transport, network.*
+<iframe class="viz" src="/notes/viz/networking-basics/layers-headers-diagram.html" title="Layers: each layer adds a header going down and strips it going up" loading="lazy"></iframe>
 
 | Layer | Protocols | Provides | Where it shows up |
 | --- | --- | --- | --- |
@@ -52,7 +52,7 @@ sidebar:
 - An IP address finds the machine; a **port** finds the process (443 HTTPS, 5432 Postgres, 6379 Redis).
 - Private does not mean secure: internal services still need firewall rules, authentication and usually encryption.
 
-*Diagram: users on the internet reach a CDN and a load balancer, which are the only components with public addresses. Behind the load balancer, in a private network, sit two app servers, a cache and a database. Both app servers talk to the cache and the database.*
+<iframe class="viz" src="/notes/viz/networking-basics/public-private-diagram.html" title="Public edge and private network" loading="lazy"></iframe>
 
 ## 4. DNS
 
@@ -66,8 +66,6 @@ sidebar:
 :::
 
 <iframe class="viz" src="/notes/viz/networking-basics/dns-resolution-steps.html" title="DNS resolution step by step" loading="lazy"></iframe>
-
-*Interactive: a cold lookup of example.com. The client asks its resolver (recursive); the resolver asks a root server for the .com servers, a .com server for example.com's authoritative servers, then an authoritative server for the address and a TTL. The next lookup is a cache hit. A slider shows how the TTL limits how fast a changed record takes effect.*
 
 **Iterative vs recursive**
 
@@ -125,8 +123,6 @@ Authoritative servers see the **resolver's** address, not the user's. Geo-routin
 
 <iframe class="viz" src="/notes/viz/networking-basics/https-request-steps.html" title="What one HTTPS request costs" loading="lazy"></iframe>
 
-*Interactive: a message sequence for a new HTTPS connection. TCP handshake (1 round trip), TLS handshake (1 round trip with TLS 1.3, 2 with TLS 1.2), then the request and response. You can change the round-trip time, switch TLS version and turn on connection reuse.*
-
 1. DNS lookup (often cached).
 2. TCP handshake: SYN, SYN-ACK, ACK. One round trip.
 3. TLS handshake: one more round trip with TLS 1.3, two with TLS 1.2.
@@ -143,7 +139,7 @@ At 80 ms per round trip, 2 to 3 round trips of setup is **160 to 240 ms before t
 
 ## 6. TCP
 
-*Diagram: the TCP three-way handshake. The client sends SYN, the server replies SYN-ACK, the client sends ACK, and data can flow.*
+<iframe class="viz" src="/notes/viz/networking-basics/tcp-handshake-diagram.html" title="TCP three-way handshake" loading="lazy"></iframe>
 
 Connection-oriented, reliable and ordered.
 
@@ -182,8 +178,6 @@ A transport built on UDP that underlies HTTP/3.
 
 <iframe class="viz" src="/notes/viz/networking-basics/tcp-vs-udp-steps.html" title="TCP versus UDP when a packet is lost" loading="lazy"></iframe>
 
-*Interactive: three packets are sent and the second is lost. With TCP it is resent after a timeout and segment 3 waits behind it (head-of-line blocking), so 2 and 3 arrive late but in order. With UDP it is skipped and segment 3 is delivered at once. A last step lets you pick the protocol and which packet to lose.*
-
 | Property | TCP | UDP |
 | --- | --- | --- |
 | Connection | Handshake first | None |
@@ -198,7 +192,7 @@ A transport built on UDP that underlies HTTP/3.
 Default to TCP. Ask one question: *if a packet is lost, is it still worth waiting for?* If the next update replaces it anyway, and the clients are not browsers (or have a fallback), UDP wins.
 :::
 
-*Decision flow: must every byte arrive, in order? Yes: TCP. No: is a late packet still useful? Yes: TCP. No: are the clients browsers? No: UDP. Yes: WebRTC for media, otherwise HTTP.*
+<iframe class="viz" src="/notes/viz/networking-basics/tcp-or-udp-flow-diagram.html" title="Choosing TCP or UDP" loading="lazy"></iframe>
 
 **Real products mix both**
 

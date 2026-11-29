@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>From requirement to database</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.rows { display: grid; gap: 6px; margin-top: 8px; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: center; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; cursor: default; }
+.row.pick { cursor: pointer; }
+.row.now { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.row .db { font-weight: 700; }
+.row .db.hid { color: var(--muted); font-weight: 400; }
+.row.future { opacity: 0.55; }
+.hd { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 10px; color: var(--muted); font-size: 12px; margin-top: 8px; }
+@media (max-width: 520px) { .row, .hd { grid-template-columns: 1fr; gap: 2px; } }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text" style="min-height:6.6em"></p></div>
+<div class="hd"><span>Requirement</span><span>Consider</span></div>
+<div class="rows" id="rows"></div>
+<div class="msg" id="msg" style="min-height:3.4em;margin-top:8px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"><span class="muted">Click any requirement above.</span></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The reasons come from the page text; the answer is always the access pattern plus the guarantees you need.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var R = [
+    ['Relationships, joins, invariants, money', 'Relational with transactions (Postgres)', 'Gives joins, referential integrity, constraints and multi-row ACID transactions. The cost is the object-relational impedance mismatch: nested objects do not map neatly onto flat tables. This is the default unless you have a reason not to.'],
+    ['Simple key lookups, sessions', 'Key-value (Redis, DynamoDB)', 'A hash table of key to opaque value: ideal for sessions, caches and carts. The access pattern is a lookup by key, so there is nothing to join.'],
+    ['Flexible, nested, self-contained records', 'Document (MongoDB)', 'One read loads the whole nested record (good locality). The cost is weak or no joins, so many-to-one and many-to-many relationships need extra queries in the application.'],
+    ['Very high write volume, query by partition key', 'Wide-column, LSM-based (Cassandra)', 'Rows grouped by partition key and sorted within a partition: massive write throughput, time series, messages by conversation. You query by partition key, not ad hoc.'],
+    ['Deep graph traversals', 'Graph (Neo4j)', 'Nodes and edges make deep relationship traversals cheap: social graphs, recommendations, fraud rings.'],
+    ['Analytical aggregates', 'Column warehouse (BigQuery, ClickHouse)', 'Each column is stored contiguously, so a query reads only the columns it needs, compresses well and runs in vectorised batches. Rebuilding whole rows is slower, so it is not for OLTP.'],
+    ['Full-text or geo search', 'Search index (Elasticsearch), fed from the primary store', 'A derived store: the primary database stays the source of truth and the index is fed from it, usually from a change stream.'],
+    ['Large files', 'Blob storage (S3) plus metadata in a database', 'Files go in object storage; the database keeps only the metadata and a pointer.']
+  ];
+  var STEPS = [{ t: 'Choose by access pattern', x: 'Start from the question, not the brand. Which queries dominate, and what guarantees do you need? Not “we need scale, so NoSQL”: SQL can scale out, and many NoSQL stores have transactions. The databases are hidden below; step through to reveal each match.' }];
+  R.forEach(function (r) { STEPS.push({ t: r[0], x: 'Consider: ' + r[1] + '. ' + r[2] }); });
+  STEPS.push({ t: 'Your turn', x: 'Click any requirement to see the matching database and the trade-off. Then check four questions: data model (which queries dominate), correctness (isolation and consistency), scale (throughput, size, partitioning), operations (latency, recovery, cost).', free: true });
+  var sel = -1, ctl;
+  function render(i, st) {
+    var h = '';
+    R.forEach(function (r, k) {
+      var shown = st.free || k < i, cls = 'row' + (st.free ? ' pick' : '') + (st.free ? (k === sel ? ' now' : '') : (k === i - 1 ? ' now' : k >= i ? ' future' : ''));
+      h += '<button class="' + cls + '" data-k="' + k + '"' + (st.free ? '' : ' tabindex="-1"') + '><span>' + r[0] + '</span><span class="db' + (shown ? '' : ' hid') + '">' + (shown ? r[1] : '?') + '</span></button>';
+    });
+    $('rows').innerHTML = h;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    var m = '';
+    if (st.free) m = sel >= 0 ? R[sel][1] + ': ' + R[sel][2] : 'Pick a requirement.'; else if (i === 0) m = 'Eight requirements, eight answers.'; else m = '';
+    $('msg').textContent = m;
+  }
+  $('rows').onclick = function (e) {
+    var b = e.target.closest ? e.target.closest('.row') : null;
+    if (b && b.classList.contains('pick')) { sel = +b.getAttribute('data-k'); ctl.render(); }
+  };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { sel = -1; } });
+  window.__viz = { go: ctl.go, state: function () { var n = document.querySelectorAll('.row .db:not(.hid)').length; return { i: ctl.index(), revealed: n, now: (document.querySelector('.row.now') || {}).textContent || '', msg: $('msg').textContent, free: $('free').style.display, sel: sel }; } };
+})();
+</script>
+</body>
+</html>

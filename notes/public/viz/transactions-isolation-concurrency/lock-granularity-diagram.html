@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lock granularity: table, page, row</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 196" role="img" aria-label="Lock granularity: table, page, row"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node hot" x="60" y="10" width="160" height="40" rx="8"/><text class="" x="140.0" y="34.0" text-anchor="middle" style="font-size:12px;">Table</text><path class="edge" style="opacity:.8;" d="M140 50L140 76" marker-end="url(#ar)"/><rect class="node" x="60" y="76" width="160" height="40" rx="8"/><text class="" x="140.0" y="100.0" text-anchor="middle" style="font-size:12px;">Page</text><path class="edge" style="opacity:.8;" d="M140 116L140 142" marker-end="url(#ar)"/><rect class="node" x="60" y="142" width="160" height="40" rx="8"/><text class="" x="140.0" y="166.0" text-anchor="middle" style="font-size:12px;">Row</text><text class="m" x="300" y="36" text-anchor="start" style="font-size:11px;">Top level: coarse, few locks, little concurrency</text><text class="m" x="300" y="162" text-anchor="start" style="font-size:11px;">Low level: fine, many locks, more concurrency</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M285 30L285 150" marker-end="url(#ar)"/></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

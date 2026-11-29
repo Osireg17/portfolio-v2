@@ -83,7 +83,7 @@ TLS gives three things:
 **Encrypted is not trusted.** Never take a user ID from the request body; derive identity from the authenticated token.
 :::
 
-*Diagram: the client talks HTTPS (encrypted) to a load balancer or CDN, where TLS terminates. From there plain HTTP on the private network reaches two app servers.*
+<iframe class="viz" src="/notes/viz/http-rest-grpc-graphql/tls-termination-diagram.html" title="TLS terminates at the load balancer" loading="lazy"></iframe>
 
 **TLS 1.3 handshake (one round trip)**
 
@@ -113,7 +113,7 @@ PATCH  /games/{id}  {"status": "started"}   (not POST /startGame)
 
 One endpoint; the client sends a query naming exactly the fields it wants.
 
-*Comparison: with REST and under-fetching, a client makes three round trips, `GET /users`, then `GET /users/1/profile`, then `GET /users/1/groups`. With GraphQL it sends one query for users with their profile and groups and gets back exactly that shape in one round trip.*
+<iframe class="viz" src="/notes/viz/http-rest-grpc-graphql/rest-vs-graphql-diagram.html" title="REST under-fetching versus one GraphQL query" loading="lazy"></iframe>
 
 - Solves over- and under-fetching.
 - Costs: resolver complexity, N+1 query risk, harder caching and rate limiting (one URL, varying cost).
@@ -143,7 +143,7 @@ service UserService {
 REST at the public edge, gRPC between internal services where throughput matters. REST everywhere is a fine starting point.
 :::
 
-*Diagram: mobile and web clients and partners call an API gateway over REST over HTTPS. The gateway calls the order service, which calls the user, inventory and payment services over gRPC.*
+<iframe class="viz" src="/notes/viz/http-rest-grpc-graphql/rest-edge-grpc-internal-diagram.html" title="REST at the edge, gRPC between internal services" loading="lazy"></iframe>
 
 **How RPC works**
 
@@ -152,8 +152,6 @@ REST at the public edge, gRPC between internal services where throughput matters
 3. The server stub unmarshals, calls the real procedure locally and marshals the result back.
 
 <iframe class="viz" src="/notes/viz/http-rest-grpc-graphql/rpc-stubs-steps.html" title="How an RPC call works" loading="lazy"></iframe>
-
-*Interactive: client code calls getUser(42); the client stub marshals the arguments and sends a request message over the network; the server stub unmarshals it and calls the real getUser locally; the result returns the same way. The last step marks the network hop as the part that makes it never really local.*
 
 **Why a remote call is never really local**
 
@@ -199,8 +197,6 @@ Real uses: Google (gRPC), Facebook (Thrift), Uber (internal RPC for matching and
 :::
 
 <iframe class="viz" src="/notes/viz/http-rest-grpc-graphql/retry-idempotency-steps.html" title="Timeouts, retries and idempotency keys" loading="lazy"></iframe>
-
-*Interactive: a client asks a server to charge a card $50. If the request is lost, a retry is safe. If the reply is lost, the card was already charged, and a blind retry charges twice. With an idempotency key the server recognises the repeat and returns the stored result, so the card is charged once. A last step lets you choose which message is lost and whether to send a key.*
 
 - **Orphans** (work for a crashed client): send a deadline with each request so abandoned work stops itself, and use epoch numbers so stale replies are discarded.
 

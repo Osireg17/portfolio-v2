@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Without a CDN: every user reaches one origin</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 210" role="img" aria-label="Without a CDN: every user reaches one origin"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="14" width="170" height="40" rx="8"/><text class="" x="95.0" y="38.0" text-anchor="middle" style="font-size:12px;">Users in North America</text><path class="edge" style="opacity:.8;" d="M180 34L520 86" marker-end="url(#ar)"/><text class="m" x="320" y="22" text-anchor="middle" style="font-size:10px;">~ near</text><rect class="node" x="10" y="72" width="170" height="40" rx="8"/><text class="" x="95.0" y="96.0" text-anchor="middle" style="font-size:12px;">Users in Europe</text><path class="edge" style="opacity:.8;stroke:var(--bad);opacity:1;" d="M180 92L520 86" marker-end="url(#ar)"/><text class="m" x="320" y="80" text-anchor="middle" style="font-size:10px;">~ far</text><rect class="node" x="10" y="130" width="170" height="40" rx="8"/><text class="" x="95.0" y="154.0" text-anchor="middle" style="font-size:12px;">Users in Africa</text><path class="edge" style="opacity:.8;stroke:var(--bad);opacity:1;" d="M180 150L520 86" marker-end="url(#ar)"/><text class="m" x="320" y="138" text-anchor="middle" style="font-size:10px;">~ farthest</text><rect class="node hot" x="520" y="56" width="190" height="60" rx="8"/><text class="" x="615.0" y="82.0" text-anchor="middle" style="font-size:12px;">Origin datacenter</text><text class="m" x="615.0" y="98.0" text-anchor="middle" style="font-size:10px;">every request lands here</text><text class="m" x="360" y="196" text-anchor="middle" style="font-size:11px;">Round-trip latency grows with distance, and all traffic hits one origin.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

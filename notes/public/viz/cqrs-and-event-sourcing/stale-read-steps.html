@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The stale read and how to avoid it</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 220" style="margin-top:8px" role="img" aria-label="A client sending a command to the write store, a projection updating the read model, and the client querying the read model">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="cmd" d="M170 90L330 52" marker-end="url(#ar)"/>
+  <path class="edge" id="qw" d="M170 108L330 70" marker-end="url(#ar)"/>
+  <path class="edge" id="prj" d="M400 90V135" marker-end="url(#ar)"/>
+  <path class="edge" id="qry" d="M170 135L330 165" marker-end="url(#ar)"/>
+  <text id="l-cmd" x="228" y="56" text-anchor="middle" style="font-size:10px"></text>
+  <text id="l-qw" x="270" y="92" text-anchor="middle" style="font-size:10px"></text>
+  <text id="l-prj" x="500" y="118" text-anchor="middle" style="font-size:10px"></text>
+  <text id="l-qry" x="240" y="170" text-anchor="middle" style="font-size:10px"></text>
+  <g><rect class="node" x="20" y="70" width="150" height="90" rx="8"/><text x="95" y="94" text-anchor="middle">Client (user)</text><text class="m" x="95" y="114" text-anchor="middle" style="font-size:11px">sees address:</text><text id="seen" x="95" y="136" text-anchor="middle" style="font-size:14px;font-weight:700"></text></g>
+  <g><rect class="node" x="330" y="20" width="150" height="70" rx="8"/><text x="405" y="42" text-anchor="middle">Write store</text><text id="w" x="405" y="66" text-anchor="middle" style="font-size:14px;font-weight:700"></text></g>
+  <g><rect class="node" x="330" y="135" width="150" height="70" rx="8"/><text x="405" y="157" text-anchor="middle">Read model</text><text id="r" x="405" y="181" text-anchor="middle" style="font-size:14px;font-weight:700"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:3.9em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-m="none">No mitigation</button>
+    <button class="btn" data-m="opt">Optimistic UI</button>
+    <button class="btn" data-m="own">Read your own writes</button>
+    <button class="btn" data-m="ver">Version token</button>
+    <button class="btn primary" id="go">Save address and reload</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The read model is a short delay behind the write store.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var OLD = '12 Old Rd', NEW = '9 New St';
+  function S(o) { return Object.assign({ w: OLD, r: OLD, seen: OLD, cmd: '', qw: '', prj: '', qry: '', lc: '', lq: '', lp: '', lw: '', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Before the change', x: 'The write store and the read model both hold the user’s address. The read model is a copy built by a projection from the write side’s events.', s: S({ msg: 'Everything agrees: 12 Old Rd.', tone: 'ok' }) },
+    { t: 'The user saves a new address', x: 'The command goes to the write side. It is validated, accepted and stored, and an event is published. The command side returns only success or failure.', s: S({ w: NEW, seen: '', cmd: 'ok', lc: 'update address', msg: 'Write store: 9 New St. The read model has not heard about it yet.', tone: 'bad' }) },
+    { t: 'The page reloads: a stale read', x: 'The page asks the query side for the address. Queries read the read model, and the projection has not applied the event yet, so the old value comes back.', s: S({ w: NEW, seen: OLD, qry: 'bad', lq: 'query', msg: 'The user saved an address and sees the old one. Nothing is broken: the read side is eventually consistent.', tone: 'bad' }) },
+    { t: 'The projection applies the event', x: 'A moment later the projection consumes the event and updates the read model. This usually takes well under a second, but the window is real.', s: S({ w: NEW, r: NEW, seen: OLD, prj: 'ok', lp: 'projection applies event', msg: 'Read model now holds 9 New St.', tone: 'ok' }) },
+    { t: 'The next query is correct', x: 'Reload again and the query returns the new address. The system converged. The rest is about hiding the window from the user.', s: S({ w: NEW, r: NEW, seen: NEW, qry: 'ok', lq: 'query', msg: 'Consistent again: 9 New St.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Pick a mitigation, then press Save address and reload and see what the user sees right after saving. Compare all four.', free: true, s: null }
+  ];
+  var F, ctl;
+  var OUT = {
+    none: function () { return S({ w: NEW, seen: OLD, cmd: 'ok', qry: 'bad', lc: 'update address', lq: 'query', msg: 'No mitigation: the query hits the read model before the projection ran. The user sees 12 Old Rd.', tone: 'bad' }); },
+    opt: function () { return S({ w: NEW, seen: NEW, cmd: 'ok', lc: 'update address', msg: 'Optimistic UI: the client keeps showing the value it just submitted, so it shows 9 New St while the read model catches up (it still holds 12 Old Rd).', tone: 'ok' }); },
+    own: function () { return S({ w: NEW, seen: NEW, cmd: 'ok', qw: 'ok', lc: 'update address', lw: 'read from write store', msg: 'Read your own writes: for a short window after saving, this user’s read goes to the write store, so it returns 9 New St. Everyone else still reads the read model.', tone: 'ok' }); },
+    ver: function () { return S({ w: NEW, r: NEW, seen: NEW, cmd: 'ok', qry: 'ok', prj: 'ok', lc: 'returns version 2', lq: 'waits for version 2', lp: 'applies event', msg: 'Version token: the command returned the new version. The query waited briefly until the read model reached it, then returned 9 New St. The cost is a short delay.', tone: 'ok' }); }
+  };
+  function initFree() { F = { m: 'none', done: false }; }
+  initFree();
+  function render(i, st) {
+    var s, all = $('svg').querySelectorAll('.edge'), j;
+    if (st.free) s = F.done ? OUT[F.m]() : S({ msg: 'Choose a mitigation, then press Save address and reload.' }); else s = st.s;
+    for (j = 0; j < all.length; j++) all[j].classList.remove('on', 'ok', 'bad');
+    ['cmd', 'qw', 'prj', 'qry'].forEach(function (e) { if (s[e]) $(e).classList.add(s[e]); });
+    $('l-cmd').textContent = s.lc; $('l-qw').textContent = s.lw; $('l-prj').textContent = s.lp; $('l-qry').textContent = s.lq;
+    $('w').textContent = s.w; $('r').textContent = s.r; $('seen').textContent = s.seen;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) { b.classList.toggle('on', b.getAttribute('data-m') === F.m); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-m]'), function (b) { b.onclick = function () { F.m = b.getAttribute('data-m'); F.done = false; ctl.render(); }; });
+  $('go').onclick = function () { F.done = true; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), w: $('w').textContent, r: $('r').textContent, seen: $('seen').textContent, msg: $('msg').textContent, qry: $('qry').getAttribute('class'), qw: $('qw').getAttribute('class'), free: $('free').style.display, m: F.m }; } };
+})();
+</script>
+</body>
+</html>

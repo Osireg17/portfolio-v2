@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Choreography vs orchestration</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 270" style="margin-top:8px" role="img" aria-label="Order, inventory and payment services connected to a central event bus or orchestrator">
+  <path class="edge" id="eo" d="M110 80L300 180"/>
+  <path class="edge" id="ei" d="M360 80V180"/>
+  <path class="edge" id="ep" d="M610 80L420 180"/>
+  <g><rect class="node" id="no" x="40" y="20" width="140" height="60" rx="8"/><text x="110" y="55" text-anchor="middle" style="font-weight:700">Order service</text></g>
+  <g><rect class="node" id="ni" x="290" y="20" width="140" height="60" rx="8"/><text x="360" y="55" text-anchor="middle" style="font-weight:700">Inventory service</text></g>
+  <g><rect class="node" id="np" x="540" y="20" width="140" height="60" rx="8"/><text x="610" y="55" text-anchor="middle" style="font-weight:700">Payment service</text></g>
+  <text id="lo" x="110" y="112" text-anchor="middle" style="font-size:12px;font-weight:600"></text>
+  <text id="li" x="372" y="130" text-anchor="start" style="font-size:12px;font-weight:600"></text>
+  <text id="lp" x="610" y="112" text-anchor="middle" style="font-size:12px;font-weight:600"></text>
+  <g><rect class="node" id="nh" x="250" y="180" width="220" height="70" rx="8"/><text id="hn" x="360" y="208" text-anchor="middle" style="font-weight:700"></text><text class="m" id="hs" x="360" y="230" text-anchor="middle" style="font-size:11px"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:3.8em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Same failure (the card is declined), two ways of coordinating the undo.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var BUS = 'Event bus', ORC = 'Checkout orchestrator';
+  function S(o) { return Object.assign({ hn: BUS, hs: '', e: { o: '', i: '', p: '' }, l: { o: '', i: '', p: '' }, msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'One failure, two coordination styles', x: 'Checkout again: create order, reserve stock, charge card. The charge will fail. First we see it with choreography, where services react to each other’s events and nobody is in charge.', s: S({ hs: 'no coordinator', msg: 'Choreography: each service knows which event it reacts to and which it emits.' }) },
+    { t: 'Choreography: OrderCreated', x: 'The order service commits its local transaction and publishes OrderCreated to the event bus. It does not know who will react.', s: S({ hs: 'OrderCreated', e: { o: 'on', i: '', p: '' }, l: { o: 'OrderCreated', i: '', p: '' }, msg: 'Services know event types, not each other.' }) },
+    { t: 'Choreography: StockReserved', x: 'Inventory is subscribed to OrderCreated. It reserves stock, commits, and publishes StockReserved.', s: S({ hs: 'StockReserved', e: { o: '', i: 'on', p: '' }, l: { o: '', i: 'StockReserved', p: '' }, msg: 'Each step triggers the next through an event.' }) },
+    { t: 'Choreography: PaymentFailed', x: 'Payment reacts to StockReserved, tries the charge, and it fails. It publishes PaymentFailed.', s: S({ hs: 'PaymentFailed', e: { o: '', i: '', p: 'bad' }, l: { o: '', i: '', p: 'PaymentFailed' }, msg: 'The failure is just another event.', tone: 'bad' }) },
+    { t: 'Choreography: services compensate themselves', x: 'Inventory and Order must each listen for PaymentFailed and undo their own step: release stock, cancel the order. No one holds the whole flow, so a correlation id on every event is needed to answer “where is order 42?”.', s: S({ hs: 'PaymentFailed', e: { o: 'ok', i: 'ok', p: '' }, l: { o: 'cancel order', i: 'release stock', p: '' }, msg: 'Loosely coupled and fine for 2 to 4 steps, but the flow is implicit.', tone: 'ok' }) },
+    { t: 'Orchestration: one coordinator', x: 'Now the same saga with an orchestrator. It calls each step and records progress in a saga log. It sends createOrder, then reserveStock, and waits for each reply.', s: S({ hn: ORC, hs: 'log: T1 DONE, T2 DONE', e: { o: 'ok', i: 'ok', p: '' }, l: { o: '1 createOrder', i: '2 reserveStock', p: '' }, msg: 'Participants know nothing of the saga; the orchestrator knows every participant.' }) },
+    { t: 'Orchestration: the charge fails', x: 'The orchestrator sends charge. Payment replies with a failure. The orchestrator writes that outcome to the saga log.', s: S({ hn: ORC, hs: 'log: T3 FAILED', e: { o: '', i: '', p: 'bad' }, l: { o: '', i: '', p: '3 charge: failed' }, msg: 'The state of the saga lives in one place.', tone: 'bad' }) },
+    { t: 'Orchestration: run the compensations', x: 'The orchestrator itself calls releaseStock, then cancelOrder, in reverse order, logging each. If it crashes it resumes from the log.', s: S({ hn: ORC, hs: 'log: C2 DONE, C1 DONE', e: { o: 'ok', i: 'ok', p: '' }, l: { o: 'cancelOrder', i: 'releaseStock', p: '' }, msg: 'Explicit and easier to handle errors, but the orchestrator must be highly available.', tone: 'ok' }) },
+    { t: 'Which one?', x: 'Choreography has no single coordinator but a flow that is hard to follow. Orchestration makes the flow visible but can become a god service. Short sagas suit choreography; many steps or branches suit orchestration, often on a workflow engine such as Temporal or Step Functions.', s: S({ hn: ORC, hs: 'or: event bus, no coordinator', msg: 'Choose by step count and how much visibility you need.' }) }
+  ];
+  function render(i, st) {
+    var s = st.s, k, ids = ['o', 'i', 'p'];
+    for (k = 0; k < 3; k++) {
+      $('e' + ids[k]).classList.remove('on', 'ok', 'bad');
+      if (s.e[ids[k]]) $('e' + ids[k]).classList.add(s.e[ids[k]]);
+      $('l' + ids[k]).textContent = s.l[ids[k]];
+      $('n' + ids[k]).classList.toggle('hot', !!s.e[ids[k]]);
+    }
+    $('hn').textContent = s.hn; $('hs').textContent = s.hs;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+  }
+  var ctl = VizSteps.mount({ steps: STEPS, render: render });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), hub: $('hn').textContent, log: $('hs').textContent, msg: $('msg').textContent, eo: $('eo').getAttribute('class'), ep: $('ep').getAttribute('class'), lo: $('lo').textContent, li: $('li').textContent }; } };
+})();
+</script>
+</body>
+</html>

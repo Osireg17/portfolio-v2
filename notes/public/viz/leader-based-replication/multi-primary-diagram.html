@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Multi-primary replication</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 212" role="img" aria-label="Multi-primary replication"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node hot" x="110" y="10" width="180" height="50" rx="8"/><text class="" x="200.0" y="39.0" text-anchor="middle" style="font-size:12px;">Primary 1</text><rect class="node hot" x="430" y="10" width="180" height="50" rx="8"/><text class="" x="520.0" y="39.0" text-anchor="middle" style="font-size:12px;">Primary 2</text><path class="edge" style="opacity:.8;" d="M290 35L430 35" marker-end="url(#ar)" marker-start="url(#ar)"/><text class="m" x="360" y="26" text-anchor="middle" style="font-size:10px;">propagate to each other</text><rect class="node" x="40" y="130" width="130" height="40" rx="8"/><text class="" x="105.0" y="154.0" text-anchor="middle" style="font-size:12px;">Secondary</text><path class="edge" style="opacity:.8;" d="M200 60L105 130" marker-end="url(#ar)"/><rect class="node" x="420" y="130" width="130" height="40" rx="8"/><text class="" x="485.0" y="154.0" text-anchor="middle" style="font-size:12px;">Secondary</text><path class="edge" style="opacity:.8;" d="M520 60L485 130" marker-end="url(#ar)"/><rect class="node" x="190" y="130" width="130" height="40" rx="8"/><text class="" x="255.0" y="154.0" text-anchor="middle" style="font-size:12px;">Secondary</text><path class="edge" style="opacity:.8;" d="M200 60L255 130" marker-end="url(#ar)"/><rect class="node" x="570" y="130" width="130" height="40" rx="8"/><text class="" x="635.0" y="154.0" text-anchor="middle" style="font-size:12px;">Secondary</text><path class="edge" style="opacity:.8;" d="M520 60L635 130" marker-end="url(#ar)"/><text class="m" x="360" y="198" text-anchor="middle" style="font-size:11px;">Reads can go to any primary or secondary.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

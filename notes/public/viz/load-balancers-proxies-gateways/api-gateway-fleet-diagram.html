@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clients, a load balancer and an API gateway fleet in front of services</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 150" role="img" aria-label="Clients, a load balancer and an API gateway fleet in front of services"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="10" width="90" height="34" rx="8"/><text class="" x="55.0" y="31.0" text-anchor="middle" style="font-size:12px;">Web client</text><path class="edge" style="opacity:.8;" d="M100 27L170 66" marker-end="url(#ar)"/><rect class="node" x="10" y="56" width="90" height="34" rx="8"/><text class="" x="55.0" y="77.0" text-anchor="middle" style="font-size:12px;">Mobile client</text><path class="edge" style="opacity:.8;" d="M100 73L170 66" marker-end="url(#ar)"/><rect class="node" x="10" y="102" width="90" height="34" rx="8"/><text class="" x="55.0" y="123.0" text-anchor="middle" style="font-size:12px;">Partner client</text><path class="edge" style="opacity:.8;" d="M100 119L170 66" marker-end="url(#ar)"/><rect class="node hot" x="170" y="40" width="110" height="52" rx="8"/><text class="" x="225.0" y="70.0" text-anchor="middle" style="font-size:12px;">Load balancer</text><path class="edge" style="opacity:.8;" d="M280 66L340 66" marker-end="url(#ar)"/><rect class="node hot" x="340" y="34" width="130" height="64" rx="8"/><text class="" x="405.0" y="62.0" text-anchor="middle" style="font-size:12px;">API gateway</text><text class="" x="405.0" y="78.0" text-anchor="middle" style="font-size:12px;">fleet</text><rect class="node" x="560" y="10" width="140" height="34" rx="8"/><text class="" x="630.0" y="31.0" text-anchor="middle" style="font-size:12px;">Order service</text><path class="edge" style="opacity:.8;" d="M470 66L560 27" marker-end="url(#ar)"/><rect class="node" x="560" y="56" width="140" height="34" rx="8"/><text class="" x="630.0" y="77.0" text-anchor="middle" style="font-size:12px;">User service</text><path class="edge" style="opacity:.8;" d="M470 66L560 73" marker-end="url(#ar)"/><rect class="node" x="560" y="102" width="140" height="34" rx="8"/><text class="" x="630.0" y="123.0" text-anchor="middle" style="font-size:12px;">Catalog service</text><path class="edge" style="opacity:.8;" d="M470 66L560 119" marker-end="url(#ar)"/></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

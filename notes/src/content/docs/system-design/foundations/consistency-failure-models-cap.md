@@ -27,8 +27,6 @@ sidebar:
 
 <iframe class="viz" src="/notes/viz/consistency-failure-models-cap/consistency-spectrum-steps.html" title="The consistency spectrum" loading="lazy"></iframe>
 
-*Interactive: a spectrum of consistency models, weakest on the left and strongest on the right: eventual consistency, causal consistency, sequential consistency, then strict consistency (linearisability). Guarantees get stronger as you move right. Only linearisability forbids a stale read after a write completes; causal, sequential and linearisable all forbid seeing a reply before the comment it answers.*
-
 | Model | Guarantee | Cost | Example use |
 | --- | --- | --- | --- |
 | Linearisable (strict) | Once a write completes, every later read sees it; operations appear in real-time order | Coordination on every operation; unavailable during partitions | Leader election, locks, uniqueness checks, password change |
@@ -53,8 +51,6 @@ Causal consistency is the strongest model that stays available during a network 
 ## 3. CAP
 
 <iframe class="viz" src="/notes/viz/consistency-failure-models-cap/cap-pacelc-steps.html" title="CAP and PACELC" loading="lazy"></iframe>
-
-*Interactive: two replicas, A and B, hold the same value and replicate over a network link. When the link partitions, the isolated replica B must either reject writes to stay consistent (CP) or accept them and risk the replicas diverging (AP). With a healthy network there is still a PACELC choice between lower latency and stronger consistency.*
 
 **Try it:** step through the story, then on the last step partition the network and compare consistency-first with availability-first; heal it to see the PACELC question.
 

@@ -22,17 +22,13 @@ Serving millions of users worldwide from one datacenter causes:
 - **Wasted bandwidth:** sending the same video to every user separately from the origin.
 - **Origin as bottleneck and single point of failure.**
 
-*Diagram: users in North America, Europe and Africa all connect across the internet to a single origin datacenter. Round-trip latency grows with distance, and every request lands on the same origin.*
+<iframe class="viz" src="/notes/viz/content-delivery-networks/single-origin-diagram.html" title="Without a CDN: every user reaches one origin" loading="lazy"></iframe>
 
 ## 2. What a CDN does for a request
 
-*Diagram: with a CDN, users connect to a nearby edge server instead. The edge talks to the origin only when it does not already hold the content.*
+<iframe class="viz" src="/notes/viz/content-delivery-networks/with-cdn-diagram.html" title="With a CDN: users hit a nearby edge" loading="lazy"></iframe>
 
 <iframe class="viz" src="/notes/viz/content-delivery-networks/cache-path-steps.html" title="CDN cache hit and miss step by step" loading="lazy"></iframe>
-
-*Interactive: the path of one image request through a user, an edge server, an origin shield (parent cache) and the origin. User A in Lagos causes a miss at the edge, a miss at the shield, and a fetch from the origin (236 ms), filling both caches. User B in Lagos then hits the edge (10 ms). User C in London misses at their own edge but hits the shield (84 ms) without touching the origin. When the TTL expires the edge revalidates with If-None-Match and gets a cheap 304. A final free-play lets you pick London, New York or Lagos, request the image, purge all caches, and see which layer answers and the latency.*
-
-*Sequence: User A requests image.png from the CDN domain; the nearest edge has no copy, fetches it from the origin, which returns the image and a TTL; the edge returns it to A and keeps it until the TTL. User B requests the same image and is served from the edge cache.*
 
 - Assets use a CDN domain. On a miss, the edge fetches from the **origin** (web server or object storage such as S3) and caches it for the TTL.
 - Content types: **static** (images, CSS, JS, video segments, the main use) and **dynamic** (generated per request; needs careful cache rules or is passed through uncached). Streaming video is delivered as cacheable segments (HLS, DASH), so it is not really dynamic.
@@ -47,7 +43,7 @@ Serving millions of users worldwide from one datacenter causes:
 - **Origin:** source of truth for content not yet cached.
 - **Management system:** latency, load, hit ratio, billing.
 
-*Diagram: the CDN components and how they connect. The origin publishes content to the distribution system, which feeds the edge proxy servers in each PoP. Clients ask the routing system for an edge, their traffic passes through scrubber servers, and edges report metrics to the management system.*
+<iframe class="viz" src="/notes/viz/content-delivery-networks/cdn-components-diagram.html" title="CDN components and how they connect" loading="lazy"></iframe>
 
 :::note[Workflow]
 1. The origin tells the routing system which URL namespaces the CDN serves, and publishes content to the distribution system.
@@ -65,9 +61,9 @@ Serving millions of users worldwide from one datacenter causes:
 | Best for | Most public, cacheable content (default) | Content known to be popular ahead of time (a big video release) |
 | Drawback | First request is slow (cold miss) | Wasteful for content that changes often or is rarely requested |
 
-*Diagram (pull): on the first request the edge fetches from the origin and stores a copy, and later requests are answered from the edge.*
+<iframe class="viz" src="/notes/viz/content-delivery-networks/pull-cdn-diagram.html" title="Pull CDN: the edge fetches on the first request" loading="lazy"></iframe>
 
-*Diagram (push): the origin sends content to the edges ahead of time, so the first request is already a hit.*
+<iframe class="viz" src="/notes/viz/content-delivery-networks/push-cdn-diagram.html" title="Push CDN: the origin sends content ahead of time" loading="lazy"></iframe>
 
 ## 5. Multi-tier caching and origin shield
 
@@ -77,7 +73,7 @@ Edges form a tree: <mark>on a miss an edge asks a **parent (mid-tier) cache** be
 - Protects the origin from many edges missing at once (**origin shield**).
 - Each edge knows several parents for failover.
 
-*Diagram: a tree of caches. Many edge servers at the leaves each point to a parent cache, and the parents point to the origin at the root. The interactive above shows the edge, shield and origin path.*
+<iframe class="viz" src="/notes/viz/content-delivery-networks/cache-tree-diagram.html" title="A tree of caches: edges, parent caches, origin" loading="lazy"></iframe>
 
 :::caution[Catch]
 More PoPs is not always better. Splitting traffic across more caches lowers each one's hit ratio.
@@ -90,7 +86,7 @@ More PoPs is not always better. Splitting traffic across more caches lowers each
 - **Client multiplexing:** client gets a list and picks; it cannot see server load.
 - **HTTP redirection:** origin redirects to a nearby edge; simple but costs a round trip.
 
-*Diagram: the four ways a client can be sent to an edge. DNS redirection answers the lookup with a PoP address; anycast advertises one address from every PoP; client multiplexing hands the client a list of edges to choose from; HTTP redirection has the origin answer with a redirect to a nearby edge.*
+<iframe class="viz" src="/notes/viz/content-delivery-networks/routing-methods-diagram.html" title="Four ways to send a client to an edge" loading="lazy"></iframe>
 
 ## 7. Keeping content consistent
 
@@ -99,8 +95,6 @@ Put a content hash or version in the URL (app.3f9a.js). A new version is a new U
 :::
 
 <iframe class="viz" src="/notes/viz/content-delivery-networks/fresh-content-steps.html" title="Shipping a new bundle through a CDN" loading="lazy"></iframe>
-
-*Interactive: you deploy a new JavaScript bundle. With the same URL and a long TTL, edges keep serving v1 for up to a day. A purge fixes it but is an extra step that can be forgotten. A hashed URL (app.3f9a.js) is a miss everywhere, so users get v2 at once and the URL can have a year-long TTL. A final free-play lets you choose same URL, same URL plus purge, or hashed URL, pick a TTL of 1 minute, 1 hour or 1 day, and press Deploy v2 to see how long users stay stale and how many revalidations 50 edges send to the origin.*
 
 - **TTL:** serve until expiry, then revalidate (ETag / If-None-Match returns 304 if unchanged). Long TTL = high hit ratio but staleness; short TTL = fresher but more origin load.
 - **Purge/invalidation API:** remove objects before expiry when you must.
@@ -123,7 +117,7 @@ Put a content hash or version in the URL (app.3f9a.js). A new version is a new U
 - **CDN as a service** (Cloudflare, CloudFront, Akamai): cheap to start, global, less control.
 - **Private CDN** (Netflix Open Connect): appliances inside ISPs, ~95% hit ratio, custom TCP and HTTP tuning. Only worth it at enormous scale.
 
-*Diagram: the two deployment models. Enter deep places many small CDN clusters inside user ISP networks; bring home places fewer, larger clusters at internet exchange points that ISPs connect to.*
+<iframe class="viz" src="/notes/viz/content-delivery-networks/deployment-models-diagram.html" title="CDN deployment: enter deep versus bring home" loading="lazy"></iframe>
 
 ## 10. Is it worth it?
 

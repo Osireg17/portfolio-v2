@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offset or cursor?</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 190" role="img" aria-label="Offset or cursor?"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node hot" x="10" y="60" width="250" height="66" rx="8"/><text class="" x="135.0" y="89.0" text-anchor="middle" style="font-size:12px;">Do clients read deep into a list</text><text class="" x="135.0" y="105.0" text-anchor="middle" style="font-size:12px;">that changes while they read?</text><path class="edge" style="opacity:.8;" d="M260 80L420 40" marker-end="url(#ar)"/><text class="m" x="340" y="50" text-anchor="middle" style="font-size:11px;">No</text><rect class="node" x="420" y="14" width="290" height="56" rx="8"/><text class="" x="565.0" y="38.0" text-anchor="middle" style="font-size:12px;">Offset, with a max depth</text><text class="" x="565.0" y="54.0" text-anchor="middle" style="font-size:12px;">(short list, or users want page numbers)</text><path class="edge" style="opacity:.8;" d="M260 106L420 140" marker-end="url(#ar)"/><text class="m" x="340" y="140" text-anchor="middle" style="font-size:11px;">Yes</text><rect class="node hot" x="420" y="110" width="290" height="56" rx="8"/><text class="" x="565.0" y="134.0" text-anchor="middle" style="font-size:12px;">Cursor on a unique, indexed sort key</text><text class="" x="565.0" y="150.0" text-anchor="middle" style="font-size:12px;">(feeds, infinite scroll, syncs, exports)</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

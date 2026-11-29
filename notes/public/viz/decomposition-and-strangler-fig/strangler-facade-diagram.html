@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The strangler facade and its routing table</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 160" role="img" aria-label="The strangler facade and its routing table"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="70" width="120" height="44" rx="8"/><text class="" x="70.0" y="88.0" text-anchor="middle" style="font-size:12px;">Clients</text><text class="m" x="70.0" y="104.0" text-anchor="middle" style="font-size:10px;">same URL as always</text><rect class="node hot" x="190" y="60" width="130" height="64" rx="8"/><text class="" x="255.0" y="88.0" text-anchor="middle" style="font-size:12px;">Facade</text><text class="m" x="255.0" y="104.0" text-anchor="middle" style="font-size:10px;">routing table in config</text><path class="edge" style="opacity:.8;" d="M130 92L190 92" marker-end="url(#ar)"/><rect class="node" x="420" y="10" width="160" height="40" rx="8"/><text class="" x="500.0" y="26.0" text-anchor="middle" style="font-size:12px;">Monolith</text><text class="m" x="500.0" y="42.0" text-anchor="middle" style="font-size:10px;">/events, /checkout</text><rect class="node hot" x="420" y="106" width="160" height="40" rx="8"/><text class="" x="500.0" y="122.0" text-anchor="middle" style="font-size:12px;">New ticket delivery</text><text class="m" x="500.0" y="138.0" text-anchor="middle" style="font-size:10px;">/tickets/send</text><path class="edge" style="opacity:.8;" d="M320 80L420 32" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M320 104L420 126" marker-end="url(#ar)"/><rect class="node" x="620" y="10" width="92" height="40" rx="8"/><text class="" x="666.0" y="34.0" text-anchor="middle" style="font-size:12px;">Legacy DB</text><rect class="node" x="620" y="106" width="92" height="40" rx="8"/><text class="" x="666.0" y="130.0" text-anchor="middle" style="font-size:12px;">New DB</text><path class="edge" style="opacity:.8;" d="M580 30L620 30" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M580 126L620 126" marker-end="url(#ar)"/></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

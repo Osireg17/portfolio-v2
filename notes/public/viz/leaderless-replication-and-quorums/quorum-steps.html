@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quorum reads and writes</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 190" style="margin-top:8px" role="img" aria-label="Three replicas A, B and C of one key, showing which hold the new value">
+  <g id="n0"><rect class="node" x="40" y="30" width="180" height="100" rx="8"/><text x="130" y="58" text-anchor="middle" style="font-weight:700">Replica A</text><text id="v0" x="130" y="86" text-anchor="middle" style="font-size:15px;font-weight:700"></text><text class="m" id="g0" x="130" y="112" text-anchor="middle" style="font-size:11px"></text></g>
+  <g id="n1"><rect class="node" x="270" y="30" width="180" height="100" rx="8"/><text x="360" y="58" text-anchor="middle" style="font-weight:700">Replica B</text><text id="v1" x="360" y="86" text-anchor="middle" style="font-size:15px;font-weight:700"></text><text class="m" id="g1" x="360" y="112" text-anchor="middle" style="font-size:11px"></text></g>
+  <g id="n2"><rect class="node" x="500" y="30" width="180" height="100" rx="8"/><text x="590" y="58" text-anchor="middle" style="font-weight:700">Replica C</text><text id="v2" x="590" y="86" text-anchor="middle" style="font-size:15px;font-weight:700"></text><text class="m" id="g2" x="590" y="112" text-anchor="middle" style="font-size:11px"></text></g>
+  <text class="m" id="rule" x="360" y="166" text-anchor="middle" style="font-size:13px"></text>
+</svg>
+<div class="msg" id="msg" style="min-height:3.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="free" id="free" style="margin-top:10px">
+  <label class="ctl">w <input type="range" id="w" min="1" max="3" value="2"><b id="wv">2</b></label>
+  <label class="ctl">r <input type="range" id="r" min="1" max="3" value="2"><b id="rv">2</b></label>
+  <span class="muted">Down during the write:</span>
+  <button class="btn" data-d="w0">A</button><button class="btn" data-d="w1">B</button><button class="btn" data-d="w2">C</button>
+  <span class="muted">Down during the read:</span>
+  <button class="btn" data-d="r0">A</button><button class="btn" data-d="r1">B</button><button class="btn" data-d="r2">C</button>
+  <button class="btn" id="reset">Reset</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. n = 3 replicas of one key; every request goes to all three, w and r only decide how many answers you wait for.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var N = 3, NAMES = ['A', 'B', 'C'];
+  function S(o) { return Object.assign({ w: 2, r: 2, v: [1, 1, 1], g: ['', '', ''], hot: [0, 0, 0], msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Three replicas, one key', x: 'Key K lives on n = 3 replicas. All hold the old value v1. We will write v2 with w = 2 and then read with r = 2. Requests always go to all three; w and r only decide how many answers we wait for.', s: S({ msg: 'w + r = 4, which is greater than n = 3.', tone: 'ok' }) },
+    { t: 'Write v2, wait for w = 2 acks', x: 'The write goes to A, B and C. A and B confirm; C is slow and has not applied it yet. Two acknowledgements arrived, so the write is reported successful.', s: S({ v: [2, 2, 1], g: ['acked', 'acked', 'slow, still v1'], hot: [1, 1, 0], msg: 'Write succeeded on A and B. C still holds v1.', tone: 'ok' }) },
+    { t: 'Read from r = 2: B and C', x: 'The read asks two replicas and gets v2 from B and v1 from C. Version numbers tell the client v2 is newer, so it returns v2.', s: S({ v: [2, 2, 1], g: ['', 'answered: v2', 'answered: v1'], hot: [0, 1, 1], msg: 'Returns v2. B was in both sets.', tone: 'ok' }) },
+    { t: 'Any two replicas overlap', x: 'Read A and C: A has v2. Read A and B: both v2. Read B and C: B has v2. Two replicas always include at least one of the two that took the write, so w + r > n means the sets must share a node.', s: S({ v: [2, 2, 1], g: ['', '', ''], hot: [1, 1, 1], msg: 'Every pair of replicas contains A or B.', tone: 'ok' }) },
+    { t: 'w = 1, r = 1: no overlap guarantee', x: 'Now w = 1, r = 1, so w + r = 2, which is not greater than 3. The write is acknowledged by A alone. A read that happens to ask C returns v1: a stale read, even though nothing failed.', s: S({ w: 1, r: 1, v: [2, 1, 1], g: ['acked', '', 'answered: v1'], hot: [1, 0, 1], msg: 'Stale read: the write set {A} and the read set {C} do not overlap.', tone: 'bad' }) },
+    { t: 'w = 3, r = 1: one dead node blocks writes', x: 'With w = 3 every replica must confirm. Replica C is down, so only two acks arrive and the write returns an error. Reads need only one replica, so they stay fast and available.', s: S({ w: 3, r: 1, v: [2, 2, 1], g: ['acked', 'acked', 'down: no ack'], hot: [1, 1, 0], msg: 'Write fails: 2 acks, needed 3. (A failed write is not rolled back on A and B.)', tone: 'bad' }) },
+    { t: 'Your turn', x: 'Choose w and r, then mark which replicas are down during the write and during the read. The panel works out whether the read is guaranteed to see v2.', free: true, s: null }
+  ];
+  var F;
+  function initFree() { F = { w: 2, r: 2, dw: [0, 0, 0], dr: [0, 0, 0] }; $('w').value = 2; $('r').value = 2; }
+  function freeState() {
+    var up = 0, upR = 0, hold = 0, i, s, msg, tone, g = ['', '', ''], v = [1, 1, 1], hot = [0, 0, 0], writeOK, stale;
+    for (i = 0; i < N; i++) { if (!F.dw[i]) { up++; v[i] = 2; } }
+    for (i = 0; i < N; i++) { if (!F.dr[i]) { upR++; if (v[i] === 2) hold++; } }
+    writeOK = up >= F.w;
+    for (i = 0; i < N; i++) {
+      g[i] = (F.dw[i] ? 'down at write' : 'wrote v2') + (F.dr[i] ? ', down at read' : '');
+      hot[i] = F.dr[i] || F.dw[i] ? 0 : 1;
+    }
+    stale = upR - hold; // up replicas at read time that do not hold v2
+    if (!writeOK) { msg = 'Write fails: ' + up + ' ack' + (up === 1 ? '' : 's') + ', needed ' + F.w + '. It is not rolled back where it did land, so later reads may or may not see v2.'; tone = 'bad'; }
+    else if (upR < F.r) { msg = 'Write succeeded. Read fails: only ' + upR + ' replica' + (upR === 1 ? '' : 's') + ' up, needed ' + F.r + '.'; tone = 'bad'; }
+    else if (F.r > stale) { msg = 'Write succeeded. Read is guaranteed to see v2: even if the r answers were the stale replicas first, at least one holder is included.'; tone = 'ok'; }
+    else { msg = 'Write succeeded, but a read can return stale v1: ' + stale + ' up replica' + (stale === 1 ? ' is' : 's are') + ' still on v1 and r = ' + F.r + ' answers could all come from them.'; tone = 'bad'; }
+    return S({ w: F.w, r: F.r, v: v, g: g, hot: hot, msg: msg, tone: tone });
+  }
+  function render(i, st) {
+    var s = st.free ? freeState() : st.s, k;
+    for (k = 0; k < N; k++) {
+      $('v' + k).textContent = 'value v' + s.v[k];
+      $('g' + k).textContent = s.g[k];
+      $('n' + k).querySelector('.node').setAttribute('class', 'node' + (s.hot[k] ? ' hot' : ''));
+    }
+    $('rule').textContent = 'n = 3, w = ' + s.w + ', r = ' + s.r + ': w + r = ' + (s.w + s.r) + (s.w + s.r > 3 ? ' > 3, sets must overlap' : ' <= 3, no overlap guarantee');
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'flex' : 'none';
+    $('wv').textContent = F.w; $('rv').textContent = F.r;
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-d]'), function (b) {
+      var d = b.getAttribute('data-d'); b.classList.toggle('on', !!F[d.charAt(0) === 'w' ? 'dw' : 'dr'][+d.charAt(1)]);
+    });
+  }
+  var ctl;
+  initFree();
+  $('w').oninput = function () { F.w = +$('w').value; ctl.render(); };
+  $('r').oninput = function () { F.r = +$('r').value; ctl.render(); };
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-d]'), function (b) {
+    b.onclick = function () { var d = b.getAttribute('data-d'), a = F[d.charAt(0) === 'w' ? 'dw' : 'dr']; a[+d.charAt(1)] = a[+d.charAt(1)] ? 0 : 1; ctl.render(); };
+  });
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), msg: $('msg').textContent, tone: $('msg').className, rule: $('rule').textContent, v: [0, 1, 2].map(function (k) { return $('v' + k).textContent; }), free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

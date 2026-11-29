@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Service registry lifecycle</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 250" style="margin-top:8px" role="img" aria-label="Three service instances registering with a registry, sending heartbeats, and a caller looking up the healthy list">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="e-A" d="M190 47H290" marker-end="url(#ar)"/>
+  <path class="edge" id="e-B" d="M190 127H290" marker-end="url(#ar)"/>
+  <path class="edge" id="e-C" d="M190 207H290" marker-end="url(#ar)"/>
+  <path class="edge" id="e-lk" d="M470 127H570" marker-end="url(#ar)"/>
+  <text id="l-A" x="240" y="38" text-anchor="middle" style="font-size:11px"></text>
+  <text id="l-B" x="240" y="118" text-anchor="middle" style="font-size:11px"></text>
+  <text id="l-C" x="240" y="198" text-anchor="middle" style="font-size:11px"></text>
+  <text id="l-lk" x="520" y="118" text-anchor="middle" style="font-size:11px"></text>
+  <g><rect class="node" x="30" y="15" width="160" height="65" rx="8"/><text x="110" y="38" text-anchor="middle">Instance A</text><text class="m" x="110" y="55" text-anchor="middle" style="font-size:11px">10.0.1.5</text><text id="s-A" x="110" y="71" text-anchor="middle" style="font-size:11px;font-weight:700"></text></g>
+  <g><rect class="node" x="30" y="95" width="160" height="65" rx="8"/><text x="110" y="118" text-anchor="middle">Instance B</text><text class="m" x="110" y="135" text-anchor="middle" style="font-size:11px">10.0.1.9</text><text id="s-B" x="110" y="151" text-anchor="middle" style="font-size:11px;font-weight:700"></text></g>
+  <g><rect class="node" x="30" y="175" width="160" height="65" rx="8"/><text x="110" y="198" text-anchor="middle">Instance C</text><text class="m" x="110" y="215" text-anchor="middle" style="font-size:11px">10.0.1.12</text><text id="s-C" x="110" y="231" text-anchor="middle" style="font-size:11px;font-weight:700"></text></g>
+  <g><rect class="node" x="290" y="15" width="180" height="225" rx="8"/><text x="380" y="38" text-anchor="middle">Registry: inventory</text><text class="m" id="t-clk" x="380" y="55" text-anchor="middle" style="font-size:11px"></text>
+    <text id="r-A" x="380" y="95" text-anchor="middle" style="font-size:12px"></text><text id="r-B" x="380" y="135" text-anchor="middle" style="font-size:12px"></text><text id="r-C" x="380" y="175" text-anchor="middle" style="font-size:12px"></text>
+    <text class="m" x="380" y="228" text-anchor="middle" style="font-size:11px">expiry window 30 s</text></g>
+  <g><rect class="node" x="570" y="85" width="130" height="85" rx="8"/><text x="635" y="108" text-anchor="middle">Caller</text><text class="m" id="t-l1" x="635" y="128" text-anchor="middle" style="font-size:11px"></text><text class="m" id="t-l2" x="635" y="146" text-anchor="middle" style="font-size:11px"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:2.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-i="A">A</button>
+    <button class="btn" data-i="B">B</button>
+    <button class="btn" data-i="C">C</button>
+    <button class="btn primary" id="reg">Register</button>
+    <button class="btn" id="crash">Crash</button>
+    <button class="btn" id="stop">Stop gracefully</button>
+    <button class="btn primary" id="adv">Advance 10 s</button>
+    <button class="btn" id="look">Lookup</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. An entry stays in the registry only while it is renewed.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg'), IDS = ['A', 'B', 'C'], IP = { A: '10.0.1.5', B: '10.0.1.9', C: '10.0.1.12' };
+  function S(o) { return Object.assign({ st: {}, reg: {}, e: {}, lab: {}, clk: '', l1: '', l2: '', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'An empty registry', x: 'The registry maps the logical name “inventory” to its current healthy instances. Nothing has started yet, so the list is empty. Callers will ask for the name, never an IP.', s: S({ st: { A: 'not started', B: 'not started', C: 'not started' }, msg: 'Registry: no instances.' }) },
+    { t: 'Register when ready', x: 'Instance A finishes start-up and registers its name, IP and port. B is still warming up, so it does not register yet: a warming instance would receive traffic it cannot serve.', s: S({ st: { A: 'ready', B: 'warming up', C: 'not started' }, reg: { A: IP.A + ' · age 0s' }, e: { A: 'ok' }, lab: { A: 'register' }, clk: 't = 0 s', msg: 'Only ready instances are listed.', tone: 'ok' }) },
+    { t: 'B becomes ready', x: 'B finishes warming up and registers. Now two instances are listed.', s: S({ st: { A: 'ready', B: 'ready', C: 'not started' }, reg: { A: IP.A + ' · age 0s', B: IP.B + ' · age 0s' }, e: { B: 'ok' }, lab: { B: 'register' }, clk: 't = 0 s', msg: 'Registry: A and B.', tone: 'ok' }) },
+    { t: 'Heartbeats renew the lease', x: 'Each instance renews its lease every 10 seconds. Each renewal resets the entry’s age to zero. The entry survives only while it keeps being renewed.', s: S({ st: { A: 'ready', B: 'ready', C: 'not started' }, reg: { A: IP.A + ' · age 0s', B: IP.B + ' · age 0s' }, e: { A: 'ok', B: 'ok' }, lab: { A: 'renew', B: 'renew' }, clk: 't = 10 s', msg: 'Ages reset to 0 on every heartbeat.', tone: 'ok' }) },
+    { t: 'A caller looks up the name', x: 'The caller asks the registry for “inventory” and gets the current healthy list. It never sees or stores a configured IP.', s: S({ st: { A: 'ready', B: 'ready', C: 'not started' }, reg: { A: IP.A + ' · age 0s', B: IP.B + ' · age 0s' }, e: { A: 'ok', B: 'ok', lk: 'ok' }, lab: { A: 'renew', B: 'renew', lk: 'lookup' }, clk: 't = 10 s', l1: '[10.0.1.5,', l2: ' 10.0.1.9]', msg: 'Lookup returns both instances.', tone: 'ok' }) },
+    { t: 'B crashes: the registry is behind', x: 'B crashes and its heartbeats stop. The registry does not know yet: the entry is 20 seconds old, still inside the 30 second window. A lookup right now still returns the dead instance.', s: S({ st: { A: 'ready', B: 'crashed', C: 'not started' }, reg: { A: IP.A + ' · age 0s', B: IP.B + ' · age 20s' }, e: { A: 'ok', B: 'bad', lk: 'bad' }, lab: { A: 'renew', B: 'no heartbeat', lk: 'lookup' }, clk: 't = 30 s', l1: '[10.0.1.5,', l2: ' 10.0.1.9 (dead)]', msg: 'The registry is always a little behind reality.', tone: 'bad' }) },
+    { t: 'The expiry window passes', x: 'No renewal arrives within 30 seconds, so the registry evicts B. The next lookup returns only A. Until this moment, callers need short timeouts and a retry on another instance.', s: S({ st: { A: 'ready', B: 'crashed', C: 'not started' }, reg: { A: IP.A + ' · age 0s', B: 'evicted' }, e: { A: 'ok', lk: 'ok' }, lab: { A: 'renew', lk: 'lookup' }, clk: 't = 40 s', l1: '[10.0.1.5]', msg: 'B is gone from the list.', tone: 'ok' }) },
+    { t: 'Autoscaling adds C', x: 'The platform launches a new instance. C registers when ready and appears in the next lookup with no caller changes.', s: S({ st: { A: 'ready', B: 'crashed', C: 'ready' }, reg: { A: IP.A + ' · age 0s', C: IP.C + ' · age 0s' }, e: { C: 'ok', lk: 'ok' }, lab: { C: 'register', lk: 'lookup' }, clk: 't = 50 s', l1: '[10.0.1.5,', l2: ' 10.0.1.12]', msg: 'New capacity is found automatically.', tone: 'ok' }) },
+    { t: 'Deregister before stopping', x: 'A is being shut down for a deploy. On a graceful stop it deregisters first, drains in-flight requests, then exits. Callers stop being sent to it straight away, without waiting for the expiry window.', s: S({ st: { A: 'draining, stopped', B: 'crashed', C: 'ready' }, reg: { C: IP.C + ' · age 0s' }, e: { A: 'on', lk: 'ok' }, lab: { A: 'deregister', lk: 'lookup' }, clk: 't = 60 s', l1: '[10.0.1.12]', msg: 'Graceful stop is instant; a crash takes a whole window to notice.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Pick an instance, then register it, crash it, or stop it gracefully. Advance time in 10 second steps and run a lookup. A crashed instance stays listed until its entry reaches 30 s.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree() {
+    F = { t: 0, sel: 'A', I: {}, msg: 'Register an instance to begin.', tone: '', lk: null, last: '', lastId: '' };
+    IDS.forEach(function (k) { F.I[k] = { st: 'not started', listed: false, age: 0 }; });
+  }
+  initFree();
+  function freeState() {
+    var s = S({ clk: 't = ' + F.t + ' s', msg: F.msg, tone: F.tone }), n = F.lk;
+    IDS.forEach(function (k) {
+      var i = F.I[k]; s.st[k] = i.st; s.reg[k] = i.listed ? IP[k] + ' · age ' + i.age + 's' : '';
+    });
+    if (F.lastId) { s.e[F.lastId] = F.lastCls; s.lab[F.lastId] = F.last; }
+    if (n) { s.e.lk = n.bad ? 'bad' : 'ok'; s.lab.lk = 'lookup'; s.l1 = n.l1; s.l2 = n.l2; }
+    return s;
+  }
+  function render(i, st) {
+    var s = st.free ? freeState() : st.s, k;
+    Array.prototype.forEach.call(svg.querySelectorAll('.edge'), function (e) { e.classList.remove('on', 'ok', 'bad'); });
+    IDS.concat('lk').forEach(function (key) {
+      if (s.e[key]) $('e-' + key).classList.add(s.e[key]);
+      $('l-' + key).textContent = s.lab[key] || '';
+    });
+    IDS.forEach(function (key) { $('s-' + key).textContent = s.st[key] || ''; $('r-' + key).textContent = s.reg[key] || ''; });
+    $('t-clk').textContent = s.clk; $('t-l1').textContent = s.l1; $('t-l2').textContent = s.l2;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-i]'), function (b) { b.classList.toggle('on', b.getAttribute('data-i') === F.sel); });
+  }
+  function set(msg, tone, id, cls, lab) { F.msg = msg; F.tone = tone; F.lastId = id || ''; F.lastCls = cls || ''; F.last = lab || ''; F.lk = null; ctl.render(); }
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-i]'), function (b) { b.onclick = function () { F.sel = b.getAttribute('data-i'); ctl.render(); }; });
+  $('reg').onclick = function () {
+    var k = F.sel, i = F.I[k];
+    if (i.st === 'ready' && i.listed) return set('Instance ' + k + ' is already registered.', '');
+    i.st = 'ready'; i.listed = true; i.age = 0;
+    set('Instance ' + k + ' registered (ready).', 'ok', k, 'ok', 'register');
+  };
+  $('crash').onclick = function () {
+    var k = F.sel, i = F.I[k];
+    if (i.st !== 'ready') return set('Instance ' + k + ' is not running, so it cannot crash.', '');
+    i.st = 'crashed';
+    set(k + ' crashed. The registry still lists it until its entry reaches 30 s.', 'bad', k, 'bad', 'no heartbeat');
+  };
+  $('stop').onclick = function () {
+    var k = F.sel, i = F.I[k];
+    if (i.st !== 'ready') return set('Instance ' + k + ' is not running, so there is nothing to stop.', '');
+    i.st = 'stopped'; i.listed = false;
+    set(k + ' deregistered, drained and stopped. Removed instantly.', 'ok', k, 'on', 'deregister');
+  };
+  $('adv').onclick = function () {
+    var out = [];
+    F.t += 10;
+    IDS.forEach(function (k) {
+      var i = F.I[k];
+      if (!i.listed) return;
+      if (i.st === 'ready') i.age = 0;
+      else { i.age += 10; if (i.age >= 30) { i.listed = false; i.st = 'crashed'; out.push(k); } }
+    });
+    set(out.length ? 'Expiry window passed: ' + out.join(', ') + ' evicted from the registry.' : 'Time advanced 10 s. Running instances renewed; dead ones got older.', out.length ? 'ok' : '');
+  };
+  $('look').onclick = function () {
+    var l = [], bad = false;
+    IDS.forEach(function (k) { if (F.I[k].listed) { var dead = F.I[k].st === 'crashed'; if (dead) bad = true; l.push(IP[k] + (dead ? ' (dead)' : '')); } });
+    var l1 = l.length ? '[' + l[0] + (l.length > 1 ? ',' : ']') : '[]', l2 = l.length > 1 ? ' ' + l.slice(1).join(', ') + ']' : '';
+    F.lk = { bad: bad, l1: l1, l2: l2 }; F.lastId = '';
+    F.msg = !l.length ? 'Lookup returned nothing: no healthy instances.' : bad ? 'Lookup returned an instance that has already crashed.' : 'Lookup returned only live instances.'; F.tone = bad ? 'bad' : 'ok'; ctl.render();
+  };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () {
+    return { i: ctl.index(), msg: $('msg').textContent, clk: $('t-clk').textContent, free: $('free').style.display,
+      regs: ['A', 'B', 'C'].map(function (k) { return $('r-' + k).textContent; }), sts: ['A', 'B', 'C'].map(function (k) { return $('s-' + k).textContent; }),
+      lk: $('e-lk').getAttribute('class'), l1: $('t-l1').textContent, l2: $('t-l2').textContent };
+  } };
+})();
+</script>
+</body>
+</html>

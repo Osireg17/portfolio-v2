@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Static view: a stack of layers</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 296" role="img" aria-label="Static view: a stack of layers"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node hot" x="230" y="14" width="260" height="34" rx="8"/><text class="" x="360.0" y="35.0" text-anchor="middle" style="font-size:12px;">Layer A</text><path class="edge" style="opacity:.8;" d="M360 48L360 62" marker-end="url(#ar)"/><rect class="node" x="230" y="62" width="260" height="34" rx="8"/><text class="" x="360.0" y="83.0" text-anchor="middle" style="font-size:12px;">Layer B</text><path class="edge" style="opacity:.8;" d="M360 96L360 110" marker-end="url(#ar)"/><rect class="node" x="230" y="110" width="260" height="34" rx="8"/><text class="" x="360.0" y="131.0" text-anchor="middle" style="font-size:12px;">Layer C</text><path class="edge" style="opacity:.8;" d="M360 144L360 158" marker-end="url(#ar)"/><rect class="node" x="230" y="158" width="260" height="34" rx="8"/><text class="" x="360.0" y="179.0" text-anchor="middle" style="font-size:12px;">Layer D</text><path class="edge" style="opacity:.8;" d="M360 192L360 206" marker-end="url(#ar)"/><rect class="node" x="230" y="206" width="260" height="34" rx="8"/><text class="" x="360.0" y="227.0" text-anchor="middle" style="font-size:12px;">…</text><path class="edge" style="opacity:.8;" d="M360 240L360 254" marker-end="url(#ar)"/><rect class="node" x="230" y="254" width="260" height="34" rx="8"/><text class="" x="360.0" y="275.0" text-anchor="middle" style="font-size:12px;">Layer N</text><text class="m" x="510" y="40" text-anchor="start" style="font-size:11px;">depends on the layer below</text><text class="m" x="510" y="70" text-anchor="start" style="font-size:11px;">each layer talks only to its neighbour</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

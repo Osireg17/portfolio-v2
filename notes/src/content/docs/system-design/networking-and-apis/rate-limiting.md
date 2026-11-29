@@ -21,8 +21,6 @@ sidebar:
 
 <iframe class="viz" src="/notes/viz/rate-limiting/why-rate-limit.html" title="Client limit counter" loading="lazy"></iframe>
 
-*Interactive: A client has a limit of 3 requests. Each accepted request lowers "limit remaining" (3, then 2, then 1); once it is used up, the next request is rejected because the limit is exceeded.*
-
 **Three kinds of overload protection**
 
 | Kind | What it does | Applies when |
@@ -53,19 +51,13 @@ Put the rate limiter in the API gateway.
 
 <iframe class="viz" src="/notes/viz/rate-limiting/placement.html?mode=server" title="Rate limiter inside the API servers" loading="lazy"></iframe>
 
-*Interactive: Server-side placement: clients send requests to the API servers, and the rate limiter is part of the servers themselves.*
-
 <iframe class="viz" src="/notes/viz/rate-limiting/placement.html?mode=middleware" title="Rate limiter as middleware" loading="lazy"></iframe>
-
-*Interactive: Middleware placement: a separate rate limiter sits between the client and the API servers and forwards only the allowed requests.*
 
 ## 4. Algorithms
 
 ### Token bucket
 
 <iframe class="viz" src="/notes/viz/rate-limiting/token-bucket-steps.html" title="Token bucket simulator" loading="lazy"></iframe>
-
-*Interactive: A bucket of tokens refills at a fixed rate. Each request needs a token: if one is available it is consumed and the request is accepted, otherwise the request is dropped.*
 
 - A bucket of capacity C refills at rate R; each request takes a token; empty bucket means reject.
 - `tokens = min(capacity, tokens + refill_rate × elapsed)`
@@ -89,8 +81,6 @@ Put the rate limiter in the API gateway.
 
 <iframe class="viz" src="/notes/viz/rate-limiting/leaky-bucket-steps.html" title="Leaky bucket simulator" loading="lazy"></iframe>
 
-*Interactive: Incoming requests join a bounded queue (the bucket). If the bucket is full the request is dropped; otherwise it waits and is processed at a constant rate.*
-
 - Requests join a bounded queue processed at a fixed rate; overflow is dropped.
 
 #### Pros
@@ -111,8 +101,6 @@ Put the rate limiter in the API gateway.
 
 <iframe class="viz" src="/notes/viz/rate-limiting/fixed-window-steps.html" title="Fixed window counter timeline" loading="lazy"></iframe>
 
-*Interactive: Time is split into fixed one-minute windows, each allowing 10 requests. Requests just before and just after a window boundary are both allowed, so about 20 requests can pass within a couple of seconds.*
-
 - Count requests per fixed window (each minute); reject over the limit.
 - Pros:
   - **Simple implementation:** easy to understand and implement using a request counter and fixed time intervals.
@@ -129,8 +117,6 @@ Put the rate limiter in the API gateway.
 ### Sliding window log
 
 <iframe class="viz" src="/notes/viz/rate-limiting/sliding-window-log-steps.html" title="Sliding window log stepper" loading="lazy"></iframe>
-
-*Interactive: Limit of 2 requests per minute. The log stores timestamps: 1:00:01 and 1:00:30 are allowed; 1:00:50 is rejected because the log would hold 3; at 1:01:40 the first two have expired, leaving 1:00:50 and 1:01:40, so it is allowed.*
 
 - Store each request's timestamp; drop those older than the window; allow if the count is under the limit.
 
@@ -149,8 +135,6 @@ Put the rate limiter in the API gateway.
 ### Sliding window counter
 
 <iframe class="viz" src="/notes/viz/rate-limiting/sliding-window-counter-steps.html" title="Sliding window counter calculator" loading="lazy"></iframe>
-
-*Interactive: Limit of 100 requests per minute. Previous window 88, current window 12, current time 2:15, so 75% of the previous window overlaps the last 60 seconds: 12 + 88 x 0.75 = 78.*
 
 - Weighted mix of the current and previous fixed windows. Example: previous minute 90, current 20, 15 s of the previous window still overlaps: `estimate = 20 + 90 × 15/60 = 42.5`.
 
@@ -181,8 +165,6 @@ Put the rate limiter in the API gateway.
 
 <iframe class="viz" src="/notes/viz/rate-limiting/high-level-design-steps.html" title="Rate limiter request path" loading="lazy"></iframe>
 
-*Interactive: Clients call web servers, which ask the rate limiter (backed by a cache and a database) whether the request ID is within its allowance, then forward allowed requests to the API servers. Example counters: ID 100 allowed 5, count 4; ID 101 allowed 5, count 4.*
-
 **Request path**
 
 1. Client → API gateway.
@@ -192,8 +174,6 @@ Put the rate limiter in the API gateway.
 5. Forward, or return 429 with `Retry-After` and `X-RateLimit` headers.
 
 <iframe class="viz" src="/notes/viz/rate-limiting/components-steps.html" title="Rate limiter components" loading="lazy"></iframe>
-
-*Interactive: Components: a client identifier builder and a decision-maker, with a rule cache fed by a rule retriever from the rule database; allowed requests go through a request processor to the servers; rejected requests are either discarded (429 or 503) or placed on a queue.*
 
 - **Control plane:** a rules database (per customer, endpoint, plan) and a rules retriever that refreshes a cache on each gateway.
 - **Data plane:** short-lived counters or token state in Redis. Metrics and audit logs happen asynchronously, off the hot path.

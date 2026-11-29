@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Publisher, topic and independent subscribers</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 270" style="margin-top:8px" role="img" aria-label="A publisher sending events to a topic, which delivers a copy to each of several independent subscribers">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="e-pub" d="M170 135H260" marker-end="url(#ar)"/>
+  <path class="edge" id="e-email" d="M390 135C430 135 440 36 500 36" marker-end="url(#ar)"/>
+  <path class="edge" id="e-inv" d="M390 135C430 135 440 103 500 103" marker-end="url(#ar)"/>
+  <path class="edge" id="e-ana" d="M390 135C430 135 440 170 500 170" marker-end="url(#ar)"/>
+  <path class="edge" id="e-search" d="M390 135C430 135 440 237 500 237" marker-end="url(#ar)"/>
+  <g><rect class="node" x="30" y="95" width="140" height="80" rx="8"/><text x="100" y="125" text-anchor="middle">Order service</text><text class="m" x="100" y="145" text-anchor="middle" style="font-size:11px">publisher</text><text id="t-pub" x="100" y="163" text-anchor="middle" style="font-size:11px;font-weight:700"></text></g>
+  <g><rect class="node" id="n-topic" x="260" y="95" width="130" height="80" rx="8"/><text x="325" y="125" text-anchor="middle">Topic</text><text class="m" x="325" y="145" text-anchor="middle" style="font-size:11px">orders</text><text id="t-topic" x="325" y="163" text-anchor="middle" style="font-size:11px;font-weight:700"></text></g>
+  <g id="g-email"><rect class="node" id="n-email" x="500" y="8" width="200" height="56" rx="8"/><text x="512" y="29" style="font-size:13px">Email</text><text class="m" id="s-email" x="512" y="48" style="font-size:11px"></text></g>
+  <g id="g-inv"><rect class="node" id="n-inv" x="500" y="75" width="200" height="56" rx="8"/><text x="512" y="96" style="font-size:13px">Inventory</text><text class="m" id="s-inv" x="512" y="115" style="font-size:11px"></text></g>
+  <g id="g-ana"><rect class="node" id="n-ana" x="500" y="142" width="200" height="56" rx="8"/><text x="512" y="163" style="font-size:13px">Analytics</text><text class="m" id="s-ana" x="512" y="182" style="font-size:11px"></text></g>
+  <g id="g-search"><rect class="node" id="n-search" x="500" y="209" width="200" height="56" rx="8"/><text x="512" y="230" style="font-size:13px">Search index</text><text class="m" id="s-search" x="512" y="249" style="font-size:11px"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:2.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn primary" id="pub">Publish OrderPlaced</button>
+    <button class="btn" data-s="email" id="b-email"></button>
+    <button class="btn" data-s="inv" id="b-inv"></button>
+    <button class="btn" data-s="ana" id="b-ana"></button>
+    <button class="btn" data-s="search" id="b-search"></button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The publisher only ever talks to the topic.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var IDS = ['email', 'inv', 'ana', 'search'];
+  var NAMES = { email: 'Email', inv: 'Inventory', ana: 'Analytics', search: 'Search index' };
+  // sub spec: [present, status, queued, done]
+  function sub(p, st, q, d) { return { p: p, st: st, q: q, d: d }; }
+  function S(o) { return Object.assign({ pub: 0, hot: false, email: sub(1, 'up', 0, 0), inv: sub(1, 'up', 0, 0), ana: sub(1, 'up', 0, 0), search: sub(0, 'up', 0, 0), msg: '', tone: '', fan: 0 }, o); }
+  var STEPS = [
+    { t: 'One publisher, one topic', x: 'The Order service has just placed an order. It publishes an OrderPlaced event to the topic “orders”. That is all it does: it does not know who is subscribed, or how many.', s: S({ pub: 1, hot: true, msg: 'Published: 1. The publisher only knows the topic name.', tone: '' }) },
+    { t: 'The broker fans the event out', x: 'Every subscriber of the topic gets its own copy. Email sends a confirmation, Inventory reserves stock, Analytics records the sale. Each does its own work, independently.', s: S({ pub: 1, hot: true, fan: 1, email: sub(1, 'up', 0, 1), inv: sub(1, 'up', 0, 1), ana: sub(1, 'up', 0, 1), msg: 'One event, three copies, three independent reactions.', tone: 'ok' }) },
+    { t: 'Add a subscriber without touching the publisher', x: 'The team now wants orders searchable. They subscribe a new Search index service to “orders”. The Order service is not changed, redeployed or even told. This is decoupling in space: neither side knows the other exists.', s: S({ pub: 1, hot: true, fan: 1, email: sub(1, 'up', 0, 1), inv: sub(1, 'up', 0, 1), ana: sub(1, 'up', 0, 1), search: sub(1, 'up', 0, 0), msg: 'Publisher code changed: 0 lines.', tone: 'ok' }) },
+    { t: 'A subscriber is slow', x: 'Inventory is under load. Events for it pile up in its backlog while Email, Analytics and Search keep up. The publisher is not blocked and never waits for any subscriber.', s: S({ pub: 3, hot: true, fan: 1, email: sub(1, 'up', 0, 3), inv: sub(1, 'slow', 2, 1), ana: sub(1, 'up', 0, 3), search: sub(1, 'up', 0, 2), msg: 'Inventory is 2 events behind. Everyone else is current.', tone: 'bad' }) },
+    { t: 'A subscriber is down', x: 'Now Email crashes. With a broker that stores events, they wait for it (this is decoupling in time: the two need not run together). Nothing is lost, and nobody else is affected.', s: S({ pub: 4, hot: true, fan: 1, email: sub(1, 'down', 1, 3), inv: sub(1, 'slow', 3, 1), ana: sub(1, 'up', 0, 4), search: sub(1, 'up', 0, 3), msg: 'Email is down with 1 event waiting. Orders are still being taken.', tone: 'bad' }) },
+    { t: 'Recovery: the backlog drains', x: 'Email restarts and Inventory catches up. Each processes its stored events and the system is consistent again. The cost of this design is that it is only eventually consistent: for a while, Email and Inventory were behind.', s: S({ pub: 4, hot: true, fan: 1, email: sub(1, 'up', 0, 4), inv: sub(1, 'up', 0, 4), ana: sub(1, 'up', 0, 4), search: sub(1, 'up', 0, 3), msg: 'All caught up. No event lost, none blocked the publisher.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Press Publish OrderPlaced to send events. Click a subscriber button to cycle it between up, slow and down, and see its backlog grow and drain. The publisher count never depends on any subscriber.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree() { F = { pub: 0, email: sub(1, 'up', 0, 0), inv: sub(1, 'up', 0, 0), ana: sub(1, 'up', 0, 0), search: sub(1, 'up', 0, 0), msg: 'Publish an event to begin.', tone: '' }; }
+  initFree();
+  function render(i, st) {
+    var s = st.free ? S({ pub: F.pub, hot: F.pub > 0, fan: F.pub > 0, email: F.email, inv: F.inv, ana: F.ana, search: F.search, msg: F.msg, tone: F.tone }) : st.s, k, id, p, all = document.querySelectorAll('#svg .edge');
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    if (s.hot) $('e-pub').classList.add('on');
+    $('t-pub').textContent = 'published: ' + s.pub;
+    $('t-topic').textContent = s.hot ? 'stores + fans out' : '';
+    for (k = 0; k < IDS.length; k++) {
+      id = IDS[k]; p = s[id];
+      $('g-' + id).style.opacity = p.p ? 1 : 0.25;
+      $('n-' + id).setAttribute('class', 'node' + (p.p && p.st !== 'up' ? '' : ''));
+      $('s-' + id).textContent = !p.p ? 'not subscribed' : (p.st === 'down' ? 'DOWN' : p.st === 'slow' ? 'slow' : 'up') + ' · processed ' + p.d + ' · backlog ' + p.q;
+      $('s-' + id).setAttribute('class', p.p && p.st !== 'up' ? 'bad' : 'm');
+      $('e-' + id).style.display = p.p ? '' : 'none';
+      if (p.p && s.fan) $('e-' + id).classList.add(p.st === 'up' ? 'ok' : 'bad');
+    }
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    for (k = 0; k < IDS.length; k++) $('b-' + IDS[k]).textContent = NAMES[IDS[k]] + ': ' + F[IDS[k]].st;
+  }
+  $('pub').onclick = function () {
+    var k, p, n = 0;
+    F.pub += 1;
+    for (k = 0; k < IDS.length; k++) { p = F[IDS[k]]; if (p.st === 'up') p.d += 1; else { p.q += 1; n += 1; } }
+    F.msg = n ? 'Published without waiting. ' + n + ' subscriber(s) are not keeping up, so the event waits in their backlog.' : 'Published. All four subscribers handled it.';
+    F.tone = n ? 'bad' : 'ok'; ctl.render();
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-s]'), function (b) {
+    b.onclick = function () {
+      var p = F[b.getAttribute('data-s')], order = ['up', 'slow', 'down'];
+      p.st = order[(order.indexOf(p.st) + 1) % 3];
+      if (p.st === 'up' && p.q) { p.d += p.q; F.msg = NAMES[b.getAttribute('data-s')] + ' is back: it drained ' + p.q + ' stored event(s).'; F.tone = 'ok'; p.q = 0; }
+      else { F.msg = NAMES[b.getAttribute('data-s')] + ' is now ' + p.st + '. The publisher is unaffected.'; F.tone = p.st === 'up' ? 'ok' : ''; }
+      ctl.render();
+    };
+  });
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), pub: $('t-pub').textContent, msg: $('msg').textContent, email: $('s-email').textContent, inv: $('s-inv').textContent, ana: $('s-ana').textContent, search: $('s-search').textContent, free: $('free').style.display, searchEdge: $('e-search').style.display }; } };
+})();
+</script>
+</body>
+</html>

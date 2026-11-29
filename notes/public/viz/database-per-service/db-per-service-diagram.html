@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Each service owns its database</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 162" role="img" aria-label="Each service owns its database"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="60" width="120" height="44" rx="8"/><text class="" x="70.0" y="86.0" text-anchor="middle" style="font-size:12px;">Reporting job</text><rect class="node" x="210" y="16" width="130" height="40" rx="8"/><text class="" x="275.0" y="40.0" text-anchor="middle" style="font-size:12px;">Order service</text><rect class="node" x="440" y="16" width="110" height="40" rx="8"/><text class="" x="495.0" y="40.0" text-anchor="middle" style="font-size:12px;">Orders DB</text><path class="edge" style="opacity:.8;" d="M340 36L440 36" marker-end="url(#ar)"/><rect class="node" x="210" y="106" width="130" height="40" rx="8"/><text class="" x="275.0" y="130.0" text-anchor="middle" style="font-size:12px;">Inventory service</text><rect class="node" x="440" y="106" width="110" height="40" rx="8"/><text class="" x="495.0" y="130.0" text-anchor="middle" style="font-size:12px;">Inventory DB</text><path class="edge" style="opacity:.8;" d="M340 126L440 126" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M275 56L275 106" marker-end="url(#ar)"/><text class="m" x="283" y="86" text-anchor="start" style="font-size:10px;">API call</text><path class="edge" style="opacity:.8;" d="M130 72L210 40" marker-end="url(#ar)" stroke-dasharray="5 4"/><path class="edge" style="opacity:.8;" d="M130 92L210 122" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="m" x="168" y="56" text-anchor="middle" style="font-size:9px;">API or events</text><path class="edge" style="opacity:.8;stroke:var(--bad);opacity:1;" d="M340 50L440 112" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="bad" x="560" y="80" text-anchor="start" style="font-size:10px;">forbidden: direct</text><text class="bad" x="560" y="94" text-anchor="start" style="font-size:10px;">query to another</text><text class="bad" x="560" y="108" text-anchor="start" style="font-size:10px;">service's database</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

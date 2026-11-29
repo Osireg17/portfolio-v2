@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A saga: forward steps and compensations</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 214" role="img" aria-label="A saga: forward steps and compensations"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node hot" x="10" y="24" width="150" height="54" rx="8"/><text class="" x="85.0" y="47.0" text-anchor="middle" style="font-size:12px;">T1 Create order</text><text class="m" x="85.0" y="63.0" text-anchor="middle" style="font-size:10px;">PENDING</text><path class="edge" style="opacity:.8;stroke:var(--ok);opacity:1;" d="M160 51L188 51" marker-end="url(#ar)"/><rect class="node hot" x="188" y="24" width="150" height="54" rx="8"/><text class="" x="263.0" y="55.0" text-anchor="middle" style="font-size:12px;">T2 Reserve stock</text><path class="edge" style="opacity:.8;" d="M338 51L366 51" marker-end="url(#ar)"/><rect class="node" x="366" y="24" width="150" height="54" rx="8" stroke-dasharray="5 4"/><text class="" x="441.0" y="55.0" text-anchor="middle" style="font-size:12px;">T3 Charge card</text><path class="edge" style="opacity:.8;" d="M516 51L544 51" marker-end="url(#ar)"/><rect class="node hot" x="544" y="24" width="150" height="54" rx="8"/><text class="" x="619.0" y="55.0" text-anchor="middle" style="font-size:12px;">T4 Approve order</text><text class="bad" x="441" y="18" text-anchor="middle" style="font-size:11px;">fails</text><rect class="node" x="188" y="130" width="150" height="40" rx="8"/><text class="" x="263.0" y="154.0" text-anchor="middle" style="font-size:12px;">C2 Release stock</text><rect class="node" x="10" y="130" width="150" height="40" rx="8"/><text class="" x="85.0" y="154.0" text-anchor="middle" style="font-size:12px;">C1 Cancel order</text><path class="edge" style="opacity:.8;stroke:var(--bad);opacity:1;" d="M441 78L263 130" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;stroke:var(--bad);opacity:1;" d="M188 150L160 150" marker-end="url(#ar)"/><text class="m" x="360" y="200" text-anchor="middle" style="font-size:11px;">Forward path on top; when T3 fails the saga runs the compensations C2 then C1.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

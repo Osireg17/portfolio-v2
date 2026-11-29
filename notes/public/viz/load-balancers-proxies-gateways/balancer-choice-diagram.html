@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Choosing a balancing approach</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 254" role="img" aria-label="Choosing a balancing approach"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node hot" x="10" y="60" width="170" height="50" rx="8"/><text class="" x="95.0" y="81.0" text-anchor="middle" style="font-size:12px;">Do you control</text><text class="" x="95.0" y="97.0" text-anchor="middle" style="font-size:12px;">the clients?</text><path class="edge" style="opacity:.8;" d="M180 76L240 40" marker-end="url(#ar)"/><text class="m" x="205" y="48" text-anchor="middle" style="font-size:11px;">Yes</text><rect class="node" x="240" y="14" width="200" height="50" rx="8"/><text class="" x="340.0" y="35.0" text-anchor="middle" style="font-size:12px;">Client-side balancing</text><text class="" x="340.0" y="51.0" text-anchor="middle" style="font-size:12px;">with a registry</text><path class="edge" style="opacity:.8;" d="M180 96L240 134" marker-end="url(#ar)"/><text class="m" x="205" y="124" text-anchor="middle" style="font-size:11px;">No</text><rect class="node hot" x="240" y="110" width="170" height="50" rx="8"/><text class="" x="325.0" y="131.0" text-anchor="middle" style="font-size:12px;">Are there long-lived</text><text class="" x="325.0" y="147.0" text-anchor="middle" style="font-size:12px;">connections?</text><path class="edge" style="opacity:.8;" d="M410 126L470 120" marker-end="url(#ar)"/><text class="m" x="440" y="116" text-anchor="middle" style="font-size:11px;">No</text><rect class="node" x="470" y="100" width="240" height="40" rx="8"/><text class="" x="590.0" y="124.0" text-anchor="middle" style="font-size:12px;">L7, round robin (plain HTTP)</text><path class="edge" style="opacity:.8;" d="M410 148L470 172" marker-end="url(#ar)"/><text class="m" x="440" y="170" text-anchor="middle" style="font-size:11px;">Yes</text><rect class="node" x="470" y="152" width="240" height="40" rx="8"/><text class="" x="590.0" y="176.0" text-anchor="middle" style="font-size:12px;">SSE or long polling: L7, least connections</text><rect class="node" x="470" y="202" width="240" height="40" rx="8"/><text class="" x="590.0" y="226.0" text-anchor="middle" style="font-size:12px;">WebSocket: L4, least connections</text><path class="edge" style="opacity:.8;" d="M410 156L470 222" marker-end="url(#ar)"/></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

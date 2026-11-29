@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>N-tier: presentation, business and data tiers</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 170" role="img" aria-label="N-tier: presentation, business and data tiers"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="70" width="120" height="50" rx="8"/><text class="" x="70.0" y="99.0" text-anchor="middle" style="font-size:12px;">Client</text><rect class="node" x="190" y="70" width="150" height="50" rx="8"/><text class="" x="265.0" y="91.0" text-anchor="middle" style="font-size:12px;">Presentation</text><text class="" x="265.0" y="107.0" text-anchor="middle" style="font-size:12px;">tier</text><rect class="node" x="400" y="70" width="150" height="50" rx="8"/><text class="" x="475.0" y="91.0" text-anchor="middle" style="font-size:12px;">Business</text><text class="" x="475.0" y="107.0" text-anchor="middle" style="font-size:12px;">tier</text><rect class="node" x="600" y="70" width="110" height="50" rx="8"/><text class="" x="655.0" y="91.0" text-anchor="middle" style="font-size:12px;">Data</text><text class="" x="655.0" y="107.0" text-anchor="middle" style="font-size:12px;">tier</text><path class="edge" style="opacity:.8;" d="M130 95L190 95" marker-end="url(#ar)" marker-start="url(#ar)"/><path class="edge" style="opacity:.8;" d="M340 95L400 95" marker-end="url(#ar)" marker-start="url(#ar)"/><path class="edge" style="opacity:.8;" d="M550 95L600 95" marker-end="url(#ar)" marker-start="url(#ar)"/><text class="m" x="265" y="56" text-anchor="middle" style="font-size:10px;">request</text><text class="m" x="475" y="56" text-anchor="middle" style="font-size:10px;">calls</text><text class="m" x="655" y="56" text-anchor="middle" style="font-size:10px;">queries</text><text class="m" x="360" y="150" text-anchor="middle" style="font-size:11px;">Each tier calls only the tier next to it; responses return back along the same path.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

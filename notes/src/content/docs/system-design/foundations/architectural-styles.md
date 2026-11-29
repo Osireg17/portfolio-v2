@@ -20,9 +20,9 @@ sidebar:
 - **Dynamic (component and connector):** runtime behaviour. Components (servers, databases), connectors (HTTP, queues), concurrency, client-server, shared data.
 - **Deployment (allocation):** software mapped to hardware, files and teams (who builds what).
 
-*Diagram, static view: a layered architecture is a stack of layers A, B, C, D and so on down to N, each depending on the layer below it.*
+<iframe class="viz" src="/notes/viz/architectural-styles/layers-stack-diagram.html" title="Static view: a stack of layers" loading="lazy"></iframe>
 
-*Diagram, dynamic view: communication between components and connectors. Components attach to connectors through ports; connectors link several components, so components never talk to each other directly.*
+<iframe class="viz" src="/notes/viz/architectural-styles/components-connectors-diagram.html" title="Dynamic view: components and connectors" loading="lazy"></iframe>
 
 **van Steen's framing**
 
@@ -42,8 +42,6 @@ sidebar:
 
 <iframe class="viz" src="/notes/viz/architectural-styles/centralised-decentralised-steps.html" title="Centralised and decentralised topologies" loading="lazy"></iframe>
 
-*Interactive: a centralised topology has one controller node connected to several worker nodes. A decentralised one has several controllers linked together, each with its own workers, or no controller at all (peer to peer). When the single controller fails, every worker is cut off; when one of several controllers fails, only its own workers are; in peer to peer, the remaining peers keep working.*
-
 > "Centralised" describes who holds control, not how many machines: a cloud service is logically centralised with thousands of servers behind it.
 
 ## 3. Layered architecture
@@ -55,8 +53,6 @@ sidebar:
 
 <iframe class="viz" src="/notes/viz/architectural-styles/layers-and-tiers-steps.html" title="Layers and tiers" loading="lazy"></iframe>
 
-*Interactive: four layers A to D stacked, each talking to the one below. A closed layering passes a request through every layer; an open layer lets A call C directly, bypassing B. The same walkthrough continues into tiers (section 4): three layers in one process are one tier, and the same layers on separate machines are tiers.*
-
 ## 4. N-tier architecture
 
 > **Layers are logical, tiers are physical.** Three layers in one process is one tier.
@@ -66,14 +62,14 @@ sidebar:
 - **Cons:** network hops add latency, more infrastructure and complexity.
 - A server can be a client of another server: web server → application server → database server.
 
-*Diagram: the presentation tier calls the business tier, which calls the data tier, with responses returning back up the same path. The later steps of the walkthrough above show this, including a firewall and scaling the business tier.*
+<iframe class="viz" src="/notes/viz/architectural-styles/n-tier-diagram.html" title="N-tier: presentation, business and data tiers" loading="lazy"></iframe>
 
 **MVC and MVVM** organise code inside the presentation and application layers:
 
 - **MVC:** Model (data and rules), View (rendering), Controller (handles input, calls the Model, picks the View).
 - **MVVM:** the ViewModel exposes Model data for the View and holds UI logic; two-way **data binding** keeps View and ViewModel in sync. Good for UI-heavy apps and testing UI logic without a UI.
 
-*Diagram, MVC: the View sends input from the user to the Controller; the Controller manipulates the Model (and sometimes updates the View directly); the Model updates the View.*
+<iframe class="viz" src="/notes/viz/architectural-styles/mvc-diagram.html" title="MVC: model, view and controller" loading="lazy"></iframe>
 
 | MVC | MVVM |
 | --- | --- |
@@ -96,7 +92,7 @@ A request-reply over an unreliable network cannot tell a lost request from a los
 
 - The "server" in a diagram is usually a replicated cluster behind a load balancer.
 
-*Diagram: the client-server model. Several clients (a laptop, a phone, a desktop and a camera) each connect over a network (LAN, WAN and so on) to a single server.*
+<iframe class="viz" src="/notes/viz/architectural-styles/client-server-diagram.html" title="Client-server: several clients, one server" loading="lazy"></iframe>
 
 ## 6. Peer-to-peer
 
@@ -105,7 +101,7 @@ A request-reply over an unreliable network cannot tell a lost request from a los
 - **Unstructured overlays:** random neighbours; search by flooding or random walks; cope well with churn.
 - **Uses:** BitTorrent, blockchains, WebRTC media paths. **Avoid** when you need strong consistency, predictable quality of service or central control.
 
-*Diagram: a peer-to-peer architecture. Five peers, laptops and desktops, are connected directly to one another, with no central server. The topology walkthrough in section 2 includes a peer-to-peer step.*
+<iframe class="viz" src="/notes/viz/architectural-styles/peer-to-peer-diagram.html" title="Peer-to-peer: peers connected directly" loading="lazy"></iframe>
 
 ## 7. Broker, pipe and filter, shared data
 
@@ -117,18 +113,16 @@ A request-reply over an unreliable network cannot tell a lost request from a los
 
 <iframe class="viz" src="/notes/viz/architectural-styles/broker-steps.html" title="The broker pattern" loading="lazy"></iframe>
 
-*Interactive: a client sends its request to a broker, which locates one of three servers and forwards the request, then returns the reply. If a server fails the broker routes to another, so the client is unaffected; but the broker itself is a single point of failure unless replicated.*
-
 **Pipe and filter**
 
 - Independent filters connected by pipes: ETL, image processing, Unix pipelines, stream processing.
 - <mark>Scale the slowest filter by running it in parallel behind a queue.</mark>
 
-*Diagram, a compiler as a pipe-and-filter example: a token stream feeds the grammar (parser) and a symbol table; the grammar produces a syntax tree, which can produce error messages; it also produces abstract code, which becomes object code.*
+<iframe class="viz" src="/notes/viz/architectural-styles/compiler-pipe-filter-diagram.html" title="A compiler as pipe and filter" loading="lazy"></iframe>
 
 **Shared data (repository):** components read and write a central store rather than passing data along.
 
-*Diagram: a centralised security system as a shared repository. Many components, such as authentication, web sign-in, audit and monitoring, request tracking, delegated administration, entitlement management, account provisioning and a password synchroniser, all read from and write to one central data store instead of calling each other.*
+<iframe class="viz" src="/notes/viz/architectural-styles/shared-repository-diagram.html" title="A shared repository: components read and write one central store" loading="lazy"></iframe>
 
 Pub/sub and event-driven architecture have their own page: Event-Driven Architecture and Pub/Sub.
 
@@ -150,8 +144,6 @@ Microservices mainly buy **organisational** scalability (independent deploys per
 ## 9. Serverless
 
 <iframe class="viz" src="/notes/viz/architectural-styles/serverless-steps.html" title="Serverless architecture" loading="lazy"></iframe>
-
-*Interactive: a web app calls an API gateway, which invokes serverless functions: an authorizer, a content service that calls an external API, and a user service that reads and writes an external database. Functions run only when triggered, keep no state, scale to zero when idle, and cost per use, which is cheaper than an always-on server at low traffic but dearer at steady high load.*
 
 - The provider runs, scales and patches the servers; you deploy functions (Lambda, Cloud Functions) and use managed services.
 - **Stateless** functions; state lives in databases, object storage, caches.

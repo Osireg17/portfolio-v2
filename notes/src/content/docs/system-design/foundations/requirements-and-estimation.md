@@ -165,8 +165,6 @@ Server types in a datacenter differ: web servers are CPU-heavy, application serv
 
 <iframe class="viz" src="/notes/viz/requirements-and-estimation/server-profiles-steps.html" title="Server resource profiles" loading="lazy"></iframe>
 
-*Interactive: three bar charts of resource demand. Web server: RAM low, processor high, hard drive low. Application server: RAM high, processor medium, hard drive medium. Storage server: RAM low, processor medium, hard drive high.*
-
 **How many requests can one server handle?**
 
 - Assume a 64-core 3.5 GHz server, one cycle per instruction, 3.5 million instructions per request.
@@ -188,8 +186,6 @@ $$
 One core runs $\frac{1}{10^{-3}} = 1000$ requests per second, so a 64-core server runs 64,000.
 
 <iframe class="viz" src="/notes/viz/requirements-and-estimation/server-capacity-steps.html" title="Requests per second one server can handle" loading="lazy"></iframe>
-
-*Interactive: step-by-step working of the calculation above. One clock cycle at 3.5 GHz is about 0.29 ns; 3.5 million instructions at 1 cycle each take 0.001 s (1 ms) per request; one core handles 1,000 requests per second; 64 cores handle 64,000. The last step lets you change cores, GHz, instructions per request and CPI.*
 
 ## 6. Worked example: Twitter-like service (SDI ch. 2)
 

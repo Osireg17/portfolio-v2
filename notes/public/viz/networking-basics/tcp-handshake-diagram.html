@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TCP three-way handshake</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 252" role="img" aria-label="TCP three-way handshake"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="" x="180" y="22" text-anchor="middle" style="font-size:12px;font-weight:600;">Client</text><text class="" x="540" y="22" text-anchor="middle" style="font-size:12px;font-weight:600;">Server</text><path class="edge" style="opacity:.8" d="M180 30L180 238"/><path class="edge" style="opacity:.8" d="M540 30L540 238"/><path class="edge" style="opacity:.8;" d="M180 58L540 82" marker-end="url(#ar)"/><text class="" x="360" y="60" text-anchor="middle" style="font-size:13px;">SYN</text><path class="edge" style="opacity:.8;" d="M540 104L180 128" marker-end="url(#ar)"/><text class="" x="360" y="106" text-anchor="middle" style="font-size:13px;">SYN-ACK</text><path class="edge" style="opacity:.8;" d="M180 150L540 174" marker-end="url(#ar)"/><text class="" x="360" y="152" text-anchor="middle" style="font-size:13px;">ACK</text><path class="edge" style="opacity:.8;stroke:var(--ok);opacity:1;" d="M180 196L540 216" marker-end="url(#ar)" marker-start="url(#ar)"/><text class="" x="360" y="196" text-anchor="middle" style="font-size:13px;">data flows</text><text class="m" x="360" y="242" text-anchor="middle" style="font-size:11px;">SYN and SYN-ACK cost one round trip before any data can flow.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

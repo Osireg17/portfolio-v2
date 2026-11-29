@@ -27,10 +27,6 @@ sidebar:
 
 <iframe class="viz" src="/notes/viz/real-time-communication/push-options-steps.html" title="Polling, long polling, SSE and WebSocket delivering one event" loading="lazy"></iframe>
 
-*Interactive: a timeline of 0 to 20 seconds with one server event at 12 s. Polling every 5 s asks at 5, 10 and 15 s, so 3 requests (2 empty) and the client learns at 15 s, a 3 s lag. Long polling holds one request and answers at 12 s, then the client asks again: 2 requests, near-zero lag. SSE keeps one response open and streams the event at 12 s: 1 request. A WebSocket upgrades once, then pushes the event and can also carry client messages. The last step lets you move the event time and change the polling interval to see polling cost and lag change.*
-
-*Diagram (text version): polling is "anything new?" / "no", repeated, until "yes, event 1". Long polling is "anything new?", the server holds it, then "event 2", and the client asks again. SSE is "open event stream", then event 3 and event 4 arrive on the same response. WebSocket is an HTTP upgrade request, a 101 Switching Protocols reply, then messages both ways.*
-
 ## 2. Polling and long polling
 
 **Polling**
@@ -76,7 +72,7 @@ So you need:
 Proposing WebSockets without justification loses points.
 :::
 
-*Diagram: User A and User B each hold a WebSocket to an L4 load balancer. The balancer routes A to WS server 1 (holds A's socket) and B to WS server 2 (holds B's socket). Server 1 publishes the message for B to a pub-sub layer or connection registry, which delivers it to the server holding B.*
+<iframe class="viz" src="/notes/viz/real-time-communication/websocket-routing-diagram.html" title="Routing a message between users on different WebSocket servers" loading="lazy"></iframe>
 
 :::tip[Split the system by state]
 Sign-up, login and profile stay stateless HTTP. Only chat and presence need stateful connection servers.
@@ -98,7 +94,7 @@ Sign-up, login and profile stay stateless HTTP. Only chat and presence need stat
   4. a direct connection attempt, falling back to a **TURN** relay.
 - Use for audio and video calls. Collaborative editors still need a central server, so WebSockets are the practical choice there.
 
-*Diagram: Peer A and Peer B both join the call via the signalling server. Each asks the STUN server for its public address and gets back its public IP and port. Each sends its connection details through the signalling server to the other. Then A sends direct media to B over UDP; if the direct path fails, the media is relayed through TURN.*
+<iframe class="viz" src="/notes/viz/real-time-communication/webrtc-setup-diagram.html" title="WebRTC setup: signalling, STUN, direct media, TURN fallback" loading="lazy"></iframe>
 
 ## 7. Webhooks
 
@@ -113,8 +109,6 @@ Sign-up, login and profile stay stateless HTTP. Only chat and presence need stat
 | A way to replay or fetch missed events | |
 
 <iframe class="viz" src="/notes/viz/real-time-communication/webhook-steps.html" title="Webhook delivery, retries and signature check" loading="lazy"></iframe>
-
-*Interactive: a provider POSTs a signed event (evt_42) to a receiver. The receiver verifies the HMAC, queues the work and returns 200. If the receiver is down the provider retries with exponential backoff. If a retry arrives after the work was done, the receiver recognises the event ID and returns 200 without repeating the work. A request with a bad signature gets 401. The last step lets you toggle a forged signature and a downed receiver and press Send event repeatedly.*
 
 :::caution[Limits]
 The receiver needs a publicly reachable endpoint, so webhooks cannot reach browsers or phones. No ordering guarantee. Long outages need a replay or polling fallback.

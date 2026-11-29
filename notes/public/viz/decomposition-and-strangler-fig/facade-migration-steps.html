@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strangler fig facade migration</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 290" style="margin-top:8px" role="img" aria-label="Ten sample customers go through a facade that routes each one to the monolith or to a new service">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="e-in" d="M150 145H250"/>
+  <path class="edge" id="e-m" d="M370 130L520 62" marker-end="url(#ar)"/>
+  <path class="edge" id="e-n" d="M370 160L520 228" marker-end="url(#ar)"/>
+  <path class="edge" id="e-s" d="M370 172L520 252" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+  <text id="l-m" x="470" y="86" text-anchor="middle" style="font-size:12px"></text>
+  <text id="l-n" x="440" y="196" text-anchor="middle" style="font-size:12px"></text>
+  <text class="m" id="l-s" x="470" y="276" text-anchor="middle" style="font-size:11px"></text>
+  <g id="cust"></g>
+  <g><rect class="node" x="250" y="110" width="120" height="70" rx="8"/><text x="310" y="136" text-anchor="middle">Facade</text><text class="m" id="t-rule" x="310" y="156" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" id="n-m" x="520" y="30" width="170" height="64" rx="8"/><text x="605" y="56" text-anchor="middle">Monolith</text><text class="m" id="t-m" x="605" y="76" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" id="n-n" x="520" y="196" width="170" height="64" rx="8"/><text x="605" y="222" text-anchor="middle">Ticket delivery service</text><text class="m" id="t-n" x="605" y="242" text-anchor="middle" style="font-size:11px"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:2.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <label class="ctl">Traffic to new <input type="range" id="pct" min="0" max="100" step="1" value="30"><b id="pctv" style="min-width:3.5em"></b></label>
+    <button class="btn" id="shadow">Shadow copy: off</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Each customer is hashed to a fixed bucket 0 to 99, so they stay on one side until the percentage changes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg';
+  var BUCKETS = [0, 14, 27, 38, 46, 59, 63, 77, 82, 95];
+  var cust = $('cust'), circles = [], k;
+  for (k = 0; k < BUCKETS.length; k++) {
+    var y = 24 + k * 27;
+    var c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', 40); c.setAttribute('cy', y); c.setAttribute('r', 9);
+    c.setAttribute('stroke-width', 2); cust.appendChild(c); circles.push(c);
+    var t = document.createElementNS(NS, 'text'); t.setAttribute('x', 58); t.setAttribute('y', y + 4); t.setAttribute('class', 'm');
+    t.setAttribute('style', 'font-size:11px'); t.textContent = 'customer ' + (k + 1) + ', bucket ' + BUCKETS[k]; cust.appendChild(t);
+  }
+  function S(o) { return Object.assign({ pct: 0, shadow: false, rule: 'no rule', gone: false, msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Facade in front, all traffic to the monolith', x: 'The facade sits in front of the monolith. Clients keep the same URL. The routing table has no row for this operation, so everything goes to the monolith. Nothing changes for users, but it proves the facade can carry real traffic.', s: S({ msg: 'No row means never migrated: the monolith answers (safe default).', tone: 'ok' }) },
+    { t: 'Shadow mode', x: 'The facade still sends every real answer from the monolith, but also sends a copy of each request to the new service and discards its response. Compare the outputs until they agree. The new service must have no visible side effects: build the PDF, do not send the email.', s: S({ shadow: true, rule: 'shadow', msg: 'Users still see only the monolith. Real inputs find behaviour that documentation-based tests miss.', tone: 'ok' }) },
+    { t: 'Canary at 1%', x: 'Now a tiny share of real customers is answered by the new service. The facade hashes operation plus customer id into a bucket 0 to 99 and sends the customer to the new service if bucket < percentage. Watch errors and latency on both sides.', s: S({ pct: 1, rule: 'ticketDelivery = 1', msg: 'Only customers in bucket 0 move. The same customer stays on the same side.', tone: 'ok' }) },
+    { t: 'Canary at 10%', x: 'Metrics look the same on both systems, so raise the number. This is a config change in the routing table, not a deploy.', s: S({ pct: 10, rule: 'ticketDelivery = 10', msg: 'Still only bucket 0 of the ten sample customers; about 1 in 10 customers overall.', tone: 'ok' }) },
+    { t: 'Canary at 50%', x: 'Half the customers are on the new service. Customers already on it stay on it, because buckets do not change, only the threshold does.', s: S({ pct: 50, rule: 'ticketDelivery = 50', msg: 'Five of ten sample customers (buckets below 50) are on the new service.', tone: 'ok' }) },
+    { t: 'A problem: roll back with one number', x: 'The new service shows a rising error rate. Set the rule back to 0 and every customer returns to the monolith at once. No release, no waiting. This is why the facade must change routing without a deploy.', s: S({ pct: 0, rule: 'ticketDelivery = 0', msg: 'A row of 0 means migrated then withdrawn. Rollback cost one number.', tone: 'bad' }) },
+    { t: 'Fixed, then 100%', x: 'After the fix, repeat shadow and canary, then send all traffic to the new service. The monolith is now idle for this piece.', s: S({ pct: 100, rule: 'ticketDelivery = 100', msg: 'All traffic on the new service.', tone: 'ok' }) },
+    { t: 'Delete the old code', x: 'Once the new service has carried everything for a while, remove the old implementation from the monolith. Two live implementations drift, because fixes reach only one. Then repeat with the next piece.', s: S({ pct: 100, rule: 'ticketDelivery = 100', gone: true, msg: 'The strangled piece is gone from the monolith.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Drag the percentage and toggle the shadow copy. Watch which sample customers move: a customer is on the new service when their bucket is below the percentage.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree() { F = { pct: 30, shadow: false }; $('pct').value = 30; }
+  function freeState() {
+    var n = 0, i; for (i = 0; i < BUCKETS.length; i++) if (BUCKETS[i] < F.pct) n++;
+    return S({ pct: F.pct, shadow: F.shadow, rule: F.pct === 0 ? (F.shadow ? 'shadow' : 'ticketDelivery = 0') : 'ticketDelivery = ' + F.pct,
+      msg: n + ' of 10 sample customers are on the new service.' + (F.shadow ? ' Shadow copies are sent to the new service and ignored.' : ''), tone: F.pct === 0 && !F.shadow ? '' : 'ok' });
+  }
+  function render(i, st) {
+    var s = st.free ? freeState() : st.s, n = 0, j, edges = document.querySelectorAll('.edge');
+    for (j = 0; j < edges.length; j++) edges[j].classList.remove('on', 'ok', 'bad');
+    for (j = 0; j < BUCKETS.length; j++) {
+      var toNew = BUCKETS[j] < s.pct; if (toNew) n++;
+      circles[j].setAttribute('fill', toNew ? 'var(--accent)' : 'var(--surface)');
+      circles[j].setAttribute('stroke', toNew ? 'var(--accent)' : 'var(--muted)');
+    }
+    var m = BUCKETS.length - n;
+    $('e-in').classList.add('on');
+    $('e-m').style.display = s.gone ? 'none' : '';
+    if (m > 0) $('e-m').classList.add('ok');
+    $('e-n').style.display = n > 0 ? '' : 'none';
+    if (n > 0) $('e-n').classList.add('on');
+    $('e-s').style.display = s.shadow ? '' : 'none';
+    $('l-m').textContent = s.gone ? '' : m + ' of 10 customers';
+    $('l-n').textContent = n > 0 ? n + ' of 10 customers' : '';
+    $('l-s').textContent = s.shadow ? 'copy, answer discarded' : '';
+    $('t-rule').textContent = s.rule;
+    $('t-m').textContent = s.gone ? 'old code deleted' : (s.pct === 100 ? 'idle for this piece' : 'serving ' + (m * 10) + '% of sample');
+    $('t-n').textContent = n > 0 ? 'serving ' + (n * 10) + '% of sample' : (s.shadow ? 'shadow only' : 'not receiving traffic');
+    $('n-n').setAttribute('class', 'node' + (n > 0 || s.shadow ? ' hot' : ''));
+    $('n-m').setAttribute('class', 'node' + (m > 0 ? ' hot' : ''));
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    $('pctv').textContent = F.pct + '%';
+    $('shadow').textContent = 'Shadow copy: ' + (F.shadow ? 'on' : 'off');
+  }
+  $('pct').oninput = function () { F.pct = +$('pct').value; ctl.render(); };
+  $('shadow').onclick = function () { F.shadow = !F.shadow; ctl.render(); };
+  initFree();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () {
+    var on = 0, j; for (j = 0; j < circles.length; j++) if (circles[j].getAttribute('fill') === 'var(--accent)') on++;
+    return { i: ctl.index(), newCount: on, rule: $('t-rule').textContent, msg: $('msg').textContent, shadow: $('e-s').style.display !== 'none', monoGone: $('e-m').style.display === 'none', tm: $('t-m').textContent, free: $('free').style.display };
+  } };
+})();
+</script>
+</body>
+</html>

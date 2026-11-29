@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A key on a consistent-hashing ring with n = 3, w = 2</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 226" role="img" aria-label="A key on a consistent-hashing ring with n = 3, w = 2"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><circle cx="360" cy="112" r="84" fill="none" stroke="var(--border)" stroke-width="3"/><circle cx="388" cy="33" r="15" fill="var(--accent)"/><text x="388" y="37" text-anchor="middle" style="fill:#fff;font-weight:700">A</text><circle cx="442" cy="97" r="15" fill="var(--accent)"/><text x="442" y="101" text-anchor="middle" style="fill:#fff;font-weight:700">B</text><circle cx="413" cy="176" r="15" fill="var(--accent)"/><text x="413" y="180" text-anchor="middle" style="fill:#fff;font-weight:700">C</text><circle cx="306" cy="176" r="15" fill="var(--accent)"/><text x="306" y="180" text-anchor="middle" style="fill:#fff;font-weight:700">D</text><circle cx="281" cy="83" r="15" fill="var(--accent)"/><text x="281" y="87" text-anchor="middle" style="fill:#fff;font-weight:700">E</text><circle cx="345" cy="29" r="7" fill="var(--warn)"/><text class="" x="333.41355307597786" y="21.276148746974528" text-anchor="end" style="font-size:11px;">key K</text><path class="edge" style="opacity:.8;stroke:var(--accent);opacity:1;" d="M345 29L383 21" marker-end="url(#ar)"/><text class="" x="560" y="60" text-anchor="start" style="font-size:12px;font-weight:700;">n = 3, w = 2</text><text class="" x="560" y="80" text-anchor="start" style="font-size:11px;">write goes straight to A and B</text><text class="m" x="560" y="98" text-anchor="start" style="font-size:10px;">(first two clockwise, blue)</text><text class="" x="560" y="118" text-anchor="start" style="font-size:11px;">and to C asynchronously (red)</text><text class="m" x="560" y="138" text-anchor="start" style="font-size:11px;">D and E do not store the key</text><path class="edge" style="stroke:var(--bad);opacity:.9" d="M450 107 Q 425 101 417 164" marker-end="url(#ar)" stroke-dasharray="5 4"/></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

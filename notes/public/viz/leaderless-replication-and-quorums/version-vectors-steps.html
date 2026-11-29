@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Version vectors and siblings</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="card" style="margin-top:8px">
+  <div class="clock" id="net"></div>
+  <div id="vs" style="min-height:2.6em"></div>
+</div>
+<div class="msg" id="msg" style="min-height:3em;margin-top:8px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="free" id="free" style="margin-top:10px">
+  <span class="muted">Version X:</span>
+  <label class="ctl">A <input type="number" id="xa" min="0" max="9" value="2"></label>
+  <label class="ctl">B <input type="number" id="xb" min="0" max="9" value="1"></label>
+  <label class="ctl">C <input type="number" id="xc" min="0" max="9" value="0"></label>
+  <span class="muted">Version Y:</span>
+  <label class="ctl">A <input type="number" id="ya" min="0" max="9" value="2"></label>
+  <label class="ctl">B <input type="number" id="yb" min="0" max="9" value="0"></label>
+  <label class="ctl">C <input type="number" id="yc" min="0" max="9" value="1"></label>
+  <button class="btn" id="reset">Reset</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. A version vector keeps one counter per replica that has handled a write to the key.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var STEPS = [
+    { t: 'First write, handled by A', x: 'A client writes key K and replica A handles it. A bumps its own counter and tags the value with the version vector [A:1]. Call this version E1.', net: 'Network: connected', vs: [['E1', '[A:1]', 'ok']], msg: 'One version exists.', tone: '' },
+    { t: 'Second write, handled by A', x: 'Another write is handled by A. It builds on E1, so A bumps its counter to 2: E2 is [A:2]. [A:2] is at least as large as [A:1] in every position, so E2 replaces E1.', net: 'Network: connected', vs: [['E1', '[A:1]', 'old'], ['E2', '[A:2]', 'ok']], msg: 'E2 is newer than E1, so E1 is dropped.', tone: '' },
+    { t: 'A network partition', x: 'The network splits. Replica B and replica C can no longer see each other, but both hold E2 and both still accept writes.', net: 'Network: PARTITIONED (B and C cut off from each other)', vs: [['E2', '[A:2]', 'ok']], msg: 'Both sides can write to key K.', tone: 'bad' },
+    { t: 'One write on each side', x: 'B handles a write and produces E3 = [A:2, B:1]. On the other side C handles a write and produces E4 = [A:2, C:1]. Each builds on E2 but neither saw the other.', net: 'Network: PARTITIONED (B and C cut off from each other)', vs: [['E2', '[A:2]', 'old'], ['E3', '[A:2, B:1]  (handled by B)', 'ok'], ['E4', '[A:2, C:1]  (handled by C)', 'ok']], msg: 'Two writes, made without knowledge of each other.', tone: '' },
+    { t: 'Network repaired: compare E3 and E4', x: 'Compare position by position. A: 2 and 2, equal. B: E3 has 1, E4 has 0, so E3 is ahead. C: E3 has 0, E4 has 1, so E4 is ahead. Each is ahead somewhere, so neither is newer.', net: 'Network: repaired', vs: [['E3', '[A:2, B:1]', 'ok'], ['E4', '[A:2, C:1]', 'ok']], msg: 'E3 and E4 are concurrent. Both are kept as siblings and returned together on a read, with context [A:2, B:1, C:1].', tone: 'bad' },
+    { t: 'The client merges and writes back', x: 'The client reads both siblings plus their context, merges them (for example a union for a shopping cart) and writes the result back. A handles it and bumps its counter: E5 = [A:3, B:1, C:1]. That is at least as large as both in every position, so it replaces them.', net: 'Network: repaired', vs: [['E3', '[A:2, B:1]', 'old'], ['E4', '[A:2, C:1]', 'old'], ['E5', '[A:3, B:1, C:1]  (handled by A after the client merged)', 'ok']], msg: 'One version again: the conflict is resolved.', tone: 'ok' },
+    { t: 'Your turn', x: 'Type two version vectors and see whether one is newer or whether they are concurrent. A vector is newer if it is greater than or equal in every position.', free: true, net: 'Compare two versions', vs: [], msg: '', tone: '' }
+  ];
+  function ge(a, b) { return a[0] >= b[0] && a[1] >= b[1] && a[2] >= b[2]; }
+  function fmt(a) { return '[A:' + a[0] + ', B:' + a[1] + ', C:' + a[2] + ']'; }
+  function readFree() {
+    var x = [+$('xa').value || 0, +$('xb').value || 0, +$('xc').value || 0], y = [+$('ya').value || 0, +$('yb').value || 0, +$('yc').value || 0], m, tone, vs;
+    if (ge(x, y) && ge(y, x)) { m = 'Equal: the same version.'; tone = 'ok'; vs = [['X', fmt(x), 'ok']]; }
+    else if (ge(x, y)) { m = 'X is newer: it is at least as large in every position, so it replaces Y.'; tone = 'ok'; vs = [['Y', fmt(y), 'old'], ['X', fmt(x), 'ok']]; }
+    else if (ge(y, x)) { m = 'Y is newer: it is at least as large in every position, so it replaces X.'; tone = 'ok'; vs = [['X', fmt(x), 'old'], ['Y', fmt(y), 'ok']]; }
+    else { m = 'Concurrent: each is ahead in a different position. Both are kept as siblings.'; tone = 'bad'; vs = [['X', fmt(x), 'ok'], ['Y', fmt(y), 'ok']]; }
+    return { msg: m, tone: tone, vs: vs, net: 'Compare two versions' };
+  }
+  function render(i, st) {
+    var s = st.free ? readFree() : st, h = '', k;
+    for (k = 0; k < s.vs.length; k++) h += '<div><span class="chip ' + (s.vs[k][2] === 'ok' ? 'ok' : 'wait') + (s.vs[k][2] === 'old' ? ' old' : '') + '">' + s.vs[k][0] + '</span> <code>' + s.vs[k][1] + '</code>' + (s.vs[k][2] === 'old' ? ' <span class="muted">(replaced)</span>' : '') + '</div>';
+    $('vs').innerHTML = h;
+    $('net').textContent = s.net;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'flex' : 'none';
+  }
+  var ctl, ids = ['xa', 'xb', 'xc', 'ya', 'yb', 'yc'], def = [2, 1, 0, 2, 0, 1];
+  function initFree() { ids.forEach(function (id, k) { $(id).value = def[k]; }); }
+  ids.forEach(function (id) { $(id).oninput = function () { ctl.render(); }; });
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), msg: $('msg').textContent, tone: $('msg').className, vs: $('vs').textContent, net: $('net').textContent, free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

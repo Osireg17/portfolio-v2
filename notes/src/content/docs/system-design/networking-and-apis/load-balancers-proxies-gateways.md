@@ -16,7 +16,7 @@ sidebar:
 
 ## 1. Where the routing decision lives
 
-*Diagram: vertical scaling replaces a small server with a large server. Horizontal scaling puts a load balancer in front of three servers.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/scaling-diagram.html" title="Vertical versus horizontal scaling" loading="lazy"></iframe>
 
 **Client-side load balancing: the client holds the server list (from a service registry) and picks one.**
 
@@ -24,7 +24,7 @@ sidebar:
 - Examples: Redis Cluster clients hash the key and go straight to the right node; gRPC has it built in; DNS returning several addresses.
 - Works for a few clients you control (internal services, database drivers) or very many clients where slow updates are fine (DNS).
 
-*Diagram (interactive in Notion): several clients each hold a server list from a registry and pick a server directly, with no balancer in between.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/client-side-balancing-diagram.html" title="Client-side load balancing with a registry" loading="lazy"></iframe>
 
 **Dedicated load balancer**
 
@@ -38,7 +38,7 @@ sidebar:
 - **DNS** is the simplest GSLB: return several addresses, rotated. Limits: resolvers and ISPs cache one answer (uneven spread), no awareness of crashed servers until TTL expiry, small response size, and clients may pick any address.
 - **Local load balancing** inside each datacenter fixes these, acting as a reverse proxy behind a VIP.
 
-*Diagram: DNS or a global balancer directs users to one of several datacenters; inside each datacenter a local load balancer sits behind a virtual IP in front of the servers.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/global-balancing-diagram.html" title="Global balancing across datacenters with a local balancer in each" loading="lazy"></iframe>
 
 **Redirecting clients between sites**
 
@@ -64,8 +64,6 @@ sidebar:
 
 <iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/l4-vs-l7-steps.html" title="Layer 4 vs Layer 7 load balancing" loading="lazy"></iframe>
 
-*Interactive: a client sends /api, /static and /search. Through a Layer 4 balancer the connection is pinned to one backend for its lifetime, so all three requests land on the same server and the path is never read. Through a Layer 7 balancer, which terminates the connection and reads each request, /api goes to the API servers, /static to the static servers and /search to the search servers. A last step lets you switch layers, send requests and open new connections.*
-
 **Where the response travels**
 
 - **In-path** balancers rewrite addresses both ways, so every response byte crosses them.
@@ -78,7 +76,7 @@ sidebar:
 - Tier 2: L4 balancers, consistent hashing on source IP so a connection keeps its path.
 - Tier 3: L7 balancers terminate TLS, read the URL and route to app servers, health check, rate limit.
 
-*Diagram: the tiers stacked from the internet down to the application servers, from DNS and ECMP routers through L4 balancers to L7 balancers.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/balancing-tiers-diagram.html" title="The tiers from the internet down to the application servers" loading="lazy"></iframe>
 
 ## 4. Algorithms
 
@@ -105,11 +103,9 @@ Round robin and random give a new server its share immediately, but with long-li
 - Virtual nodes spread ownership evenly.
 - A single hot key can still overload its server. Details on Partitioning and Consistent Hashing.
 
-*Diagram (interactive in Notion): servers placed on a hash ring; each key goes to the next server clockwise, so adding or removing a server only moves the keys next to it.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/hash-ring-diagram.html" title="Consistent hashing on a ring" loading="lazy"></iframe>
 
 <iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/algorithms-steps.html" title="Load balancing algorithms" loading="lazy"></iframe>
-
-*Interactive: three servers receive long-lived connections. Round robin deals one request to each server in turn, which works when servers are equal but leaves old servers overloaded when a new server joins. Least connections sends new requests to the emptiest server so the new one catches up. A failed health check removes a server from rotation. Hashing on the client pins each client to one server, which unbalances load and moves users when a server fails. A last step lets you choose the algorithm, add old load, fail servers and send requests from clients A, B and C.*
 
 ## 5. Health checks, sticky sessions, stateful vs stateless balancers
 
@@ -122,7 +118,7 @@ Round robin and random give a new server its share immediately, but with long-li
 A check that calls the database can remove every server at once during a brief database blip.
 :::
 
-*Diagram: clients reach a load balancer. Servers 1 and 2 are healthy and receive traffic; Server 3 fails its health check and receives none.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/health-check-diagram.html" title="Health checks take a failing server out of rotation" loading="lazy"></iframe>
 
 **Sticky sessions**
 
@@ -135,7 +131,7 @@ A check that calls the database can remove every server at once during a brief d
 | Stateful | Keeps a session table | Must share the table between balancers |
 | Stateless | Hashing | Lighter, easier to scale |
 
-*Diagram: a stateful balancer holding a session table that maps each client to a server, compared with a stateless balancer that computes the server from a hash of the client.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/stateful-stateless-diagram.html" title="Stateful versus stateless balancers" loading="lazy"></iframe>
 
 ## 6. The load balancer as a single point of failure
 
@@ -148,11 +144,11 @@ A check that calls the database can remove every server at once during a brief d
 "We use a managed cloud load balancer, which is already redundant across zones."
 :::
 
-*Diagram (interactive in Notion): two load balancers in different zones, either both active or one on standby, and what happens to traffic when one fails.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/ha-balancers-diagram.html" title="Two balancers in different zones: active-active or active-standby" loading="lazy"></iframe>
 
 **Implementations:** software (NGINX, HAProxy, Envoy), cloud (AWS ALB for L7, NLB for L4), hardware appliances for extreme throughput.
 
-*Diagram: examples of software, cloud and hardware load balancer products.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/lb-products-diagram.html" title="Load balancer implementations" loading="lazy"></iframe>
 
 ## 7. Inside each server
 
@@ -170,13 +166,13 @@ A load balancer spreads connections across machines; each machine still serves m
 One dependency slows down, every worker blocks on it, the pool is exhausted, and even unrelated requests fail. Bulkheads and timeouts prevent this (see Timeouts, Retries, Circuit Breakers and Bulkheads).
 :::
 
-*Diagram (interactive in Notion): a dispatcher hands incoming requests to a pool of workers; when workers block on a slow call, the pool fills and new requests wait.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/dispatcher-workers-diagram.html" title="Dispatcher and worker pool" loading="lazy"></iframe>
 
 ## 8. Forward and reverse proxies
 
 > The difference is whose side the proxy is on.
 
-*Diagram: Client A and Client B go through a forward proxy to the internet. On the other side, the internet reaches a reverse proxy, which forwards to Server 1 and Server 2.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/forward-reverse-proxy-diagram.html" title="Forward proxy versus reverse proxy" loading="lazy"></iframe>
 
 |  | Forward proxy | Reverse proxy |
 | --- | --- | --- |
@@ -208,7 +204,7 @@ A **reverse proxy** is a server that sits in front of one or more backend web se
 
 The single front door to a system of many services.
 
-*Diagram: web, mobile and partner clients reach a load balancer, which sends traffic to an API gateway fleet. The gateway calls the order, user and catalog services.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/api-gateway-fleet-diagram.html" title="Clients, a load balancer and an API gateway fleet in front of services" loading="lazy"></iframe>
 
 **Problems it solves**
 
@@ -269,7 +265,7 @@ A gateway that accumulates logic becomes owned by a separate team and another pl
 
 ## 10. Choosing in an interview
 
-*Decision tree: do you control the clients? If yes (internal services), use client-side balancing with a registry. If no, are there long-lived connections? Plain HTTP means Layer 7 with round robin; SSE or long polling means Layer 7 with least connections; WebSocket means Layer 4 with least connections.*
+<iframe class="viz" src="/notes/viz/load-balancers-proxies-gateways/balancer-choice-diagram.html" title="Choosing a balancing approach" loading="lazy"></iframe>
 
 - Public HTTP API, stateless servers: L7, round robin.
 - WebSockets: L4, least connections, plus a separate connection registry.

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Optimistic strategy: the lock covers only check-and-commit</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 146" role="img" aria-label="Optimistic strategy: the lock covers only check-and-commit"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="20" width="128" height="46" rx="8"/><text class="" x="74.0" y="39.0" text-anchor="middle" style="font-size:12px;">Retrieve row</text><text class="" x="74.0" y="55.0" text-anchor="middle" style="font-size:12px;">(unlocked)</text><path class="edge" style="opacity:.8;" d="M138 43L150 43" marker-end="url(#ar)"/><rect class="node" x="150" y="20" width="128" height="46" rx="8"/><text class="" x="214.0" y="39.0" text-anchor="middle" style="font-size:12px;">Other app</text><text class="" x="214.0" y="55.0" text-anchor="middle" style="font-size:12px;">activities</text><path class="edge" style="opacity:.8;" d="M278 43L290 43" marker-end="url(#ar)"/><rect class="node" x="290" y="20" width="128" height="46" rx="8"/><text class="" x="354.0" y="39.0" text-anchor="middle" style="font-size:12px;">Check for</text><text class="" x="354.0" y="55.0" text-anchor="middle" style="font-size:12px;">updates</text><path class="edge" style="opacity:.8;" d="M418 43L430 43" marker-end="url(#ar)"/><rect class="node" x="430" y="20" width="128" height="46" rx="8"/><text class="" x="494.0" y="39.0" text-anchor="middle" style="font-size:12px;">Other app</text><text class="" x="494.0" y="55.0" text-anchor="middle" style="font-size:12px;">activities</text><path class="edge" style="opacity:.8;" d="M558 43L570 43" marker-end="url(#ar)"/><rect class="node" x="570" y="20" width="128" height="46" rx="8"/><text class="" x="634.0" y="47.0" text-anchor="middle" style="font-size:12px;">Commit</text><rect x="290" y="86" width="408" height="22" rx="4" fill="color-mix(in srgb,var(--bad) 35%,var(--surface))" stroke="var(--bad)"/><text class="" x="494.0" y="101" text-anchor="middle" style="font-size:11px;">duration of lock</text><text class="m" x="360" y="134" text-anchor="middle" style="font-size:11px;">If another transaction updated the row, retry from the start ("Retry if modified").</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>
