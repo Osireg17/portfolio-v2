@@ -1,0 +1,69 @@
+/* Match the portfolio's GitHub-dark palette (tailwind.config.js). */
+:root {
+  --sl-font: 'Inter', system-ui, sans-serif;
+}
+
+/* Interactive visualisation iframes (public/viz/*). Height is set by public/viz/shared/viz.js. */
+iframe.viz {
+  width: 100%;
+  height: 320px;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 8px;
+  background: var(--sl-color-bg);
+  margin: 1rem 0 0.25rem;
+}
+
+/* Recall questions (<details>): question is a header bar, answer is a separate green-tinted panel. */
+.sl-markdown-content details {
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 8px;
+  padding: 0;
+  overflow: hidden;
+  margin-top: 0.75rem;
+}
+.sl-markdown-content details > summary {
+  padding: 0.75rem 1rem;
+  cursor: pointer;
+  background: var(--sl-color-bg-nav);
+}
+.sl-markdown-content details[open] > summary {
+  border-bottom: 1px solid var(--sl-color-hairline);
+}
+.sl-markdown-content details > :not(summary) {
+  margin: 0;
+  padding: 0.75rem 1rem 0.75rem calc(1rem - 4px);
+  border-inline-start: 4px solid var(--sl-color-green);
+  background: var(--sl-color-green-low);
+}
+.sl-markdown-content details > p > strong:first-child {
+  color: var(--sl-color-green-high);
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  margin-inline-end: 0.35rem;
+}
+
+/* Light theme: keep Starlight's light neutrals, just use the portfolio's blue accent. */
+:root[data-theme='light'] {
+  --sl-color-accent: #2563eb;
+  --sl-color-accent-high: #1e40af;
+  --sl-color-accent-low: #dbeafe;
+}
+
+/* Dark theme only. (This used to also match plain `:root`, which forced dark colours in light mode.) */
+:root[data-theme='dark'] {
+  --sl-color-accent: #3b82f6;
+  --sl-color-accent-high: #93c5fd;
+  --sl-color-accent-low: #172554;
+  --sl-color-white: #e6edf3;
+  --sl-color-gray-1: #e6edf3;
+  --sl-color-gray-2: #c9d1d9;
+  --sl-color-gray-3: #8b949e;
+  --sl-color-gray-4: #7d8590;
+  --sl-color-gray-5: #30363d;
+  --sl-color-gray-6: #161b22;
+  --sl-color-black: #0d1117;
+  --sl-color-bg-nav: #161b22;
+  --sl-color-bg-sidebar: #161b22;
+  --sl-color-hairline: #30363d;
+}

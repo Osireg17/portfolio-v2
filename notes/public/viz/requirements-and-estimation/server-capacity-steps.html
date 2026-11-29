@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How many requests can one server handle, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  .cores { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; margin-top: 8px; }
+  .core { aspect-ratio: 1; border: 1px solid var(--border); border-radius: 3px; }
+  .core.on { background: var(--accent); border-color: var(--accent); }
+  .core.one { background: var(--warn); border-color: var(--warn); }
+  .calc { margin-top: 8px; min-height: 8.2em; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="card mono calc" id="calc"></div>
+<div class="cores" id="cores" aria-hidden="true"></div>
+<div class="msg" id="msg" style="margin-top:8px;min-height:1.5em"></div>
+<div class="bar" id="sliders" style="display:none;margin-top:8px">
+  <label class="ctl">Cores <input type="range" id="cores_" min="1" max="128" value="64"><b id="coresv">64</b></label>
+  <label class="ctl">GHz <input type="range" id="ghz" min="1" max="5" step="0.5" value="3.5"><b id="ghzv">3.5</b></label>
+  <label class="ctl">Million instr. / request <input type="range" id="ins" min="0.5" max="10" step="0.5" value="3.5"><b id="insv">3.5</b></label>
+  <label class="ctl">CPI <input type="range" id="cpi" min="1" max="4" step="0.5" value="1"><b id="cpiv">1</b></label>
+</div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. CPI is cycles per instruction.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var D = { cores: 64, ghz: 3.5, ins: 3.5, cpi: 1 }, F = { cores: 64, ghz: 3.5, ins: 3.5, cpi: 1 };
+  // L = how much of the working is revealed.
+  var STEPS = [
+    { L: 0, t: 'The question', x: 'How many CPU-bound requests per second can one server handle? Assume a 64-core server running at 3.5 GHz, one clock cycle per instruction, and 3.5 million instructions to serve one request.' },
+    { L: 1, t: 'The formula', x: 'The CPU time a request needs is the number of instructions, times the cycles each instruction takes (CPI), times the time one clock cycle lasts.' },
+    { L: 2, t: 'Time for one clock cycle', x: 'A 3.5 GHz clock ticks 3.5 × 10⁹ times a second, so one cycle lasts 1 / (3.5 × 10⁹) seconds, about 0.29 nanoseconds.' },
+    { L: 3, t: 'Time for one request', x: 'Put the numbers in: 3.5 million instructions × 1 cycle each × 0.29 ns per cycle comes to 0.001 seconds, one millisecond of CPU time per request.' },
+    { L: 4, t: 'One core', x: 'If a request takes 1 ms, one core can finish 1 / 0.001 = 1,000 requests every second.', core: 'one' },
+    { L: 5, t: 'The whole server', x: 'All 64 cores work in parallel, so the server handles 64 × 1,000 = 64,000 CPU-bound requests per second.', core: 'all' },
+    { L: 5, t: 'Treat it as an upper bound', x: 'This assumes the work is purely CPU-bound and perfectly parallel. Real requests also wait on memory (roughly 10x the cost of CPU work) and on disk or network I/O (roughly 100x), so real throughput is lower.', core: 'all' },
+    { L: 5, t: 'Your turn', x: 'Change the cores, clock speed, instructions per request and CPI. Watch the per-request time and throughput recalculate.', free: true, core: 'all' }
+  ];
+  var LAST = STEPS.length - 1, ctl;
+
+  function calc(p) {
+    var cycle = 1 / (p.ghz * 1e9), tReq = p.ins * 1e6 * p.cpi * cycle, perCore = 1 / tReq;
+    return { cycle: cycle, tReq: tReq, perCore: perCore, total: perCore * p.cores };
+  }
+  function n(x) { return Math.round(x).toLocaleString('en-US'); }
+  function render(i, st) {
+    var p = st.free ? F : D, c = calc(p), L = st.L, lines = [], k;
+    if (L >= 1) lines.push('CPU time = instructions × CPI × time per cycle');
+    if (L >= 2) lines.push('time per cycle = 1 / (' + p.ghz + ' × 10⁹) = ' + (c.cycle * 1e9).toFixed(2) + ' ns');
+    if (L >= 3) lines.push('time per request = ' + p.ins + ' × 10⁶ × ' + p.cpi + ' × ' + (c.cycle * 1e9).toFixed(2) + ' ns = ' + (c.tReq * 1000).toFixed(3) + ' ms');
+    if (L >= 4) lines.push('one core = 1 / ' + (c.tReq * 1000).toFixed(3) + ' ms = ' + n(c.perCore) + ' requests/s');
+    if (L >= 5) lines.push('server = ' + p.cores + ' cores × ' + n(c.perCore) + ' = ' + n(c.total) + ' requests/s');
+    $('calc').textContent = lines.join('\n');
+    var grid = '', shown = Math.min(p.cores, 128);
+    for (k = 0; k < shown; k++) grid += '<div class="core' + (st.core === 'all' ? ' on' : st.core === 'one' && k === 0 ? ' one' : '') + '"></div>';
+    $('cores').innerHTML = grid;
+    var m = $('msg');
+    if (L >= 5) { m.className = 'msg ok'; m.textContent = n(c.total) + ' requests per second (CPU-bound upper bound)'; } else { m.className = 'msg'; m.textContent = ''; }
+    $('sliders').style.display = st.free ? 'flex' : 'none';
+    $('coresv').textContent = F.cores; $('ghzv').textContent = F.ghz; $('insv').textContent = F.ins; $('cpiv').textContent = F.cpi;
+  }
+  [['cores_', 'cores'], ['ghz', 'ghz'], ['ins', 'ins'], ['cpi', 'cpi']].forEach(function (pair) {
+    $(pair[0]).oninput = function () { F[pair[1]] = +this.value; ctl.render(); };
+  });
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () {
+    F = { cores: 64, ghz: 3.5, ins: 3.5, cpi: 1 };
+    $('cores_').value = 64; $('ghz').value = 3.5; $('ins').value = 3.5; $('cpi').value = 1;
+  } });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var st = STEPS[ctl.index()], c = calc(st.free ? F : D);
+      return { i: ctl.index(), tReq: c.tReq, perCore: Math.round(c.perCore), total: Math.round(c.total), calc: $('calc').textContent,
+               on: $('cores').querySelectorAll('.core.on').length, one: $('cores').querySelectorAll('.core.one').length, cores: $('cores').children.length };
+    }
+  };
+})();
+</script>
+</body>
+</html>

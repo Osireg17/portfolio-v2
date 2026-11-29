@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sliding window log, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="tl" viewBox="0 0 720 120" style="margin-top:8px" role="img" aria-label="Timeline of requests with the last 60 seconds highlighted"></svg>
+<div style="display:grid;grid-template-columns:minmax(150px,200px) 1fr;gap:14px;align-items:start;margin-top:6px">
+  <div>
+    <div class="muted" style="font-size:12px;margin-bottom:4px">Log of timestamps</div>
+    <div class="card mono" id="log" style="min-height:104px;background:color-mix(in srgb,var(--warn) 22%,var(--surface))"></div>
+  </div>
+  <div>
+    <div class="muted" style="font-size:12px;margin-bottom:4px">Requests</div>
+    <div id="hist" class="mono" style="min-height:104px"></div>
+  </div>
+</div>
+<div class="bar" id="freebar" style="display:none;margin-top:8px">
+  <label class="ctl">Limit <input type="range" id="lim" min="1" max="5" value="2"><b id="limv">2</b></label>
+  <label class="ctl">Time <input type="range" id="t" min="0" max="140" value="1"><b id="tv" style="min-width:4.5em">1:00:01</b></label>
+  <button class="btn" id="send">Send request at this time</button>
+  <button class="btn" id="clear">Clear</button>
+</div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Limit: 2 requests per minute.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var LIM = 2, T = 140, X0 = 20, XW = 680;
+  var STEPS = [
+    { t: 'A log of timestamps', x: 'For each client we keep a log of request timestamps. The limit is 2 requests per rolling minute. The log starts empty.', times: [] },
+    { t: 'First request, 1:00:01', x: 'Drop timestamps older than 60 seconds (there are none), add this one, and count: 1 in the log, within the limit of 2. Allowed.', times: [1] },
+    { t: 'Second request, 1:00:30', x: 'Nothing has expired. The log now holds 2 timestamps, which is still within the limit. Allowed.', times: [1, 30] },
+    { t: 'Third request, 1:00:50', x: 'Nothing older than 60 seconds yet. Adding this one makes 3 timestamps, over the limit of 2, so the request is rejected. Its timestamp stays in the log.', times: [1, 30, 50] },
+    { t: 'Later, 1:01:40', x: 'Timestamps older than 1:00:40 are dropped: 1:00:01 and 1:00:30 expire. Only 1:00:50 is left; adding 1:01:40 makes 2, within the limit. Allowed.', times: [1, 30, 50, 100] },
+    { t: 'What it costs', x: 'This is exact, with no boundary effect, because the window truly slides. The price is memory: every timestamp is stored, so memory grows with request volume, O(n) per client.', times: [1, 30, 50, 100] },
+    { t: 'Your turn', x: 'Move the time slider and send requests. Watch timestamps expire as time moves on, and change the limit.', free: true, times: [] }
+  ];
+  var LAST = STEPS.length - 1, F, ctl;
+  function initFree() { F = { times: [], limit: LIM }; }
+  initFree();
+
+  function p(n) { return ('0' + n).slice(-2); }
+  function fmt(t) { return '1:' + p(Math.floor(t / 60)) + ':' + p(t % 60); }
+  function X(t) { return X0 + t / T * XW; }
+  function sim(times, limit) {
+    var log = [], pruned = [], hist = [];
+    times.forEach(function (t) {
+      var cut = t - 60;
+      pruned = log.filter(function (x) { return x <= cut; });
+      log = log.filter(function (x) { return x > cut; });
+      log.push(t);
+      hist.push({ t: t, ok: log.length <= limit, size: log.length, pruned: pruned.length });
+    });
+    return { log: log, pruned: pruned, hist: hist, last: times.length ? times[times.length - 1] : null };
+  }
+  function draw(s) {
+    var h = '', k;
+    if (s.last !== null) {
+      var from = Math.max(0, s.last - 60);
+      h += '<rect class="fade" x="' + X(from) + '" y="22" width="' + (X(s.last) - X(from)) + '" height="60" rx="4" fill="var(--accent)" fill-opacity="0.1" stroke="var(--accent)" stroke-dasharray="5 4"/>';
+      h += '<text class="fade" x="' + ((X(from) + X(s.last)) / 2) + '" y="16" text-anchor="middle" style="fill:var(--accent)">last 60 s: ' + fmt(from) + ' to ' + fmt(s.last) + '</text>';
+    }
+    h += '<line x1="' + X0 + '" x2="' + (X0 + XW) + '" y1="90" y2="90" stroke="var(--border)"/>';
+    for (k = 0; k <= 120; k += 60) h += '<text class="m" x="' + X(k) + '" y="110" text-anchor="middle">' + fmt(k) + '</text>';
+    s.hist.forEach(function (e) {
+      h += '<line x1="' + X(e.t) + '" x2="' + X(e.t) + '" y1="90" y2="44" stroke="var(--' + (e.ok ? 'ok' : 'bad') + ')" stroke-width="3"/>';
+    });
+    $('tl').innerHTML = h;
+  }
+  function render(i, st) {
+    var free = !!st.free, times = free ? F.times : st.times, limit = free ? F.limit : LIM, s = sim(times, limit);
+    draw(s);
+    $('log').innerHTML = s.pruned.map(function (t) { return '<div class="bad" style="text-decoration:line-through">' + fmt(t) + '</div>'; }).join('') +
+      s.log.map(function (t) { return '<div>' + fmt(t) + '</div>'; }).join('') || '<span class="muted">empty</span>';
+    $('hist').innerHTML = s.hist.map(function (e) {
+      return '<div class="' + (e.ok ? 'ok' : 'bad') + '">' + fmt(e.t) + ' → ' + (e.ok ? 'allowed' : 'rejected') +
+        ' <span class="muted">(log size ' + e.size + (e.pruned ? ', ' + e.pruned + ' expired' : '') + ')</span></div>';
+    }).join('') || '<span class="muted">No requests yet.</span>';
+    $('freebar').style.display = free ? 'flex' : 'none';
+    if (free) {
+      $('t').min = s.last === null ? 0 : s.last;
+      if (+$('t').value < +$('t').min) $('t').value = $('t').min;
+      $('tv').textContent = fmt(+$('t').value); $('limv').textContent = F.limit;
+    }
+  }
+  $('t').oninput = function () { $('tv').textContent = fmt(+this.value); };
+  $('send').onclick = function () { F.times.push(+$('t').value); ctl.render(); };
+  $('clear').onclick = function () { F.times = []; $('t').min = 0; ctl.render(); };
+  $('lim').oninput = function () { F.limit = +this.value; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { initFree(); $('lim').value = LIM; $('t').value = 1; } });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var st = STEPS[ctl.index()], free = !!st.free, s = sim(free ? F.times : st.times, free ? F.limit : LIM);
+      return { i: ctl.index(), log: s.log.slice(), pruned: s.pruned.slice(), ok: s.hist.map(function (e) { return e.ok; }) };
+    }
+  };
+})();
+</script>
+</body>
+</html>

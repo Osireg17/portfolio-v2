@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rate limiter components, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 760 310" style="margin-top:8px" role="img" aria-label="Rate limiter components: client identifier builder, decision-maker, rules cache, rules retriever and database, request processor, servers and a queue">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="c1" d="M100 175H148" marker-end="url(#ar)"/>
+  <path class="edge" id="c2" d="M270 175H318" marker-end="url(#ar)"/>
+  <path class="edge" id="c3" d="M380 148V82" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="c4" d="M440 60H488" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="c5" d="M620 60H648" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="c6" d="M440 175H488" marker-end="url(#ar)"/>
+  <path class="edge" id="c7" d="M610 175H648" marker-end="url(#ar)"/>
+  <path class="edge" id="c8" d="M380 200V248" marker-end="url(#ar)"/>
+  <path class="edge" id="c9" d="M440 270H518" marker-end="url(#ar)"/>
+  <path class="edge" id="c10" d="M318 270H55V202" marker-end="url(#ar)"/>
+  <text class="m" x="124" y="165" text-anchor="middle" style="font-size:10px">request</text>
+  <text class="m" x="464" y="165" text-anchor="middle" style="font-size:10px">allow</text>
+  <text class="m" x="190" y="262" style="font-size:10px">429 / 503</text>
+  <text class="m" x="384" y="228" style="font-size:10px">reject</text>
+
+  <g id="n-clients" data-info="Clients|Send user requests to the API."><rect class="node" x="10" y="150" width="90" height="50" rx="8"/><text x="55" y="180" text-anchor="middle">Clients</text></g>
+  <g id="n-idb" data-info="Client identifier builder|Builds the key to limit on, such as rate_limit:{tenant}:{api_key}:{route}:{window}. Keying on user or API key plus route is fairer than IP alone, which groups users behind NAT."><rect class="node" x="150" y="150" width="120" height="50" rx="8"/><text x="210" y="171" text-anchor="middle">Client identifier</text><text x="210" y="187" text-anchor="middle">builder</text></g>
+  <g id="n-dm" data-info="Decision-maker|Looks up the rule and the current counter, then decides allow or reject. The check-and-consume must be atomic in shared state (for example a Redis Lua script), never get-then-set."><rect class="node" x="320" y="150" width="120" height="50" rx="8"/><text x="380" y="180" text-anchor="middle">Decision-maker</text></g>
+  <g id="n-cache" data-info="Throttle rule cache|Rules are cached next to the limiter so the hot path never waits on the rules database."><rect class="node" x="320" y="40" width="120" height="40" rx="8"/><text x="380" y="64" text-anchor="middle">Rule cache</text></g>
+  <g id="n-retr" data-info="Throttle rule retriever|Control plane: refreshes the rule cache on each gateway from the rules database."><rect class="node" x="490" y="40" width="130" height="40" rx="8"/><text x="555" y="64" text-anchor="middle">Rule retriever</text></g>
+  <g id="n-rdb" data-info="Rule database|Control plane: the rules themselves, per customer, endpoint and plan."><rect class="node" x="650" y="40" width="100" height="40" rx="8"/><text x="700" y="64" text-anchor="middle">Rule database</text></g>
+  <g id="n-proc" data-info="Request processor|Handles an allowed request and passes it on to the servers."><rect class="node" x="490" y="150" width="120" height="50" rx="8"/><text x="550" y="171" text-anchor="middle">Request</text><text x="550" y="187" text-anchor="middle">processor</text></g>
+  <g id="n-servers" data-info="Servers|The real API servers behind the limiter. Only allowed requests reach them."><rect class="node" x="650" y="150" width="100" height="50" rx="8"/><text x="700" y="180" text-anchor="middle">Servers</text></g>
+  <g id="n-rej" data-info="Rejects|A rejected request is either discarded, with 429 Too Many Requests (or 503 Service Unavailable) returned to the client, or placed on a queue to be processed later."><rect class="node" x="320" y="250" width="120" height="40" rx="8" style="stroke:var(--bad)"/><text x="380" y="274" text-anchor="middle">Rejects</text></g>
+  <g id="n-queue" data-info="Queue|Optional: instead of discarding, buffer the work and process it at a sustainable rate (load levelling)."><rect class="node" x="520" y="250" width="110" height="40" rx="8"/><text x="575" y="274" text-anchor="middle">Queue</text></g>
+</svg>
+<div class="card" id="info" style="min-height:64px;margin-top:8px;display:none"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="allow">Show: allowed</button>
+    <button class="btn" id="discard">Show: rejected (discard)</button>
+    <button class="btn" id="queue">Show: rejected (queue)</button>
+  </span>
+</div>
+<div class="hint" id="hint">Use the arrow keys or the buttons. On the last step you can click any component.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  var HEAD = [['c1', 'on'], ['c2', 'on'], ['c3', 'on']];
+  var ALLOW = HEAD.concat([['c6', 'ok'], ['c7', 'ok']]);
+  var DISCARD = HEAD.concat([['c8', 'bad'], ['c10', 'bad']]);
+  var QUEUE = HEAD.concat([['c8', 'bad'], ['c9', 'bad']]);
+  var STEPS = [
+    { t: 'The parts', x: 'A rate limiter is a handful of small components. Requests flow along the middle row. Rules are looked up along the top. Rejected requests go along the bottom.', e: [], n: [] },
+    { t: 'Identify the client', x: 'A request comes in and the client identifier builder works out who is asking, building a key such as user or API key plus route. Limiting by IP alone would lump together users behind one NAT.', e: [['c1', 'on']], n: ['n-clients', 'n-idb'] },
+    { t: 'The decision-maker', x: 'The key goes to the decision-maker, the brain of the limiter. It decides, for every request, whether to allow or reject.', e: [['c1', 'on'], ['c2', 'on']], n: ['n-dm'] },
+    { t: 'Look up the rule', x: 'To decide, it needs the rule for this client and endpoint. It reads it from a rule cache that sits next to it, so the hot path never waits on a database.', e: HEAD, n: ['n-cache'] },
+    { t: 'Keeping rules fresh', x: 'Off the hot path, a rule retriever refreshes the cache from the rule database, where the rules per customer, endpoint and plan are stored. This is the control plane.', e: [['c4', 'on'], ['c5', 'on']], n: ['n-cache', 'n-retr', 'n-rdb'] },
+    { t: 'Check and decide', x: 'With the rule and the client’s current usage, the decision-maker checks the quota and consumes it in one atomic step, then answers allow or reject.', e: HEAD, n: ['n-dm'] },
+    { t: 'Allowed', x: 'If there is quota, the request goes to the request processor, which forwards it on to the servers.', e: ALLOW, n: ['n-proc', 'n-servers'] },
+    { t: 'Rejected: discard', x: 'If the quota is used up, the request is rejected. It can be discarded, and the client is sent 429 Too Many Requests (or 503 Service Unavailable).', e: DISCARD, n: ['n-rej', 'n-clients'] },
+    { t: 'Rejected: queue', x: 'Or the request can be put on a queue and handled later at a sustainable rate, so a burst is smoothed out rather than lost.', e: QUEUE, n: ['n-rej', 'n-queue'] },
+    { t: 'Explore', x: 'Click any component to read what it does, or replay one of the three outcomes.', free: true, e: [], n: [] }
+  ];
+  var LAST = STEPS.length - 1, F, ctl;
+  function initFree() { F = { e: [], n: [], info: null }; }
+  initFree();
+
+  function paint(edges, nodes) {
+    var all = svg.querySelectorAll('.edge'), k;
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    edges.forEach(function (e) { svg.querySelector('#' + e[0]).classList.add(e[1]); });
+    var rects = svg.querySelectorAll('g[data-info] .node');
+    for (k = 0; k < rects.length; k++) rects[k].classList.remove('hot');
+    nodes.forEach(function (id) { svg.querySelector('#' + id + ' .node').classList.add('hot'); });
+  }
+  function render(i, st) {
+    var free = !!st.free, s = free ? F : st;
+    paint(s.e, s.n);
+    $('info').style.display = free ? 'block' : 'none';
+    if (free) {
+      $('info').innerHTML = '<b></b><div class="muted"></div>';
+      $('info').firstChild.textContent = F.info ? F.info[0] : 'Click any component';
+      $('info').lastChild.textContent = F.info ? F.info[1] : 'to see what it does, or replay one of the outcomes with the buttons.';
+    }
+    $('free').style.display = free ? 'inline-flex' : 'none';
+  }
+  svg.querySelectorAll('g[data-info]').forEach(function (g) {
+    g.addEventListener('click', function () {
+      if (ctl.index() !== LAST) return;
+      F.info = g.getAttribute('data-info').split('|'); F.n = [g.id]; ctl.render();
+    });
+  });
+  function show(edges, nodes, text) { F.e = edges; F.n = nodes; F.info = ['Path taken', text]; ctl.render(); }
+  $('allow').onclick = function () { show(ALLOW, ['n-proc', 'n-servers'], 'Identify the client, load the rule, atomically check and consume quota, then the request processor forwards it to the servers.'); };
+  $('discard').onclick = function () { show(DISCARD, ['n-rej', 'n-clients'], 'Quota exhausted: the request is discarded and the client gets 429 Too Many Requests (or 503 Service Unavailable).'); };
+  $('queue').onclick = function () { show(QUEUE, ['n-rej', 'n-queue'], 'Quota exhausted: instead of discarding, the request is parked on a queue and handled later at a sustainable rate.'); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var lit = {}, hot = [];
+      svg.querySelectorAll('.edge').forEach(function (e) { ['on', 'ok', 'bad'].forEach(function (c) { if (e.classList.contains(c)) lit[e.id] = c; }); });
+      svg.querySelectorAll('g[data-info]').forEach(function (g) { if (g.querySelector('.node').classList.contains('hot')) hot.push(g.id); });
+      return { i: ctl.index(), lit: lit, hot: hot, info: $('info').textContent };
+    }
+  };
+})();
+</script>
+</body>
+</html>

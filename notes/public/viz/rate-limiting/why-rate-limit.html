@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why rate limit</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="bar">
+  <button class="btn primary" id="send">Send request</button>
+  <button class="btn" id="reset">Reset</button>
+  <label class="ctl">Limit <input type="number" id="limit" min="1" max="10" value="3"></label>
+</div>
+<div class="card" style="display:grid;grid-template-columns:150px 1fr;gap:16px;align-items:start">
+  <div style="text-align:center">
+    <div style="width:64px;height:64px;border-radius:50%;background:var(--ok);opacity:.7;margin:0 auto 6px"></div>
+    <div class="muted">Client</div>
+    <div style="font-weight:600;margin-top:4px">Limit remaining is <span id="rem">3</span></div>
+  </div>
+  <div>
+    <div class="muted" style="font-size:12px;margin-bottom:4px">Responses from the API</div>
+    <div id="log" class="mono"></div>
+  </div>
+</div>
+<div class="hint">Each request uses up one unit of the client's limit. When none is left, the next request is rejected.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script>
+var $ = function (i) { return document.getElementById(i); };
+var limit = 3, rem = 3, lines = [];
+function render() {
+  $('rem').textContent = rem;
+  $('log').innerHTML = lines.slice(-6).map(function (l) {
+    return '<div class="' + l.c + '">' + (l.c === 'ok' ? '✓ ' : '✗ ') + l.t + '</div>';
+  }).join('') || '<div class="muted">No requests yet.</div>';
+}
+function reset() {
+  limit = Math.max(1, Math.min(10, parseInt($('limit').value, 10) || 3));
+  rem = limit; lines = []; render();
+}
+$('send').onclick = function () {
+  if (rem > 0) { rem--; lines.push({ c: 'ok', t: 'Limit remaining is ' + rem }); }
+  else { lines.push({ c: 'bad', t: 'Request rejected (limit exceeded)' }); }
+  render();
+};
+$('reset').onclick = reset;
+$('limit').onchange = reset;
+reset();
+</script>
+</body>
+</html>
