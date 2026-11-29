@@ -15,7 +15,7 @@ export default defineConfig({
   },
   integrations: [
     starlight({
-      title: 'Osi Notes',
+      title: 'Interview Notes',
       description: 'System design, data structures, algorithms and LeetCode patterns.',
       // Auto-size interactive visualisation iframes from the height they report.
       head: [
