@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TCP versus UDP when a packet is lost</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 330" style="margin-top:8px" role="img" aria-label="Sender and receiver exchanging segments with TCP and datagrams with UDP when one packet is lost"></svg>
+<div id="freebox" style="display:none">
+  <div class="bar"><span class="m">Protocol</span><button class="btn" data-p="tcp">TCP</button><button class="btn" data-p="udp">UDP</button><span class="m">Lose packet</span><button class="btn" data-l="1">1</button><button class="btn" data-l="2">2</button><button class="btn" data-l="3">3</button></div>
+  <pre id="res" class="card" style="margin:8px 0;white-space:pre-wrap;font-size:13px"></pre>
+</div>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Red crosses are lost packets.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  // rows: h = header, else an arrow. d '>' sender to receiver, '<' ack back. lost: dropped on the way.
+  var ROWS = [
+    { h: 'TCP: lost data is resent, later data waits' },
+    { d: '>', l: 'segment 1' }, { d: '<', l: 'ACK 1' }, { d: '>', l: 'segment 2', lost: true }, { d: '>', l: 'segment 3 (held back by the receiver)' }, { d: '>', l: 'segment 2 resent' }, { d: '<', l: 'ACK 3' },
+    { h: 'UDP: lost data is skipped' },
+    { d: '>', l: 'datagram 1' }, { d: '>', l: 'datagram 2', lost: true }, { d: '>', l: 'datagram 3 (delivered at once)' }
+  ];
+  var STEPS = [
+    { t: 'TCP: segment 1 arrives', x: 'The sender sends segment 1. The receiver gets it, passes it to the application, and acknowledges. All is well.', n: 3, del: [['TCP', '1']], note: '' },
+    { t: 'TCP: segment 2 is lost', x: 'Segment 2 is dropped somewhere on the network. The sender gets no ACK for it and will have to resend after a timeout.', n: 4, del: [['TCP', '1']], note: 'Waiting for segment 2…' },
+    { t: 'TCP: segment 3 has to wait', x: 'Segment 3 arrives fine, but TCP promises ordering, so the receiver holds it until segment 2 shows up. This is head-of-line blocking: one lost packet stalls everything behind it.', n: 5, del: [['TCP', '1']], note: 'Segment 3 is here but cannot be delivered yet.' },
+    { t: 'TCP: resent, then delivered in order', x: 'After the timeout the sender resends segment 2. Now 2 and 3 are delivered in order. Nothing was lost, but both arrived late.', n: 7, del: [['TCP', '1, 2, 3 (2 and 3 late)']], note: 'Reliable and ordered, at the price of delay.' },
+    { t: 'UDP: datagram 1 arrives', x: 'UDP has no handshake, no acknowledgements and an 8-byte header. Datagram 1 is simply sent and delivered.', n: 9, del: [['TCP', '1, 2, 3 (2 and 3 late)'], ['UDP', '1']], note: '' },
+    { t: 'UDP: datagram 2 is lost', x: 'Datagram 2 is dropped. Nobody notices, nobody resends, and nothing is waiting.', n: 10, del: [['TCP', '1, 2, 3 (2 and 3 late)'], ['UDP', '1']], note: 'Lost for good.' },
+    { t: 'UDP: datagram 3 is delivered at once', x: 'Datagram 3 goes straight to the application. For a live call or a game, where the next update replaces the lost one anyway, that is exactly what you want. Loss and reordering are now the application’s problem.', n: 11, del: [['TCP', '1, 2, 3 (2 and 3 late)'], ['UDP', '1, 3 (no waiting)']], note: 'Fast, but not reliable.' },
+    { t: 'Your turn', x: 'Choose a protocol and lose a packet. Packets are sent 10 ms apart; each takes 40 ms to arrive, and TCP resends a lost one after a 100 ms timeout.', free: true, n: 11, del: [], note: '' }
+  ];
+  var F, ctl;
+  function initFree() { F = { p: 'tcp', lost: 2 }; }
+  initFree();
+  var X1 = 150, X2 = 570, Y0 = 50, DY = 27;
+  function draw(n) {
+    var h = '<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>', k;
+    h += '<line x1="' + X1 + '" x2="' + X1 + '" y1="30" y2="325" stroke="var(--border)" stroke-width="2"/><line x1="' + X2 + '" x2="' + X2 + '" y1="30" y2="325" stroke="var(--border)" stroke-width="2"/>';
+    h += '<text x="' + X1 + '" y="18" text-anchor="middle" style="font-weight:600">Sender</text><text x="' + X2 + '" y="18" text-anchor="middle" style="font-weight:600">Receiver</text>';
+    for (k = 0; k < Math.min(n, ROWS.length); k++) {
+      var r = ROWS[k], y = Y0 + k * DY;
+      if (r.h) { h += '<text x="360" y="' + (y + 4) + '" text-anchor="middle" style="font-weight:600;fill:var(--accent)">' + r.h + '</text>'; continue; }
+      var a = r.d === '>' ? X1 : X2, b = r.d === '>' ? X2 : X1, ye = y + DY * 0.6, col = r.lost ? 'var(--bad)' : r.d === '<' ? 'var(--muted)' : 'var(--ok)';
+      var bx = r.lost ? (a + (b - a) * 0.55) : b;
+      h += '<line x1="' + a + '" y1="' + (y - 6) + '" x2="' + bx + '" y2="' + (r.lost ? y - 6 + (ye - y + 6) * 0.55 : ye - 6) + '" stroke="' + col + '" stroke-width="2.5"' + (r.lost ? ' stroke-dasharray="5 4"' : ' marker-end="url(#ar)" style="color:' + col + '"') + '/>';
+      if (r.lost) h += '<text x="' + (bx + 8) + '" y="' + (y + 2) + '" style="fill:var(--bad);font-weight:700">✕ lost</text>';
+      h += '<text x="360" y="' + (y - 10) + '" text-anchor="middle" style="font-size:11px">' + r.l + '</text>';
+    }
+    svg.innerHTML = h;
+  }
+  function sim(p, lost) { // returns lines, delivery times
+    var out = [], prev = 0, k, t, own;
+    for (k = 1; k <= 3; k++) {
+      own = 10 * (k - 1) + 40;
+      if (k === lost) {
+        if (p === 'udp') { out.push('Packet ' + k + ': lost, never delivered'); continue; }
+        own = 10 * (k - 1) + 100 + 40;
+      }
+      t = p === 'tcp' ? Math.max(own, prev) : own;
+      prev = Math.max(prev, t);
+      out.push('Packet ' + k + ': delivered at ' + t + ' ms' + (p === 'tcp' && t > own ? ' (waited ' + (t - own) + ' ms behind an earlier loss)' : ''));
+    }
+    return out;
+  }
+  function render(i, st) {
+    var m = $('msg'); $('freebox').style.display = st.free ? 'block' : 'none';
+    if (st.free) {
+      svg.style.display = 'none';
+      var lines = sim(F.p, F.lost);
+      $('res').textContent = (F.p === 'tcp' ? 'TCP, packet ' + F.lost + ' lost\n' : 'UDP, packet ' + F.lost + ' lost\n') + lines.join('\n');
+      m.className = 'msg ' + (F.p === 'tcp' ? 'bad' : 'ok');
+      m.textContent = F.p === 'tcp' ? 'Everything arrives, but later packets waited behind the loss.' : 'Nothing waited, but one packet is gone.';
+      Array.prototype.forEach.call(document.querySelectorAll('[data-p]'), function (b) { b.classList.toggle('on', b.getAttribute('data-p') === F.p); });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-l]'), function (b) { b.classList.toggle('on', +b.getAttribute('data-l') === F.lost); });
+      return;
+    }
+    svg.style.display = ''; draw(st.n);
+    m.className = 'msg'; m.textContent = (st.del.map(function (d) { return 'Delivered by ' + d[0] + ': ' + d[1]; }).join('   |   ')) + (st.note ? '   ' + st.note : '');
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-p]'), function (b) { b.onclick = function () { F.p = b.getAttribute('data-p'); ctl.render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-l]'), function (b) { b.onclick = function () { F.lost = +b.getAttribute('data-l'); ctl.render(); }; });
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), arrows: svg.querySelectorAll('line[stroke-width="2.5"]').length, msg: $('msg').textContent, res: $('res').textContent, free: $('freebox').style.display }; } };
+})();
+</script>
+</body>
+</html>

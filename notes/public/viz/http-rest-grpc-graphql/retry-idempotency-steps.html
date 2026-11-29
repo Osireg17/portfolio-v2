@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Timeouts, retries and idempotency keys</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 210" style="margin-top:8px" role="img" aria-label="A client calling a server to charge a card, with a request or a reply that can be lost">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="rq" d="M185 90H535" marker-end="url(#ar)"/>
+  <path class="edge" id="rp" d="M535 128H185" marker-end="url(#ar)"/>
+  <text id="l-rq" x="360" y="80" text-anchor="middle" style="font-size:12px"></text>
+  <text id="l-rp" x="360" y="150" text-anchor="middle" style="font-size:12px"></text>
+  <g><rect class="node" x="40" y="60" width="145" height="90" rx="8"/><text x="112" y="88" text-anchor="middle">Client</text><text class="m" id="t-c" x="112" y="112" text-anchor="middle" style="font-size:11px"></text><text class="m" id="t-c2" x="112" y="130" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="535" y="60" width="145" height="90" rx="8"/><text x="607" y="88" text-anchor="middle">Server</text><text id="t-n" x="607" y="112" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" id="t-k" x="607" y="130" text-anchor="middle" style="font-size:11px"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:2.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-f="request">Lose the request</button>
+    <button class="btn" data-f="reply">Lose the reply</button>
+    <button class="btn" id="key">Idempotency key: off</button>
+    <button class="btn primary" id="send">Send charge</button>
+    <button class="btn primary" id="retry">Retry</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Three different failures all look like a timeout to the client.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  function S(o) { return Object.assign({ rq: '', rp: '', lrq: '', lrp: '', c: '', c2: '', n: 0, k: '', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'A call that must not run twice', x: 'The client calls “charge the card $50”. The server will do it and reply. Counting charges on the server shows what each failure costs.', s: S({}) },
+    { t: 'Case 1: the request is lost', x: 'The request never reaches the server. No charge was made. The client waits, times out, and cannot see why.', s: S({ rq: 'bad', lrq: 'request lost', c: 'waiting…', c2: 'timeout', msg: 'Charges made: 0. Resending is safe here.', tone: 'ok' }) },
+    { t: 'Case 2: the reply is lost', x: 'This time the server received the request and charged the card, but the reply was lost on the way back. From the client’s side this looks exactly like case 1: a timeout.', s: S({ rq: 'ok', lrq: 'charge $50', rp: 'bad', lrp: 'reply lost', c: 'waiting…', c2: 'timeout', n: 1, msg: 'The work happened, but the client cannot know.', tone: 'bad' }) },
+    { t: 'Retrying blindly charges twice', x: 'The client retries. The server has no way to tell this is a repeat, so it charges again. The customer is billed $100.', s: S({ rq: 'ok', lrq: 'charge $50 (retry)', rp: 'ok', lrp: 'ok', c: 'got a reply', n: 2, msg: 'Charges made: 2. A double charge.', tone: 'bad' }) },
+    { t: 'An idempotency key fixes it', x: 'The client attaches a unique key to the request and reuses it on every retry. The server remembers keys it has seen. On the retry it finds the key, skips the work and returns the stored result.', s: S({ rq: 'ok', lrq: 'charge $50, key abc-123', rp: 'ok', lrp: 'stored result', c: 'got a reply', c2: 'key abc-123', n: 1, k: 'seen: abc-123', msg: 'Charges made: 1, however many retries.', tone: 'ok' }) },
+    { t: 'Exactly-once, in effect', x: 'True exactly-once delivery cannot be guaranteed, because a crash can fall between doing the work and reporting it. In effect you get it from at-least-once delivery plus idempotent handling: retry until you get a reply, and make repeats harmless.', s: S({ rq: 'ok', rp: 'ok', c: 'at-least-once', n: 1, k: 'plus dedupe', msg: 'At-least-once + idempotent = exactly-once in effect.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Choose which message is lost and whether the client sends an idempotency key. Press Send charge, then Retry, and watch the charge count.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree() { F = { fail: 'reply', key: false, n: 0, seen: false, sent: false, done: false, msg: 'Send a charge to begin.', tone: '', rq: '', rp: '', lrq: '', lrp: '' }; }
+  initFree();
+  function render(i, st) {
+    var s, k, all = svg.querySelectorAll('.edge');
+    if (st.free) {
+      s = S({ rq: F.rq, rp: F.rp, lrq: F.lrq, lrp: F.lrp, n: F.n, k: F.key ? (F.seen ? 'seen: abc-123' : 'no key seen yet') : '', c: F.done ? 'got a reply' : F.sent ? 'timeout' : '', msg: F.msg, tone: F.tone });
+    } else s = st.s;
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    if (s.rq) $('rq').classList.add(s.rq); if (s.rp) $('rp').classList.add(s.rp);
+    $('l-rq').textContent = s.lrq; $('l-rp').textContent = s.lrp; $('t-c').textContent = s.c; $('t-c2').textContent = s.c2;
+    $('t-n').textContent = 'Charges: ' + s.n; $('t-k').textContent = s.k;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    $('key').textContent = 'Idempotency key: ' + (F.key ? 'on' : 'off');
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-f]'), function (b) { b.classList.toggle('on', b.getAttribute('data-f') === F.fail); });
+  }
+  function clear() { F.rq = F.rp = F.lrq = F.lrp = ''; }
+  $('send').onclick = function () {
+    initFreeKeep(); F.sent = true;
+    if (F.fail === 'request') { F.rq = 'bad'; F.lrq = 'request lost'; F.msg = 'Timeout. Did the work happen? The client cannot tell. Charges made: 0.'; F.tone = 'bad'; }
+    else { F.rq = 'ok'; F.lrq = 'charge $50' + (F.key ? ', key abc-123' : ''); F.n = 1; F.seen = F.key; F.rp = 'bad'; F.lrp = 'reply lost'; F.msg = 'Timeout. The server charged the card but the reply was lost. Charges made: 1.'; F.tone = 'bad'; }
+    ctl.render();
+  };
+  function initFreeKeep() { var key = F.key, fail = F.fail; initFree(); F.key = key; F.fail = fail; }
+  $('retry').onclick = function () {
+    if (!F.sent || F.done) { F.msg = F.done ? 'Already succeeded. Press Reset to try again.' : 'Press Send charge first.'; F.tone = ''; ctl.render(); return; }
+    clear(); F.done = true; F.rq = 'ok'; F.lrq = 'charge $50 (retry)' + (F.key ? ', key abc-123' : ''); F.rp = 'ok';
+    if (F.key && F.seen) { F.lrp = 'stored result'; F.msg = 'The server recognised the key and returned the stored result. Charges made: ' + F.n + '.'; F.tone = 'ok'; }
+    else { F.n += 1; F.seen = F.key; F.lrp = 'ok'; F.msg = F.n > 1 ? 'The retry charged again. Charges made: ' + F.n + '. A double charge.' : 'The request had been lost, so the retry did the work once. Charges made: 1.'; F.tone = F.n > 1 ? 'bad' : 'ok'; }
+    ctl.render();
+  };
+  $('key').onclick = function () { F.key = !F.key; ctl.render(); };
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-f]'), function (b) { b.onclick = function () { F.fail = b.getAttribute('data-f'); ctl.render(); }; });
+  $('reset').onclick = function () { var key = F.key, fail = F.fail; initFree(); F.key = key; F.fail = fail; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), n: $('t-n').textContent, msg: $('msg').textContent, c: $('t-c').textContent, rq: $('rq').getAttribute('class'), rp: $('rp').getAttribute('class'), free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

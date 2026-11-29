@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Webhook delivery, retries and signature check</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 210" style="margin-top:8px" role="img" aria-label="A payment provider POSTing a signed event to a receiver endpoint, which replies with a status code">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="rq" d="M185 90H535" marker-end="url(#ar)"/>
+  <path class="edge" id="rp" d="M535 128H185" marker-end="url(#ar)"/>
+  <text id="l-rq" x="360" y="80" text-anchor="middle" style="font-size:12px"></text>
+  <text id="l-rp" x="360" y="150" text-anchor="middle" style="font-size:12px"></text>
+  <g><rect class="node" x="40" y="60" width="145" height="90" rx="8"/><text x="112" y="88" text-anchor="middle">Provider</text><text class="m" id="t-p" x="112" y="112" text-anchor="middle" style="font-size:11px"></text><text class="m" id="t-p2" x="112" y="130" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="535" y="60" width="145" height="90" rx="8"/><text x="607" y="88" text-anchor="middle">Receiver</text><text id="t-n" x="607" y="112" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" id="t-k" x="607" y="130" text-anchor="middle" style="font-size:11px"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:2.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="sig">Signature: valid</button>
+    <button class="btn" id="down">Receiver: up</button>
+    <button class="btn primary" id="send">Send event</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The receiver must verify, ack fast and tolerate repeats.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  function S(o) { return Object.assign({ rq: '', rp: '', lrq: '', lrp: '', p: '', p2: '', n: 0, k: '', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'The provider has news', x: 'You registered a callback URL with a payment provider. A payment succeeds, so the provider POSTs an event to your URL. It signs the body with a shared secret (an HMAC) and gives the delivery a unique event ID.', s: S({ rq: 'on', lrq: 'POST evt_42 + signature', p: 'event evt_42', p2: 'signs with HMAC', msg: 'Replaces polling the provider’s API.', tone: '' }) },
+    { t: 'Verify, ack fast, work later', x: 'The receiver recomputes the HMAC and compares it. If it matches, the receiver puts the work on a queue and returns 200 straight away. Slow processing would make the provider time out and retry.', s: S({ rq: 'ok', lrq: 'POST evt_42 + signature', rp: 'ok', lrp: '200 OK', p: 'delivered', n: 1, k: 'seen: evt_42', msg: 'Processed: 1. The real work happens from the queue.', tone: 'ok' }) },
+    { t: 'Receiver is down: retry with backoff', x: 'If the receiver returns 5xx or times out, the provider retries with exponential backoff (for example after 1 s, 2 s, 4 s, ...) and logs each attempt. After too many failures the event goes to a dead-letter queue.', s: S({ rq: 'ok', lrq: 'POST evt_42 (attempt 1)', rp: 'bad', lrp: '503 / timeout', p: 'retry in 1 s, 2 s, 4 s', p2: 'then dead-letter', n: 0, msg: 'Nothing processed yet. The provider will retry.', tone: 'bad' }) },
+    { t: 'The same event arrives twice', x: 'The receiver processed evt_42 but its 200 was lost, so the provider retried. The receiver finds evt_42 in its seen-IDs store, skips the work and returns 200 again.', s: S({ rq: 'ok', lrq: 'POST evt_42 (retry)', rp: 'ok', lrp: '200 OK (duplicate)', p: 'retry', n: 1, k: 'seen: evt_42', msg: 'Processed: 1, however many deliveries. Idempotent handling.', tone: 'ok' }) },
+    { t: 'A forged request', x: 'Anyone can POST to a public URL. A request whose signature does not match the body is rejected with 401 before any work is queued.', s: S({ rq: 'bad', lrq: 'POST evt_99, bad signature', rp: 'bad', lrp: '401 rejected', p: 'attacker', n: 0, k: 'signature mismatch', msg: 'Processed: 0. Always verify the signature.', tone: 'bad' }) },
+    { t: 'Your turn', x: 'Toggle whether the signature is valid and whether the receiver is up, then press Send event. Send again after a failure to play the retry, and again after success to see the duplicate skipped.', free: true, s: null }
+  ];
+  var F, ctl;
+  function initFree() { F = { sig: true, down: false, n: 0, seen: false, tries: 0, msg: 'Press Send event to deliver evt_42.', tone: '', rq: '', rp: '', lrq: '', lrp: '' }; }
+  initFree();
+  function render(i, st) {
+    var s, k, all = svg.querySelectorAll('.edge');
+    if (st.free) s = S({ rq: F.rq, rp: F.rp, lrq: F.lrq, lrp: F.lrp, n: F.n, k: F.seen ? 'seen: evt_42' : '', p: F.tries ? 'attempts: ' + F.tries : '', msg: F.msg, tone: F.tone });
+    else s = st.s;
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    if (s.rq) $('rq').classList.add(s.rq); if (s.rp) $('rp').classList.add(s.rp);
+    $('l-rq').textContent = s.lrq; $('l-rp').textContent = s.lrp; $('t-p').textContent = s.p; $('t-p2').textContent = s.p2;
+    $('t-n').textContent = 'Processed: ' + s.n; $('t-k').textContent = s.k;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    $('sig').textContent = 'Signature: ' + (F.sig ? 'valid' : 'forged');
+    $('down').textContent = 'Receiver: ' + (F.down ? 'down' : 'up');
+  }
+  $('sig').onclick = function () { F.sig = !F.sig; ctl.render(); };
+  $('down').onclick = function () { F.down = !F.down; ctl.render(); };
+  $('send').onclick = function () {
+    F.tries += 1; F.lrq = 'POST evt_42' + (F.sig ? '' : ', bad signature');
+    if (!F.sig) { F.rq = 'bad'; F.rp = 'bad'; F.lrp = '401 rejected'; F.msg = 'Rejected: the signature does not match. Nothing queued.'; F.tone = 'bad'; }
+    else if (F.down) { F.rq = 'ok'; F.rp = 'bad'; F.lrp = '503 / timeout'; F.msg = 'Receiver down. The provider will retry after ' + Math.pow(2, F.tries - 1) + ' s.'; F.tone = 'bad'; }
+    else if (F.seen) { F.rq = 'ok'; F.rp = 'ok'; F.lrp = '200 OK (duplicate)'; F.msg = 'Already seen evt_42: work skipped, 200 returned. Processed stays ' + F.n + '.'; F.tone = 'ok'; }
+    else { F.rq = 'ok'; F.rp = 'ok'; F.lrp = '200 OK'; F.seen = true; F.n = 1; F.msg = 'Verified, queued, acked. Processed: 1.'; F.tone = 'ok'; }
+    ctl.render();
+  };
+  $('reset').onclick = function () { var s = F.sig, d = F.down; initFree(); F.sig = s; F.down = d; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), n: $('t-n').textContent, msg: $('msg').textContent, lrp: $('l-rp').textContent, rq: $('rq').getAttribute('class'), rp: $('rp').getAttribute('class'), free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

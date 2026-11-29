@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shipping a new bundle through a CDN</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 190" style="margin-top:8px" role="img" aria-label="The origin, the CDN edge cache and users, with the file each one holds">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="oe" d="M225 95H265" marker-end="url(#ar)"/>
+  <path class="edge" id="eu" d="M455 95H495" marker-end="url(#ar)"/>
+  <g><rect class="node" x="30" y="45" width="195" height="100" rx="8"/><text x="127" y="70" text-anchor="middle" style="font-weight:700">Origin</text><text id="t-o" x="127" y="95" text-anchor="middle" style="font-size:12px"></text><text class="m" id="t-o2" x="127" y="118" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="265" y="45" width="190" height="100" rx="8"/><text x="360" y="70" text-anchor="middle" style="font-weight:700">Edge cache</text><text id="t-e" x="360" y="95" text-anchor="middle" style="font-size:12px"></text><text class="m" id="t-e2" x="360" y="118" text-anchor="middle" style="font-size:11px"></text></g>
+  <g><rect class="node" x="495" y="45" width="195" height="100" rx="8"/><text x="592" y="70" text-anchor="middle" style="font-weight:700">Users</text><text id="t-u" x="592" y="95" text-anchor="middle" style="font-size:12px"></text><text class="m" id="t-u2" x="592" y="118" text-anchor="middle" style="font-size:11px"></text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:3.8em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-s="same">Same URL</button>
+    <button class="btn" data-s="purge">Same URL + purge</button>
+    <button class="btn" data-s="hash">Hashed URL</button>
+    <button class="btn" data-t="60">TTL 1 min</button>
+    <button class="btn" data-t="3600">TTL 1 hour</button>
+    <button class="btn" data-t="86400">TTL 1 day</button>
+    <button class="btn primary" id="deploy">Deploy v2</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The example assumes 50 edge servers.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var EDGES = 50;
+  function S(o) { return Object.assign({ oe: '', eu: '', o: '', o2: '', e: '', e2: '', u: '', u2: '', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'v1 is live and cached', x: 'The page loads /app.js. Edges cache it with a one-day TTL, so almost every request is a hit and the origin is nearly idle.', s: S({ eu: 'ok', o: '/app.js = v1', e: '/app.js = v1', e2: 'TTL 1 day', u: 'runs v1', msg: 'Everyone is on v1, as intended.', tone: 'ok' }) },
+    { t: 'Deploy v2 to the same URL', x: 'You ship a new bundle but keep the name /app.js. The origin now holds v2, but every edge still holds v1 and has no reason to ask again until its TTL runs out.', s: S({ eu: 'bad', o: '/app.js = v2', o2: 'just deployed', e: '/app.js = v1', e2: 'still fresh for hours', u: 'still runs v1', msg: 'Some users get the old bundle for up to a day. This is the bug in the recall question.', tone: 'bad' }) },
+    { t: 'Option A: purge', x: 'Call the CDN purge (invalidation) API for /app.js. Edges drop the copy, the next request misses and fetches v2. It works, but you must remember to do it, it takes time to propagate, and browser caches are not purged.', s: S({ oe: 'ok', eu: 'ok', o: '/app.js = v2', e: '/app.js = v2', e2: 'refetched after purge', u: 'runs v2', msg: 'Fresh within seconds to minutes, at the price of an extra deploy step that can be forgotten.', tone: '' }) },
+    { t: 'Option B: versioned URL', x: 'Put a content hash in the filename: /app.3f9a.js. The page now points at a new URL, so no edge has it: a guaranteed miss everywhere, which fetches v2. The old URL is simply never requested again.', s: S({ oe: 'ok', eu: 'ok', o: '/app.3f9a.js = v2', o2: 'new URL, new file', e: '/app.3f9a.js = v2', e2: 'TTL 1 year', u: 'runs v2', msg: 'Instant, no purge. Because a URL never changes its content, it can safely have a very long TTL.', tone: 'ok' }) },
+    { t: 'The TTL trade-off', x: 'When you cannot version a URL (an HTML page, an API response), the TTL is the lever. A long TTL means a high hit ratio and little origin load, but staleness lasts as long as the TTL. A short TTL is fresher but sends more traffic upstream.', s: S({ eu: 'on', o: 'more load with a short TTL', e: 'TTL 1 min vs 1 day', e2: 'fresh vs cheap', u: 'old for up to one TTL', msg: 'Short TTL: fresher, more origin load. Long TTL: staler, less origin load.', tone: '' }) },
+    { t: 'Your turn', x: 'Choose how you ship v2 and the TTL, then press Deploy v2. Compare how long users see v1 against how often the edges go back to the origin.', free: true, s: null }
+  ];
+  var F;
+  function initFree() { F = { s: 'same', t: 3600, done: false, msg: 'Pick a strategy and a TTL, then deploy.', tone: '' }; }
+  initFree();
+  var ctl;
+  function fmt(sec) { return sec >= 86400 ? '1 day' : sec >= 3600 ? '1 hour' : '1 minute'; }
+  function freeState() {
+    var ttl = F.t, perDay = Math.round(EDGES * 86400 / ttl), s;
+    if (!F.done) return S({ eu: 'ok', o: '/app.js = v1', e: '/app.js = v1', e2: 'TTL ' + fmt(ttl), u: 'runs v1', msg: F.msg, tone: F.tone });
+    if (F.s === 'same') return S({ eu: 'bad', o: '/app.js = v2', e: '/app.js = v1', e2: 'TTL ' + fmt(ttl), u: 'v1 for up to ' + fmt(ttl), msg: 'Users can see v1 for up to ' + fmt(ttl) + '. Edges revalidate about ' + perDay.toLocaleString('en-US') + ' times a day in total.', tone: 'bad' });
+    if (F.s === 'purge') return S({ oe: 'ok', eu: 'ok', o: '/app.js = v2', e: '/app.js = v2', e2: 'purged, then refetched', u: 'v2 after the purge', msg: 'Fresh as soon as the purge propagates, but you still need a TTL for everything else: about ' + perDay.toLocaleString('en-US') + ' revalidations a day.', tone: '' });
+    return S({ oe: 'ok', eu: 'ok', o: '/app.3f9a.js = v2', e: '/app.3f9a.js = v2', e2: 'TTL 1 year', u: 'v2 immediately', msg: 'Fresh immediately with no purge. The TTL you picked barely matters: a URL that never changes is fetched about ' + EDGES + ' times, once per edge.', tone: 'ok' });
+  }
+  function render(i, st) {
+    var s = st.free ? freeState() : st.s;
+    $('oe').setAttribute('class', 'edge' + (s.oe ? ' ' + s.oe : '')); $('eu').setAttribute('class', 'edge' + (s.eu ? ' ' + s.eu : ''));
+    $('t-o').textContent = s.o; $('t-o2').textContent = s.o2; $('t-e').textContent = s.e; $('t-e2').textContent = s.e2; $('t-u').textContent = s.u; $('t-u2').textContent = s.u2;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-s]'), function (b) { b.classList.toggle('on', b.getAttribute('data-s') === F.s); });
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-t]'), function (b) { b.classList.toggle('on', +b.getAttribute('data-t') === F.t); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-s]'), function (b) { b.onclick = function () { F.s = b.getAttribute('data-s'); F.done = false; F.msg = 'Strategy chosen. Press Deploy v2.'; F.tone = ''; ctl.render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-t]'), function (b) { b.onclick = function () { F.t = +b.getAttribute('data-t'); F.done = false; F.msg = 'TTL chosen. Press Deploy v2.'; F.tone = ''; ctl.render(); }; });
+  $('deploy').onclick = function () { F.done = true; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), o: $('t-o').textContent, e: $('t-e').textContent, u: $('t-u').textContent, msg: $('msg').textContent, tone: $('msg').className, eu: $('eu').getAttribute('class'), free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

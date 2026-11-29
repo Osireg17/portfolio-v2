@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What one HTTPS request costs, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 310" style="margin-top:8px" role="img" aria-label="Message sequence between a client and a server for a new HTTPS connection"></svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <label class="ctl">Round trip <input type="range" id="rtt" min="10" max="300" step="10" value="80"><b id="rttv" style="min-width:4.5em"></b></label>
+    <button class="btn" data-v="1.3">TLS 1.3</button>
+    <button class="btn" data-v="1.2">TLS 1.2</button>
+    <button class="btn" id="reuse">Reuse connection: off</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Each arrow is one network trip, half a round trip.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  function build(tls, reuse) { // messages: d = '>' client to server, '<' back; g = group
+    var m = [];
+    if (!reuse) {
+      m.push({ d: '>', l: 'SYN', g: 'tcp' }, { d: '<', l: 'SYN-ACK', g: 'tcp' });
+      if (tls === '1.3') m.push({ d: '>', l: 'ACK + ClientHello', g: 'tls' }, { d: '<', l: 'ServerHello, certificate, Finished', g: 'tls' });
+      else m.push({ d: '>', l: 'ACK + ClientHello', g: 'tls' }, { d: '<', l: 'ServerHello, certificate', g: 'tls' }, { d: '>', l: 'Key exchange, Finished', g: 'tls' }, { d: '<', l: 'Finished', g: 'tls' });
+    }
+    m.push({ d: '>', l: (!reuse && tls === '1.3' ? 'Finished + ' : '') + 'HTTP request', g: 'req' }, { d: '<', l: 'HTTP response', g: 'res' });
+    return m;
+  }
+  var STEPS = [
+    { t: 'Before the first byte', x: 'A new HTTPS request is not one trip. The client first resolves the name (often cached, so free here), then must set up a connection and encrypt it. Each arrow below is one network trip; two arrows make a round trip.', tls: '1.3', reuse: false, n: 0 },
+    { t: 'TCP handshake: one round trip', x: 'SYN, SYN-ACK, then the ACK. The client can only continue once the server has answered, so this costs one full round trip before any data.', tls: '1.3', reuse: false, n: 2 },
+    { t: 'TLS handshake: one more round trip', x: 'With TLS 1.3 the client hello rides along with the final TCP ACK, and one more round trip agrees keys and checks the certificate. TLS 1.2 needs two round trips here.', tls: '1.3', reuse: false, n: 4 },
+    { t: 'Now the request can go', x: 'Only now does the HTTP request leave, together with the TLS finished message. At 80 ms per round trip, 2 round trips of setup is 160 ms gone before the server has seen your request.', tls: '1.3', reuse: false, n: 5 },
+    { t: 'The response', x: 'The server does its work (application logic, cache and database calls, not drawn) and answers, usually in many packets. One full request has cost three round trips of waiting.', tls: '1.3', reuse: false, n: 6 },
+    { t: 'Reuse the connection', x: 'Keep the connection open and the next request skips both handshakes: just request and response. That is why keep-alive, connection pools and HTTP/2 multiplexing matter.', tls: '1.3', reuse: true, n: 2 },
+    { t: 'Your turn', x: 'Change the round-trip time, switch between TLS 1.2 and 1.3, and turn on connection reuse. Watch the setup cost before the request is sent.', free: true, tls: '1.3', reuse: false, n: 99 }
+  ];
+  var F, ctl;
+  function initFree() { F = { tls: '1.3', reuse: false, rtt: 80 }; $('rtt').value = 80; }
+  initFree();
+  var X1 = 150, X2 = 570, Y0 = 62, DY = 29;
+  function render(i, st) {
+    var s = st.free ? F : st, msgs = build(s.tls, s.reuse), rtt = st.free ? F.rtt : 80, h = '', k, shown = Math.min(st.n, msgs.length);
+    h += '<line x1="' + X1 + '" x2="' + X1 + '" y1="40" y2="300" stroke="var(--border)" stroke-width="2"/><line x1="' + X2 + '" x2="' + X2 + '" y1="40" y2="300" stroke="var(--border)" stroke-width="2"/>';
+    h += '<text x="' + X1 + '" y="26" text-anchor="middle" style="font-weight:600">Client</text><text x="' + X2 + '" y="26" text-anchor="middle" style="font-weight:600">Server</text>';
+    var reqAt = -1;
+    for (k = 0; k < shown; k++) {
+      var m = msgs[k], y = Y0 + k * DY, col = m.g === 'tcp' ? 'var(--warn)' : m.g === 'tls' ? 'var(--accent)' : 'var(--ok)';
+      var a = m.d === '>' ? X1 : X2, b = m.d === '>' ? X2 : X1, ya = y, yb = y + DY * 0.7;
+      h += '<line x1="' + a + '" y1="' + ya + '" x2="' + b + '" y2="' + yb + '" stroke="' + col + '" stroke-width="2.5" marker-end="url(#ar)" style="color:' + col + '"/>';
+      h += '<text x="360" y="' + (y + DY * 0.3 - 4) + '" text-anchor="middle" style="font-size:11px">' + m.l + '</text>';
+      h += '<text class="m" x="' + (m.d === '>' ? 20 : 20) + '" y="' + (y + 10) + '" style="font-size:10px">' + Math.round(k * rtt / 2) + ' ms</text>';
+      if (m.g === 'req') reqAt = k;
+    }
+    h = '<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>' + h;
+    svg.innerHTML = h;
+    var m2 = $('msg'), setup = 0, rts;
+    for (k = 0; k < msgs.length; k++) if (msgs[k].g === 'req') { setup = k * rtt / 2; rts = k / 2; }
+    var total = (msgs.length) * rtt / 2;
+    if (shown >= msgs.length) { m2.className = 'msg ' + (rts === 0 ? 'ok' : 'bad'); m2.textContent = 'Setup before the request is sent: ' + Math.round(setup) + ' ms (' + rts + ' round trips). Response arrives at ' + Math.round(total) + ' ms.'; }
+    else if (reqAt >= 0) { m2.className = 'msg bad'; m2.textContent = 'Setup before the request is sent: ' + Math.round(setup) + ' ms (' + rts + ' round trips).'; }
+    else { m2.className = 'msg'; m2.textContent = shown ? 'Round trips so far: ' + (shown / 2) + ' (' + Math.round(shown * rtt / 2) + ' ms at 80 ms each).' : ''; }
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    $('rttv').textContent = F.rtt + ' ms';
+    $('reuse').textContent = 'Reuse connection: ' + (F.reuse ? 'on' : 'off');
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-v]'), function (b) { b.classList.toggle('on', b.getAttribute('data-v') === F.tls); });
+  }
+  $('rtt').oninput = function () { F.rtt = +$('rtt').value; ctl.render(); };
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-v]'), function (b) { b.onclick = function () { F.tls = b.getAttribute('data-v'); ctl.render(); }; });
+  $('reuse').onclick = function () { F.reuse = !F.reuse; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), arrows: svg.querySelectorAll('line[marker-end]').length, msg: $('msg').textContent, free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

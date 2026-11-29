@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CAP and PACELC, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 230" style="margin-top:8px" role="img" aria-label="Two replicas connected by a network link that may be partitioned"></svg>
+<div class="card" id="info" style="margin-top:8px;min-height:3.6em"><b id="itl"></b><div class="muted" id="idesc"></div></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="healthy">Healthy network</button>
+    <button class="btn" id="partition">Network partition</button>
+    <button class="btn" id="cp">Prioritise consistency</button>
+    <button class="btn" id="ap">Prioritise availability</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Replica A is on the majority side; replica B can become isolated.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  // part: network partitioned. a, b: value held. bs: what B is doing. kind: highlight colour for B.
+  function S(o) { return Object.assign({ part: false, a: 'v1', b: 'v1', as: 'serving requests', bs: 'serving requests', link: 'replicating', bad: false }, o); }
+  var STEPS = [
+    { t: 'Two replicas, one value', x: 'Data is copied to two replicas, A and B, so either can answer reads. Both hold the value v1 and the network between them is healthy.', s: S({}), i: ['Healthy', 'Replicas can talk, so they stay in step.'] },
+    { t: 'A write replicates', x: 'A write sets the value to v2 on A, and A sends it to B over the link. B updates and both agree again. Notice this took a message and a wait: coordination is not free.', s: S({ a: 'v2', b: 'v2', link: 'replicating v2' }), i: ['Normal operation', 'Replicas coordinate over the network. That coordination is what costs latency later.'] },
+    { t: 'The network partitions', x: 'The link between A and B breaks. B is cut off. Both are still running and still hold v2, but neither can tell whether the other is alive. Partitions happen whether you like it or not.', s: S({ part: true, a: 'v2', b: 'v2', link: 'broken', bs: 'cannot reach A' }), i: ['Partition', 'You cannot opt out of partitions. The only choice is what each side does while it cannot talk.'] },
+    { t: 'A client writes to B', x: 'A client sends a write, v3, to B. B cannot check with A. What should it do? This is the CAP choice: refuse and stay consistent, or answer and risk disagreement.', s: S({ part: true, a: 'v2', b: 'v2', link: 'broken', bs: 'asked to write v3, deciding…' }), i: ['The choice', 'Consistency or availability: B cannot have both while partitioned.'] },
+    { t: 'Choose consistency (CP)', x: 'B refuses or times out rather than risk a stale or conflicting answer. A and B never disagree, but B is unavailable to that client for now. etcd, ZooKeeper, Spanner and HBase behave like this: the isolated side stops accepting writes.', s: S({ part: true, a: 'v2', b: 'v2', link: 'broken', bs: 'rejects the write', bad: true }), i: ['CP', 'Consistency kept, availability sacrificed on the isolated side.'] },
+    { t: 'Or choose availability (AP)', x: 'B accepts the write. The client is happy, but now A holds v2 and B holds v3: the replicas have diverged. Cassandra, Riak, CouchDB and DynamoDB with eventually consistent reads behave like this.', s: S({ part: true, a: 'v2', b: 'v3', link: 'broken', bs: 'accepts v3, may diverge', bad: true }), i: ['AP', 'Availability kept, consistency sacrificed. Answers can differ across the partition.'] },
+    { t: 'Healing the partition', x: 'When the network returns, a CP system has nothing to reconcile. An AP system has two versions of the truth and needs a conflict-resolution rule, such as last-write-wins or a CRDT, to merge them.', s: S({ a: 'v3', b: 'v3', link: 'merging versions', bs: 'reconciled' }), i: ['Recovery', 'AP systems pay later: they must resolve the conflicts the partition created.'] },
+    { t: 'PACELC: even when healthy', x: 'With no partition there is still a choice: Else, Latency or Consistency. Synchronous replication waits for B to confirm, so reads are consistent but every write costs a round trip. Asynchronous replication answers immediately, so it is faster but B may briefly be stale.', s: S({ a: 'v2', b: 'v2', link: 'replicating v2' }), i: ['Else: latency or consistency', 'This cost is paid on every request, not just during rare partitions, which is why PACELC is often the more useful framing.'] },
+    { t: 'Your turn', x: 'Switch the network between healthy and partitioned, and the priority between consistency and availability, and watch what B does.', free: true }
+  ];
+  var LAST = STEPS.length - 1, F, ctl;
+  function initFree() { F = { part: true, pref: 'cp' }; }
+  initFree();
+
+  function freeState() {
+    var p = F.part, cp = F.pref === 'cp';
+    return {
+      s: S({ part: p, a: p && !cp ? 'v2' : 'v2', b: p ? (cp ? 'v2' : 'v3') : 'v2', link: p ? 'broken' : 'replicating',
+             bs: !p ? 'replicating updates' : cp ? 'rejects / blocks the write' : 'accepts the write, may diverge', bad: p }),
+      i: !p ? ['No partition: PACELC still applies', 'Replicas can coordinate, but stronger consistency still adds communication and latency. Else, choose lower latency or stronger consistency?']
+            : cp ? ['Partition: consistency over availability', 'A node that cannot establish authoritative state rejects or delays the operation rather than risk conflicting answers. Availability is sacrificed.']
+                 : ['Partition: availability over consistency', 'The isolated replica keeps accepting operations, but answers can differ across the partition. Recovery needs conflict resolution.']
+    };
+  }
+  function card(x, title, sub, val, status, bad, hot) {
+    return '<rect class="node" x="' + x + '" y="40" width="220" height="130" rx="10" style="stroke:var(--' + (bad ? 'bad' : 'ok') + ');stroke-width:2.2"/>' +
+      '<text x="' + (x + 110) + '" y="64" text-anchor="middle" style="font-weight:700">' + title + '</text>' +
+      '<text class="m" x="' + (x + 110) + '" y="82" text-anchor="middle" style="font-size:11px">' + sub + '</text>' +
+      '<text x="' + (x + 110) + '" y="118" text-anchor="middle" style="font-size:22px;font-weight:700">' + val + '</text>' +
+      '<text x="' + (x + 110) + '" y="150" text-anchor="middle" style="font-size:12px;fill:var(--' + (bad ? 'bad' : 'muted') + ')">' + status + '</text>';
+  }
+  function draw(s) {
+    var h = card(40, 'Replica A', 'majority side', s.a, s.as, false) + card(460, 'Replica B', s.part ? 'isolated' : 'connected', s.b, s.bs, s.bad);
+    h += '<line x1="260" x2="460" y1="105" y2="105" stroke="var(--' + (s.part ? 'bad' : 'ok') + ')" stroke-width="3"' + (s.part ? ' stroke-dasharray="7 8"' : '') + '/>';
+    if (s.part) h += '<rect x="342" y="70" width="36" height="70" rx="4" fill="var(--bad)" fill-opacity="0.22"/><text x="360" y="58" text-anchor="middle" style="fill:var(--bad)">network break</text>';
+    else h += '<text class="m" x="360" y="92" text-anchor="middle" style="font-size:12px">' + s.link + '</text>';
+    $('svg').innerHTML = h;
+  }
+  function render(i, st) {
+    var d = st.free ? freeState() : st;
+    draw(d.s);
+    $('itl').textContent = d.i[0]; $('idesc').textContent = d.i[1];
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    $('healthy').classList.toggle('on', !F.part); $('partition').classList.toggle('on', F.part);
+    $('cp').classList.toggle('on', F.pref === 'cp'); $('ap').classList.toggle('on', F.pref === 'ap');
+  }
+  $('healthy').onclick = function () { F.part = false; ctl.render(); };
+  $('partition').onclick = function () { F.part = true; ctl.render(); };
+  $('cp').onclick = function () { F.pref = 'cp'; ctl.render(); };
+  $('ap').onclick = function () { F.pref = 'ap'; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var st = STEPS[ctl.index()], d = st.free ? freeState() : st;
+      return { i: ctl.index(), part: d.s.part, a: d.s.a, b: d.s.b, bs: d.s.bs, title: $('itl').textContent };
+    }
+  };
+})();
+</script>
+</body>
+</html>

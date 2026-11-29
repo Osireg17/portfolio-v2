@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CDN cache hit and miss</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 200" style="margin-top:8px" role="img" aria-label="A user, a CDN edge server, an origin shield and the origin, in a row">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="ue" d="M150 100H205" marker-end="url(#ar)"/>
+  <path class="edge" id="es" d="M345 100H400" marker-end="url(#ar)"/>
+  <path class="edge" id="so" d="M540 100H595" marker-end="url(#ar)"/>
+  <text class="m" id="l-ue" x="178" y="86" text-anchor="middle" style="font-size:11px"></text>
+  <text class="m" id="l-es" x="373" y="86" text-anchor="middle" style="font-size:11px"></text>
+  <text class="m" id="l-so" x="568" y="86" text-anchor="middle" style="font-size:11px"></text>
+  <g><rect class="node" x="10" y="60" width="140" height="80" rx="8"/><text x="80" y="86" text-anchor="middle">User</text><text class="m" id="t-u" x="80" y="108" text-anchor="middle" style="font-size:12px"></text></g>
+  <g><rect class="node" id="n-e" x="205" y="60" width="140" height="80" rx="8"/><text id="t-pop" x="275" y="82" text-anchor="middle" style="font-size:13px;font-weight:700"></text><text class="m" x="275" y="100" text-anchor="middle" style="font-size:11px">edge server</text><text id="t-e" x="275" y="123" text-anchor="middle" style="font-size:12px"></text></g>
+  <g><rect class="node" id="n-s" x="400" y="60" width="140" height="80" rx="8"/><text x="470" y="82" text-anchor="middle" style="font-size:13px;font-weight:700">Origin shield</text><text class="m" x="470" y="100" text-anchor="middle" style="font-size:11px">parent cache</text><text id="t-s" x="470" y="123" text-anchor="middle" style="font-size:12px"></text></g>
+  <g><rect class="node" x="595" y="60" width="115" height="80" rx="8"/><text x="652" y="86" text-anchor="middle" style="font-size:13px;font-weight:700">Origin</text><text class="m" id="t-o" x="652" y="108" text-anchor="middle" style="font-size:12px"></text></g>
+  <text class="m" x="360" y="180" text-anchor="middle" style="font-size:11px">Origin in US East. Direct round trip: London 80 ms, New York 20 ms, Lagos 226 ms.</text>
+</svg>
+<div class="msg" id="msg" style="min-height:2.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-r="London">London</button>
+    <button class="btn" data-r="New York">New York</button>
+    <button class="btn" data-r="Lagos">Lagos</button>
+    <button class="btn primary" id="req">Request image.png</button>
+    <button class="btn" id="purge">Purge all</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Round trips: user to edge 10 ms; the shield sits next to the origin (6 ms).</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var DIRECT = { 'London': 80, 'New York': 20, 'Lagos': 226 };
+  function es(r) { return DIRECT[r] - 6; }
+  function S(o) { return Object.assign({ ue: '', es: '', so: '', lue: '', les: '', lso: '', pop: 'Lagos PoP', u: '', e: 'empty', s: 'empty', o: 'has image.png', msg: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Cold caches', x: 'A pull CDN starts empty. Users in Lagos, London and New York all use the CDN domain, and each gets sent to a nearby edge server. Behind the edges sits an origin shield (a parent cache), then the origin.', s: S({ msg: 'Nothing is cached yet.' }) },
+    { t: 'User A asks the nearest edge', x: 'A user in Lagos requests image.png. The routing system sends them to the Lagos edge. The edge looks in its cache and finds nothing: a cache miss.', s: S({ ue: 'on', lue: 'GET image.png', u: 'waiting…', e: 'MISS', msg: 'Edge: miss. It must go upstream.', tone: 'bad' }) },
+    { t: 'The edge asks the shield', x: 'On a miss the edge asks its parent cache, not the origin. The shield is also empty, so that is a second miss.', s: S({ ue: 'on', es: 'on', lue: 'GET', les: 'GET', u: 'waiting…', e: 'MISS', s: 'MISS', msg: 'Shield: miss too.', tone: 'bad' }) },
+    { t: 'The shield asks the origin', x: 'Only now does the request reach the origin, which serves the image with a TTL (say 60 seconds).', s: S({ ue: 'on', es: 'on', so: 'on', lue: 'GET', les: 'GET', lso: 'GET', u: 'waiting…', e: 'MISS', s: 'MISS', o: 'serves image', msg: 'The origin does the work once.', tone: '' }) },
+    { t: 'The response fills both caches', x: 'The image flows back, and the shield and the edge each keep a copy until the TTL expires. This cold miss is slightly slower than going direct, because of the extra hops.', s: S({ ue: 'ok', es: 'ok', so: 'ok', lue: 'image', les: 'image + TTL', lso: 'image + TTL', u: 'got image', e: 'cached', s: 'cached', o: 'served 1 request', msg: 'Cold miss: 10 + 220 + 6 = 236 ms for the Lagos user (direct would be 226 ms).', tone: 'bad' }) },
+    { t: 'User B hits the edge', x: 'Another Lagos user requests the same image. The edge has it and answers straight away. Nothing goes upstream, so the origin never sees the request.', s: S({ ue: 'ok', lue: 'image', u: 'got image', e: 'HIT', s: 'cached', o: 'served 1 request', msg: 'Edge hit: 10 ms instead of 226 ms. Origin load: still 1 request.', tone: 'ok' }) },
+    { t: 'User C in London: edge miss, shield hit', x: 'London has its own edge, and it is empty. It asks the shield, which already holds the image because of user A. The origin is still not contacted.', s: S({ ue: 'ok', es: 'ok', lue: 'image', les: 'image', pop: 'London PoP', u: 'got image', e: 'cached', s: 'HIT', o: 'served 1 request', msg: 'Shield hit: 10 + 74 = 84 ms (direct 80 ms). Many edges missing at once become one origin request.', tone: 'ok' }) },
+    { t: 'The TTL expires', x: 'After the TTL the cached copy is stale. The edge does not just throw it away: it revalidates with an If-None-Match header carrying the ETag. If the image is unchanged, the origin replies 304 Not Modified with no body, and the cached copy is fresh again.', s: S({ ue: 'on', es: 'on', so: 'on', lue: 'GET', les: 'If-None-Match', lso: 'If-None-Match', u: 'waiting…', e: 'expired', s: 'expired', o: 'replies 304', msg: 'Revalidation is cheap: a tiny request and a tiny 304, not the whole image.', tone: '' }) },
+    { t: 'Your turn', x: 'Pick a region and request the image. Watch which layer answers and what it costs. Try each region twice, then Purge all and repeat.', free: true, s: null }
+  ];
+  var F;
+  function initFree() { F = { r: 'Lagos', edge: { 'London': false, 'New York': false, 'Lagos': false }, shield: false, last: null, msg: 'Choose a region, then request the image.', tone: '', ue: '', es: '', so: '', lue: '', les: '', lso: '', u: '' }; }
+  initFree();
+  var ctl;
+  function render(i, st) {
+    var s, k, all = $('svg').querySelectorAll('.edge');
+    if (st.free) {
+      s = S({ ue: F.ue, es: F.es, so: F.so, lue: F.lue, les: F.les, lso: F.lso, pop: F.r + ' PoP', u: F.u, e: F.edge[F.r] ? 'cached' : 'empty', s: F.shield ? 'cached' : 'empty', msg: F.msg, tone: F.tone });
+    } else s = st.s;
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    if (s.ue) $('ue').classList.add(s.ue); if (s.es) $('es').classList.add(s.es); if (s.so) $('so').classList.add(s.so);
+    $('l-ue').textContent = s.lue; $('l-es').textContent = s.les; $('l-so').textContent = s.lso;
+    $('t-pop').textContent = s.pop; $('t-u').textContent = s.u; $('t-e').textContent = s.e; $('t-s').textContent = s.s; $('t-o').textContent = s.o;
+    $('msg').className = 'msg ' + s.tone; $('msg').textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-r]'), function (b) { b.classList.toggle('on', b.getAttribute('data-r') === F.r); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-r]'), function (b) {
+    b.onclick = function () { F.r = b.getAttribute('data-r'); F.ue = F.es = F.so = F.lue = F.les = F.lso = F.u = ''; F.msg = 'Region: ' + F.r + '. Request the image.'; F.tone = ''; ctl.render(); };
+  });
+  $('req').onclick = function () {
+    var r = F.r, d = DIRECT[r], ms;
+    F.ue = F.es = F.so = F.lue = F.les = F.lso = ''; F.u = 'got image';
+    if (F.edge[r]) {
+      ms = 10; F.ue = 'ok'; F.lue = 'HIT';
+      F.msg = 'Edge hit: ' + ms + ' ms (direct to origin: ' + d + ' ms). The origin saw nothing.'; F.tone = 'ok';
+    } else if (F.shield) {
+      ms = 10 + es(r); F.ue = 'ok'; F.es = 'ok'; F.lue = 'image'; F.les = 'HIT';
+      F.edge[r] = true;
+      F.msg = 'Edge miss, shield hit: ' + ms + ' ms (direct: ' + d + ' ms). The origin saw nothing.'; F.tone = 'ok';
+    } else {
+      ms = 10 + es(r) + 6; F.ue = F.es = F.so = 'ok'; F.lue = 'image'; F.les = 'image'; F.lso = 'image';
+      F.edge[r] = true; F.shield = true;
+      F.msg = 'Cold miss all the way to the origin: ' + ms + ' ms (direct: ' + d + ' ms). Both caches now hold the image.'; F.tone = 'bad';
+    }
+    F.last = ms;
+    ctl.render();
+  };
+  $('purge').onclick = function () {
+    F.edge = { 'London': false, 'New York': false, 'Lagos': false }; F.shield = false;
+    F.ue = F.es = F.so = F.lue = F.les = F.lso = F.u = '';
+    F.msg = 'Purged: every cache is empty again.'; F.tone = ''; ctl.render();
+  };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), pop: $('t-pop').textContent, e: $('t-e').textContent, s: $('t-s').textContent, o: $('t-o').textContent, ue: $('ue').getAttribute('class'), es: $('es').getAttribute('class'), so: $('so').getAttribute('class'), msg: $('msg').textContent, tone: $('msg').className, free: $('free').style.display, last: F.last }; } };
+})();
+</script>
+</body>
+</html>

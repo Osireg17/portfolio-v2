@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Load balancing algorithms</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+  .srv { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 8px 10px; min-height: 120px; }
+  .srv.down { border-color: var(--bad); border-style: dashed; }
+  .srv h4 { margin: 0; font-size: 14px; }
+  .srv .n { font-size: 12px; color: var(--muted); margin: 2px 0 6px; }
+  .srv .n b { font-size: 18px; color: var(--text); }
+  .srv.hit { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .srv .old { font-size: 12px; color: var(--muted); min-height: 1.3em; }
+  .srv .chips { min-height: 28px; }
+  .algo { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .algo b { color: var(--text); }
+  @media (max-width: 460px) { .grid { grid-template-columns: 1fr; } .srv { min-height: 0; } }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="algo" id="algo"></div>
+<div class="grid" id="grid"></div>
+<div class="msg" id="msg" style="min-height:2.6em;margin-top:8px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-a="rr">Round robin</button>
+    <button class="btn" data-a="lc">Least connections</button>
+    <button class="btn" data-a="hash">Hash on client</button>
+    <button class="btn primary" data-c="A">Send from A</button>
+    <button class="btn primary" data-c="B">Send from B</button>
+    <button class="btn primary" data-c="C">Send from C</button>
+    <button class="btn" id="old">Add old load</button>
+    <button class="btn" data-x="0">Fail S1</button>
+    <button class="btn" data-x="1">Fail S2</button>
+    <button class="btn" data-x="2">Fail S3</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Every request here opens a long-lived connection that stays open.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NAMES = { rr: 'Round robin', lc: 'Least connections', hash: 'Hash on client' };
+  var IDS = { A: 0, B: 1, C: 2 };
+
+  function fresh(algo) {
+    return { algo: algo || 'rr', rr: 0, count: 0, msg: '', hit: -1, s: [0, 1, 2].map(function () { return { n: 0, old: 0, down: false, list: [] }; }) };
+  }
+  function healthy(m) { var h = []; m.s.forEach(function (s, i) { if (!s.down) h.push(i); }); return h; }
+  function send(m, c) {
+    var h = healthy(m), pick = -1, why = '', k, best;
+    if (!h.length) { m.msg = 'No healthy server. The request fails.'; m.hit = -1; return; }
+    if (m.algo === 'rr') {
+      for (k = 0; k < 3; k++) { var j = (m.rr + k) % 3; if (!m.s[j].down) { pick = j; break; } }
+      m.rr = (pick + 1) % 3; why = 'next in turn';
+    } else if (m.algo === 'lc') {
+      best = Infinity;
+      h.forEach(function (i) { if (m.s[i].n < best) { best = m.s[i].n; pick = i; } });
+      why = 'fewest open connections (' + best + ')';
+    } else {
+      pick = h[IDS[c] % h.length]; why = 'hash of client ' + c + ' over ' + h.length + ' healthy servers';
+    }
+    m.count++;
+    m.s[pick].n++; m.s[pick].list.push(m.algo === 'hash' ? c : '#' + m.count);
+    m.hit = pick;
+    m.msg = 'Request from ' + c + ' goes to S' + (pick + 1) + ': ' + why + '.';
+  }
+  function build(acts) {
+    var m = fresh(), k;
+    for (k = 0; k < acts.length; k++) {
+      var a = acts[k];
+      if (a.algo) m.algo = a.algo;
+      else if (a.old) { m.s[0].n += 4; m.s[0].old += 4; m.s[1].n += 4; m.s[1].old += 4; }
+      else if (a.fail !== undefined) { toggle(m, a.fail); }
+      else if (a.send) send(m, a.send);
+    }
+    return m;
+  }
+  function toggle(m, i) {
+    var s = m.s[i];
+    s.down = !s.down;
+    if (s.down) { s.n = 0; s.old = 0; s.list = []; m.msg = 'S' + (i + 1) + ' failed its health check. Its connections are dropped and it gets no traffic.'; }
+    else m.msg = 'S' + (i + 1) + ' is back.';
+    m.hit = -1;
+  }
+  function S(acts, msg) { return { acts: acts, msg: msg }; }
+  var STEPS = [
+    { t: 'Three servers, one balancer', x: 'A load balancer must pick a server for every new connection. These connections are long-lived (think WebSockets), so each one stays open and counts against its server.', st: S([], 'Nothing sent yet.') },
+    { t: 'Round robin: next in turn', x: 'The simplest algorithm. Three requests arrive and each server gets one. With similar servers and short requests this is a fine default.', st: S([{ algo: 'rr' }, { send: 'A' }, { send: 'B' }, { send: 'C' }], 'Even spread: one connection each.') },
+    { t: 'Round robin with old connections', x: 'Now S1 and S2 already hold four long-lived connections each and S3 is brand new. Round robin ignores that and still deals out one request per server.', st: S([{ algo: 'rr' }, { old: 1 }, { send: 'A' }, { send: 'B' }, { send: 'C' }], 'S1 and S2 stay at 5 while S3 has only 1. The old servers remain overloaded.') },
+    { t: 'Least connections', x: 'Same starting load, but the balancer sends each request to the server with the fewest open connections. S3 absorbs all three until it catches up.', st: S([{ algo: 'lc' }, { old: 1 }, { send: 'A' }, { send: 'B' }, { send: 'C' }], 'Result: 4, 4 and 3. Use this in front of WebSockets and SSE.') },
+    { t: 'Health checks remove a dead server', x: 'S2 fails its health check. The balancer stops sending it traffic and its connections are dropped. The next three requests go only to S1 and S3.', st: S([{ algo: 'lc' }, { send: 'A' }, { send: 'B' }, { send: 'C' }, { fail: 1 }, { send: 'A' }, { send: 'B' }, { send: 'C' }], 'S2 is skipped. Keep health checks shallow so a database blip does not mark every server down.') },
+    { t: 'Hashing and sticky sessions', x: 'Hashing the client sends the same client to the same server every time. That gives affinity for in-memory sessions, but a chatty client such as A piles load onto one server.', st: S([{ algo: 'hash' }, { send: 'A' }, { send: 'B' }, { send: 'A' }, { send: 'C' }, { send: 'A' }], 'A sent three requests and all landed on S1. Sticky sessions unbalance load.') },
+    { t: 'A server fails under hashing', x: 'Now S2 fails and the same clients send again. The hash is taken over two servers instead of three, so B and C may move. Their in-memory sessions are lost. Consistent hashing moves far fewer keys; shared session state avoids the problem.', st: S([{ algo: 'hash' }, { fail: 1 }, { send: 'A' }, { send: 'B' }, { send: 'C' }], 'A stays on S1, B moves to S3 and C moves to S1. Sticky users are hit when a server is lost.') },
+    { t: 'Your turn', x: 'Pick an algorithm, add old load to S1 and S2, fail a server, and send requests from clients A, B and C. Compare round robin, least connections and hashing.', free: true }
+  ];
+  var F = build([]);
+  function initFree() { F = build([]); }
+
+  function drawGrid(m) {
+    var h = '';
+    m.s.forEach(function (s, i) {
+      var chips = s.list.map(function (l) { return '<span class="chip ok">' + l + '</span>'; }).join('');
+      h += '<div class="srv' + (s.down ? ' down' : '') + (m.hit === i ? ' hit' : '') + '"><h4>S' + (i + 1) + (s.down ? ' <span class="bad">down</span>' : '') + '</h4>' +
+        '<div class="n">open connections <b>' + s.n + '</b></div>' +
+        '<div class="old">' + (s.old ? '+ ' + s.old + ' older connections' : '') + '</div>' +
+        '<div class="chips">' + chips + '</div></div>';
+    });
+    $('grid').innerHTML = h;
+  }
+  function render(i, st) {
+    var m, msg, tone;
+    if (st.free) { m = F; msg = m.msg || 'Send a request to begin.'; tone = ''; }
+    else { m = build(st.st.acts); msg = st.st.msg; tone = ''; }
+    $('algo').innerHTML = 'Algorithm: <b>' + NAMES[m.algo] + '</b>';
+    drawGrid(m);
+    $('msg').className = 'msg ' + tone; $('msg').textContent = msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-a]'), function (b) { b.classList.toggle('on', b.getAttribute('data-a') === F.algo); });
+    Array.prototype.forEach.call(document.querySelectorAll('#free [data-x]'), function (b) { var k = +b.getAttribute('data-x'); b.classList.toggle('on', F.s[k].down); b.textContent = (F.s[k].down ? 'Recover S' : 'Fail S') + (k + 1); });
+  }
+  var ctl;
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-a]'), function (b) { b.onclick = function () { F.algo = b.getAttribute('data-a'); F.msg = 'Algorithm: ' + NAMES[F.algo] + '.'; F.hit = -1; ctl.render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-c]'), function (b) { b.onclick = function () { send(F, b.getAttribute('data-c')); ctl.render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('#free [data-x]'), function (b) { b.onclick = function () { toggle(F, +b.getAttribute('data-x')); ctl.render(); }; });
+  $('old').onclick = function () { F.s[0].n += 4; F.s[0].old += 4; F.s[1].n += 4; F.s[1].old += 4; F.msg = 'S1 and S2 now hold four older long-lived connections each.'; F.hit = -1; ctl.render(); };
+  $('reset').onclick = function () { var a = F.algo; initFree(); F.algo = a; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { var m = ctl.index() === STEPS.length - 1 ? F : build(STEPS[ctl.index()].st.acts); return { i: ctl.index(), n: m.s.map(function (s) { return s.n; }), down: m.s.map(function (s) { return s.down; }), algo: m.algo, msg: $('msg').textContent, free: $('free').style.display }; } };
+})();
+</script>
+</body>
+</html>

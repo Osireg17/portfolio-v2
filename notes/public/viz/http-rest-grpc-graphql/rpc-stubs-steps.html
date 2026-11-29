@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How an RPC call works, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 200" style="margin-top:8px" role="img" aria-label="Client code, client stub, server stub and server code exchanging a request and a reply">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <rect x="300" y="30" width="120" height="130" rx="8" fill="none" stroke="var(--border)" stroke-dasharray="6 5"/>
+  <text class="m" x="360" y="46" text-anchor="middle" style="font-size:11px">network</text>
+  <path class="edge" id="f1" d="M125 90H175" marker-end="url(#ar)"/>
+  <path class="edge" id="b1" d="M175 112H125" marker-end="url(#ar)"/>
+  <path class="edge" id="f2" d="M295 90H425" marker-end="url(#ar)"/>
+  <path class="edge" id="b2" d="M425 112H295" marker-end="url(#ar)"/>
+  <path class="edge" id="f3" d="M545 90H595" marker-end="url(#ar)"/>
+  <path class="edge" id="b3" d="M595 112H545" marker-end="url(#ar)"/>
+  <g><rect class="node" x="5" y="70" width="120" height="62" rx="8"/><text x="65" y="97" text-anchor="middle">Client code</text><text class="m" x="65" y="114" text-anchor="middle" style="font-size:10px">getUser(42)</text></g>
+  <g><rect class="node" x="175" y="70" width="120" height="62" rx="8"/><text x="235" y="97" text-anchor="middle">Client stub</text></g>
+  <g><rect class="node" x="425" y="70" width="120" height="62" rx="8"/><text x="485" y="97" text-anchor="middle">Server stub</text></g>
+  <g><rect class="node" x="595" y="70" width="120" height="62" rx="8"/><text x="655" y="97" text-anchor="middle">Server code</text><text class="m" x="655" y="114" text-anchor="middle" style="font-size:10px">getUser(id)</text></g>
+  <text class="m" id="t-cs" x="235" y="152" text-anchor="middle" style="font-size:11px"></text>
+  <text class="m" id="t-ss" x="485" y="152" text-anchor="middle" style="font-size:11px"></text>
+  <text class="m" id="t-sc" x="655" y="152" text-anchor="middle" style="font-size:11px"></text>
+  <text class="m" id="t-net" x="360" y="186" text-anchor="middle" style="font-size:11px"></text>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The caller thinks it is making a local call.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  function S(o) { return Object.assign({ e: [], cs: '', ss: '', sc: '', net: '', msg: '', bad: false }, o); }
+  var STEPS = [
+    { t: 'It looks like a local call', x: 'The client code calls getUser(42). The client stub has exactly the same signature as the real procedure, so as far as the caller can tell, this is an ordinary function call.', s: S({ e: [['f1', 'on']], cs: 'same signature as getUser' }) },
+    { t: 'The client stub marshals', x: 'The stub cannot just pass a pointer: the server is on another machine with different memory. It marshals the arguments into a machine-independent message and blocks the caller until the reply comes.', s: S({ e: [['f1', 'ok']], cs: 'marshals args into a message' }) },
+    { t: 'The message crosses the network', x: 'The request message travels to the server. This is the part that is not local: orders of magnitude slower than a function call, and it can be lost or delayed.', s: S({ e: [['f1', 'ok'], ['f2', 'on']], cs: 'caller is blocked', net: 'request message in flight' }) },
+    { t: 'The server stub unmarshals', x: 'The server stub receives the message and unmarshals it back into arguments.', s: S({ e: [['f1', 'ok'], ['f2', 'ok']], ss: 'unmarshals the message' }) },
+    { t: 'The real procedure runs locally', x: 'The server stub calls the real getUser(42) as an ordinary local call. The server code never knows it was invoked remotely.', s: S({ e: [['f1', 'ok'], ['f2', 'ok'], ['f3', 'on']], ss: 'calls the real procedure', sc: 'runs getUser(42)' }) },
+    { t: 'The result comes back the same way', x: 'The result is marshalled by the server stub, sent over the network, unmarshalled by the client stub and returned to the caller as a normal return value.', s: S({ e: [['b3', 'ok'], ['b2', 'ok'], ['b1', 'ok']], cs: 'unmarshals, returns the value', ss: 'marshals the result', net: 'reply message in flight' }) },
+    { t: 'It is never really local', x: 'No shared memory means data must be copied. Different machines mean a neutral format on every call. The network makes it slow, so many small calls in a loop are ruinous. And either side can fail independently, so the caller may not know whether the work happened. Make remote calls look remote.', s: S({ e: [['f2', 'bad'], ['b2', 'bad']], net: 'latency, loss, failure', msg: 'A remote call is not a function call.', bad: true }) }
+  ];
+  var ctl;
+  function render(i, st) {
+    var s = st.s, all = svg.querySelectorAll('.edge'), k;
+    for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    s.e.forEach(function (e) { $(e[0]).classList.add(e[1]); });
+    $('t-cs').textContent = s.cs; $('t-ss').textContent = s.ss; $('t-sc').textContent = s.sc; $('t-net').textContent = s.net;
+    $('msg').className = 'msg ' + (s.bad ? 'bad' : ''); $('msg').textContent = s.msg;
+  }
+  ctl = VizSteps.mount({ steps: STEPS, render: render });
+  window.__viz = { go: ctl.go, state: function () {
+    var lit = {}; svg.querySelectorAll('.edge').forEach(function (e) { ['on', 'ok', 'bad'].forEach(function (c) { if (e.classList.contains(c)) lit[e.id] = c; }); });
+    return { i: ctl.index(), lit: lit, cs: $('t-cs').textContent, ss: $('t-ss').textContent, net: $('t-net').textContent, msg: $('msg').textContent };
+  } };
+})();
+</script>
+</body>
+</html>

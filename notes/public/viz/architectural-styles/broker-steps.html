@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The broker pattern, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 290" style="margin-top:8px" role="img" aria-label="A client talking to three servers through a broker">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" id="ec" d="M360 66V118" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="s1" d="M160 168L120 224" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="s2" d="M360 168V224" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <path class="edge" id="s3" d="M560 168L600 224" marker-start="url(#ar)" marker-end="url(#ar)"/>
+  <g id="n-client"><rect class="node" x="300" y="14" width="120" height="50" rx="8"/><text x="360" y="44" text-anchor="middle">Client</text></g>
+  <g id="n-broker"><rect class="node" x="60" y="120" width="600" height="48" rx="8"/><text id="bt" x="360" y="150" text-anchor="middle">Broker</text></g>
+  <g id="n-s1"><rect class="node" x="50" y="226" width="140" height="48" rx="8"/><text x="120" y="255" text-anchor="middle">Server 1</text></g>
+  <g id="n-s2"><rect class="node" x="290" y="226" width="140" height="48" rx="8"/><text x="360" y="255" text-anchor="middle">Server 2</text></g>
+  <g id="n-s3"><rect class="node" x="530" y="226" width="140" height="48" rx="8"/><text x="600" y="255" text-anchor="middle">Server 3</text></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn primary" id="send">Send request</button>
+    <button class="btn" data-f="1">Fail server 1</button>
+    <button class="btn" data-f="2">Fail server 2</button>
+    <button class="btn" data-f="3">Fail server 3</button>
+    <button class="btn" id="fb">Fail the broker</button>
+    <button class="btn" id="rep">Replicate broker</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The client never needs to know where a server is.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var svg = $('svg');
+  function S(o) { return Object.assign({ down: [], brokerDown: false, repl: false, hit: 0, ec: '', msg: '' }, o); }
+  var STEPS = [
+    { t: 'A client needs a service', x: 'A client wants some work done, and there are several servers that can do it. The client does not know which servers exist or where they are. In between sits a broker.', s: S({}) },
+    { t: 'Ask the broker', x: 'The client sends its request to the broker, not to any particular server.', s: S({ ec: 'on' }) },
+    { t: 'The broker locates a server', x: 'The broker knows which servers are available and where. It picks one, here Server 3, and forwards the request to it.', s: S({ ec: 'on', hit: 3 }) },
+    { t: 'The reply comes back', x: 'The server answers via the broker and the client gets its response. The client talked to one address and never learned where the work happened.', s: S({ ec: 'ok', hit: 3 }) },
+    { t: 'Location transparency', x: 'Now Server 3 dies. The client does exactly the same thing, but the broker routes the request to Server 2 instead. Servers can move, fail or be replaced without the client changing: that is location transparency.', s: S({ down: [3], ec: 'ok', hit: 2 }) },
+    { t: 'The cost', x: 'The broker adds a hop to every request, and it is now a single point of failure, so it must be replicated. Message brokers, API gateways and service registries are all brokers.', s: S({ down: [3], ec: 'bad', brokerDown: true, msg: 'Broker down: the client cannot reach any server.' }) },
+    { t: 'Your turn', x: 'Send requests, fail servers, and try failing the broker. Then replicate the broker and see what changes.', free: true, s: null }
+  ];
+  var LAST = STEPS.length - 1, F, ctl;
+  function initFree() { F = S({}); }
+  initFree();
+
+  function route(s) { // first healthy server, preferring the order 1, 2, 3
+    if (s.brokerDown && !s.repl) return 0;
+    for (var k = 1; k <= 3; k++) if (s.down.indexOf(k) < 0) return k;
+    return -1;
+  }
+  function render(i, st) {
+    var s = st.free ? F : st.s, k, m = $('msg');
+    var all = svg.querySelectorAll('.edge'); for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    if (s.ec) svg.querySelector('#ec').classList.add(s.ec);
+    if (s.hit > 0) svg.querySelector('#s' + s.hit).classList.add(s.ec === 'ok' ? 'ok' : 'on');
+    [1, 2, 3].forEach(function (n) {
+      var r = svg.querySelector('#n-s' + n + ' .node'), dead = s.down.indexOf(n) >= 0;
+      r.style.stroke = dead ? 'var(--bad)' : ''; r.style.opacity = dead ? '0.5' : '';
+      svg.querySelector('#n-s' + n + ' text').textContent = 'Server ' + n + (dead ? ' (down)' : '');
+    });
+    var br = svg.querySelector('#n-broker .node'), dead = s.brokerDown && !s.repl;
+    br.style.stroke = dead ? 'var(--bad)' : 'var(--accent)'; br.style.strokeWidth = '2';
+    $('bt').textContent = 'Broker' + (s.repl ? ' (replicated)' : '') + (s.brokerDown ? (s.repl ? ': one replica down' : ' (down)') : '');
+    m.className = 'msg ' + (s.msg && /down/i.test(s.msg) && !/served/.test(s.msg) ? 'bad' : (s.msg ? 'ok' : ''));
+    m.textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  $('send').onclick = function () {
+    var r = route(F), all = svg.querySelectorAll('.edge'), k; for (k = 0; k < all.length; k++) all[k].classList.remove('on', 'ok', 'bad');
+    F.ec = ''; F.hit = 0;
+    if (r === 0) { F.ec = 'bad'; F.msg = 'Broker down: the client cannot reach any server.'; }
+    else if (r === -1) { F.ec = 'on'; F.msg = 'Broker is up but every server is down: the request fails.'; }
+    else { F.ec = 'ok'; F.hit = r; F.msg = 'Request served by Server ' + r + ' via the broker.'; }
+    ctl.render();
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-f]'), function (b) {
+    b.onclick = function () { var n = +b.getAttribute('data-f'), at = F.down.indexOf(n); if (at < 0) F.down.push(n); else F.down.splice(at, 1); ctl.render(); };
+  });
+  $('fb').onclick = function () { F.brokerDown = !F.brokerDown; ctl.render(); };
+  $('rep').onclick = function () { F.repl = !F.repl; ctl.render(); };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = {
+    go: ctl.go,
+    state: function () {
+      var lit = {}; svg.querySelectorAll('.edge').forEach(function (e) { ['on', 'ok', 'bad'].forEach(function (c) { if (e.classList.contains(c)) lit[e.id] = c; }); });
+      return { i: ctl.index(), lit: lit, msg: $('msg').textContent, broker: $('bt').textContent, s3: svg.querySelector('#n-s3 text').textContent };
+    }
+  };
+})();
+</script>
+</body>
+</html>
