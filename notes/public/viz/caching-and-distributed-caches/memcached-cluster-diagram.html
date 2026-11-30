@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A client hashing keys across a Memcached cluster</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 212" role="img" aria-label="A client hashing keys across a Memcached cluster"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="300" y="6" width="120" height="40" rx="8"/><text class="" x="360.0" y="30.0" text-anchor="middle" style="font-size:12px;">Client process</text><rect x="60" y="110" width="600" height="70" rx="8" fill="none" stroke="var(--border)" stroke-dasharray="5 4"/><text class="m" x="68" y="124" text-anchor="start" style="font-size:10px;">Memcached cluster</text><rect class="node" x="80" y="130" width="60" height="40" rx="8"/><text class="" x="110.0" y="154.0" text-anchor="middle" style="font-size:12px;">M</text><path class="edge" style="opacity:.8;" d="M360 46L110 130" marker-end="url(#ar)"/><rect class="node" x="200" y="130" width="60" height="40" rx="8"/><text class="" x="230.0" y="154.0" text-anchor="middle" style="font-size:12px;">M</text><path class="edge" style="opacity:.8;" d="M360 46L230 130" marker-end="url(#ar)"/><rect class="node" x="320" y="130" width="60" height="40" rx="8"/><text class="" x="350.0" y="154.0" text-anchor="middle" style="font-size:12px;">M</text><path class="edge" style="opacity:.8;" d="M360 46L350 130" marker-end="url(#ar)"/><rect class="node" x="440" y="130" width="60" height="40" rx="8"/><text class="" x="470.0" y="154.0" text-anchor="middle" style="font-size:12px;">M</text><path class="edge" style="opacity:.8;" d="M360 46L470 130" marker-end="url(#ar)"/><rect class="node" x="560" y="130" width="60" height="40" rx="8"/><text class="" x="590.0" y="154.0" text-anchor="middle" style="font-size:12px;">M</text><path class="edge" style="opacity:.8;" d="M360 46L590 130" marker-end="url(#ar)"/><text class="m" x="30" y="30" text-anchor="start" style="font-size:11px;">the client hashes the key</text><text class="m" x="30" y="46" text-anchor="start" style="font-size:11px;">to pick a server</text><text class="m" x="360" y="200" text-anchor="middle" style="font-size:11px;">scale horizontally by adding servers</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

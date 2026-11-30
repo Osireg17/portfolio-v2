@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sloppy quorum and hinted handoff, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 260" style="margin-top:8px" role="img" aria-label="Three home replicas and a stand-in node">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:2.4em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-f="B">Fail node B</button>
+    <button class="btn" data-f="C">Fail node C</button>
+    <button class="btn" id="sloppy">Sloppy quorum: off</button>
+    <button class="btn primary" id="write">Write key K (w = 2)</button>
+    <button class="btn" id="read">Read key K from B and C (r = 2)</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">n = 3 home replicas (A, B, C) for key K, w = 2, r = 2. D is a healthy node outside the home set.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g'), X = { A: 80, B: 250, C: 420, D: 610 };
+  // nodes: up flag, data: 'K=v1' or '', hint: 'for B' or ''
+  function S(o) { return Object.assign({ up: { A: true, B: true, C: true, D: true }, data: { A: '', B: '', C: '', D: '' }, hint: '', sloppy: false, edges: {}, note: '', tone: '' }, o); }
+  function nodes(downs, data, hint) { var up = { A: true, B: true, C: true, D: true }; (downs || []).forEach(function (d) { up[d] = false; }); return { up: up, data: Object.assign({ A: '', B: '', C: '', D: '' }, data || {}), hint: hint || '' }; }
+  var STEPS = [
+    { t: 'Key K lives on three home nodes', x: 'With n = 3, key K is stored on nodes A, B and C, and a write needs w = 2 acknowledgements. D is a healthy node that does not normally hold K.', s: S(Object.assign(nodes([], {}), {})) },
+    { t: 'A network fault cuts the client off', x: 'A fault leaves the client able to reach only A and D. Nodes B and C are perfectly healthy, but unreachable from here. (They could equally be down.)', s: S(Object.assign(nodes(['B', 'C'], {}), { note: 'Only 1 of the 3 home nodes is reachable.', tone: 'bad' })) },
+    { t: 'A strict quorum fails the write', x: 'The write needs 2 home-node acks but only A answers. With a strict quorum the write is rejected, even though the cluster has plenty of healthy nodes.', s: S(Object.assign(nodes(['B', 'C'], {}), { edges: { A: 'ok' }, note: 'Write rejected: 1 ack, need 2.', tone: 'bad' })) },
+    { t: 'A sloppy quorum accepts the write anyway', x: 'A sloppy quorum takes the write on any w reachable nodes, even outside the home set. A stores K, and D stands in for the missing replica: it stores K with a hint saying "this belongs to B".', s: S(Object.assign(nodes(['B', 'C'], { A: 'K = v1', D: 'K = v1' }, 'for B'), { sloppy: true, edges: { A: 'ok', D: 'ok' }, note: 'Write accepted: 2 acks (A and D).', tone: 'ok' })) },
+    { t: 'The catch: a read may miss the write', x: 'Now a reader asks home nodes B and C (r = 2) once they are reachable. Neither has K yet, because the write went to D. w + r > n no longer guarantees the read overlaps the write. A sloppy quorum protects durability, not consistency.', s: S(Object.assign(nodes([], { A: 'K = v1', D: 'K = v1' }, 'for B'), { sloppy: true, edges: { B: 'bad', C: 'bad' }, note: 'Stale read: B and C return nothing for K.', tone: 'bad' })) },
+    { t: 'The failed node returns: hinted handoff', x: 'Node B is reachable again. D notices and forwards the hinted write to B, then deletes its copy. Hints can expire or be lost, so this only covers temporary failures. Anti-entropy handles the rest.', s: S(Object.assign(nodes([], { A: 'K = v1', B: 'K = v1' }, ''), { sloppy: true, edges: { B: 'ok' }, note: 'D handed K to B and dropped the hint.', tone: 'ok' })) },
+    { t: 'Your turn', x: 'Fail B and C, try a write with and without a sloppy quorum, then bring them back. Notice when a read finds the value and when it does not.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = S({}); }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill, anchor) { var e = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  var COL = { ok: 'var(--ok)', bad: 'var(--bad)' };
+  function render(i, st) {
+    var s = st.free ? F : st.s;
+    g.textContent = '';
+    el('rect', { x: 40, y: 22, width: 440, height: 160, rx: 12, fill: 'none', stroke: 'var(--border)', 'stroke-dasharray': '5 4' }, g); txt(54, 40, 'Home nodes for key K', 11, 'm', 0, null, 'start');
+    el('rect', { class: 'node hot', x: 280, y: 214, width: 120, height: 36, rx: 8, opacity: 0 }, g);
+    ['A', 'B', 'C', 'D'].forEach(function (n) {
+      var down = !s.up[n], y = n === 'D' ? 70 : 70, home = n !== 'D';
+      el('rect', { class: 'node', x: X[n] - 60, y: 62, width: 120, height: 90, rx: 8, style: 'stroke:' + (down ? 'var(--bad)' : s.edges[n] ? COL[s.edges[n]] : '') + ';stroke-dasharray:' + (down ? '5 4' : '') + ';opacity:' + (down ? 0.6 : 1) + ';stroke-width:' + (s.edges[n] ? 3 : 1.5) }, g);
+      txt(X[n], 86, 'Node ' + n + (home ? '' : ' (stand-in)'), 12, '', 700, down ? 'var(--bad)' : null);
+      txt(X[n], 108, down ? 'unreachable' : 'up', 10, 'm');
+      txt(X[n], 132, s.data[n] || 'no K', 13, '', s.data[n] ? 700 : 0, s.data[n] ? null : 'var(--muted)');
+      if (n === 'D' && s.hint) txt(X[n], 148, 'hint: ' + s.hint, 10, '', 600, 'var(--warn)');
+    });
+    txt(360, 218, 'Client', 12, '', 700); el('rect', { class: 'node hot', x: 300, y: 200, width: 120, height: 34, rx: 8 }, g); txt(360, 222, 'Client', 12, '', 700);
+    var nm = { w: s.sloppy ? 'sloppy quorum: on' : 'strict quorum' }; txt(600, 222, nm.w, 11, 'm');
+    last = { data: ['A', 'B', 'C', 'D'].map(function (n) { return s.data[n] ? n : ''; }).join(''), hint: s.hint, up: ['A', 'B', 'C', 'D'].map(function (n) { return s.up[n] ? 1 : 0; }).join(''), sloppy: s.sloppy, tone: s.tone, msg: s.note };
+    var m = $('msg'); m.className = 'msg' + (s.tone ? ' ' + s.tone : ''); m.textContent = s.note;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) { $('sloppy').textContent = 'Sloppy quorum: ' + (F.sloppy ? 'on' : 'off'); $('sloppy').classList.toggle('on', F.sloppy); ['B', 'C'].forEach(function (n) { var b = document.querySelector('[data-f="' + n + '"]'); b.textContent = (F.up[n] ? 'Fail' : 'Recover') + ' node ' + n; b.classList.toggle('on', !F.up[n]); }); }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-f]'), function (b) {
+    b.onclick = function () {
+      var n = b.getAttribute('data-f'); F.edges = {}; F.up[n] = !F.up[n];
+      if (F.up[n] && F.hint === 'for ' + n) { F.data[n] = F.data.D; F.data.D = ''; F.hint = ''; F.note = 'Node ' + n + ' is back: D handed its hinted write over and dropped the hint.'; F.tone = 'ok'; F.edges[n] = 'ok'; }
+      else { F.note = F.up[n] ? 'Node ' + n + ' is reachable again.' : 'Node ' + n + ' is now unreachable.'; F.tone = ''; }
+      ctl.render();
+    };
+  });
+  $('sloppy').onclick = function () { F.sloppy = !F.sloppy; F.note = ''; F.tone = ''; F.edges = {}; ctl.render(); };
+  $('write').onclick = function () {
+    F.edges = {}; var homeUp = ['A', 'B', 'C'].filter(function (n) { return F.up[n]; }), acks = homeUp.length;
+    if (acks >= 2) { homeUp.forEach(function (n) { F.data[n] = 'K = v1'; F.edges[n] = 'ok'; }); F.note = 'Write accepted: ' + acks + ' home acks (needed 2).'; F.tone = 'ok'; }
+    else if (F.sloppy) { homeUp.forEach(function (n) { F.data[n] = 'K = v1'; F.edges[n] = 'ok'; }); var miss = ['A', 'B', 'C'].filter(function (n) { return !F.up[n]; })[0]; F.data.D = 'K = v1'; F.hint = 'for ' + miss; F.edges.D = 'ok'; F.note = 'Sloppy quorum: only ' + acks + ' home ack, so D stored K with a hint for ' + miss + '. Write accepted (' + (acks + 1) + ' acks).'; F.tone = 'ok'; }
+    else { homeUp.forEach(function (n) { F.edges[n] = 'bad'; }); F.note = 'Write rejected: only ' + acks + ' of the home nodes reachable, need 2. A sloppy quorum would have accepted it on D.'; F.tone = 'bad'; }
+    ctl.render();
+  };
+  $('read').onclick = function () {
+    F.edges = {}; var found = ['B', 'C'].filter(function (n) { return F.up[n] && F.data[n]; }).length, reach = ['B', 'C'].filter(function (n) { return F.up[n]; }).length;
+    ['B', 'C'].forEach(function (n) { if (F.up[n]) F.edges[n] = F.data[n] ? 'ok' : 'bad'; });
+    if (reach < 2) { F.note = 'Read cannot reach both B and C (r = 2).'; F.tone = 'bad'; }
+    else if (found === 0) { F.note = 'Stale read: B and C hold no K, although the write succeeded on other nodes.'; F.tone = 'bad'; }
+    else { F.note = 'Read found K on ' + found + ' of 2 nodes.'; F.tone = 'ok'; }
+    ctl.render();
+  };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), data: last.data, hint: last.hint, up: last.up, sloppy: last.sloppy, tone: last.tone, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

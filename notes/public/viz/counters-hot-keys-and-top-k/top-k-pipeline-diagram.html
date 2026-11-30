@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A trending pipeline: events, Kafka, Flink, Redis and an API</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 190" role="img" aria-label="A trending pipeline: events, Kafka, Flink, Redis and an API"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="40" width="120" height="50" rx="8"/><text class="" x="70.0" y="69.0" text-anchor="middle" style="font-size:12px;">Events</text><path class="edge" style="opacity:.8;" d="M130 65L150 65" marker-end="url(#ar)"/><rect class="node" x="150" y="40" width="120" height="50" rx="8"/><text class="" x="210.0" y="61.0" text-anchor="middle" style="font-size:12px;">Kafka</text><text class="m" x="210.0" y="77.0" text-anchor="middle" style="font-size:10px;">event log</text><path class="edge" style="opacity:.8;" d="M270 65L290 65" marker-end="url(#ar)"/><rect class="node" x="290" y="40" width="120" height="50" rx="8"/><text class="" x="350.0" y="61.0" text-anchor="middle" style="font-size:12px;">Flink</text><text class="m" x="350.0" y="77.0" text-anchor="middle" style="font-size:10px;">windowed counts</text><path class="edge" style="opacity:.8;" d="M410 65L430 65" marker-end="url(#ar)"/><rect class="node hot" x="430" y="40" width="140" height="50" rx="8"/><text class="" x="500.0" y="61.0" text-anchor="middle" style="font-size:12px;">Redis sorted set</text><text class="m" x="500.0" y="77.0" text-anchor="middle" style="font-size:10px;">top K</text><path class="edge" style="opacity:.8;" d="M570 65L590 65" marker-end="url(#ar)"/><rect class="node" x="590" y="40" width="120" height="50" rx="8"/><text class="" x="650.0" y="69.0" text-anchor="middle" style="font-size:12px;">API</text><rect class="node" x="150" y="130" width="150" height="44" rx="8"/><text class="" x="225.0" y="148.0" text-anchor="middle" style="font-size:12px;">Nightly batch</text><text class="m" x="225.0" y="164.0" text-anchor="middle" style="font-size:10px;">exact recount</text><path class="edge" style="opacity:.8;" d="M210 90L210 130" marker-end="url(#ar)" stroke-dasharray="5 4"/><path class="edge" style="opacity:.8;" d="M300 152L430 90" marker-end="url(#ar)" stroke-dasharray="5 4"/><text class="m" x="380" y="140" text-anchor="middle" style="font-size:10px;">reconcile</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

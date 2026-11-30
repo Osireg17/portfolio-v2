@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local secondary index: every partition is queried</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 256" role="img" aria-label="Local secondary index: every partition is queried"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="100" width="90" height="44" rx="8"/><text class="" x="55.0" y="126.0" text-anchor="middle" style="font-size:12px;">User</text><rect class="node" x="470" y="16" width="200" height="56" rx="8"/><text class="" x="570.0" y="40.0" text-anchor="middle" style="font-size:12px;">Partition 0</text><text class="m" x="570.0" y="56.0" text-anchor="middle" style="font-size:10px;">local index: own rows only</text><path class="edge" style="opacity:.8;" d="M100 122L470 44" marker-end="url(#ar)"/><rect class="node" x="470" y="100" width="200" height="56" rx="8"/><text class="" x="570.0" y="124.0" text-anchor="middle" style="font-size:12px;">Partition 1</text><text class="m" x="570.0" y="140.0" text-anchor="middle" style="font-size:10px;">local index: own rows only</text><path class="edge" style="opacity:.8;" d="M100 122L470 128" marker-end="url(#ar)"/><rect class="node" x="470" y="184" width="200" height="56" rx="8"/><text class="" x="570.0" y="208.0" text-anchor="middle" style="font-size:12px;">Partition 2</text><text class="m" x="570.0" y="224.0" text-anchor="middle" style="font-size:10px;">local index: own rows only</text><path class="edge" style="opacity:.8;" d="M100 122L470 212" marker-end="url(#ar)"/><text class="m" x="285" y="62" text-anchor="middle" style="font-size:10px;">Get cust_id where cust_name = "John"</text><text class="m" x="285" y="176" text-anchor="middle" style="font-size:10px;">asked on every partition,</text><text class="m" x="285" y="190" text-anchor="middle" style="font-size:10px;">then merge the answers</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two-phase commit, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 290" style="margin-top:8px" role="img" aria-label="A coordinator and two shards running two-phase commit">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="bvote">Shard B votes: yes</button>
+    <button class="btn" id="ccrash">Coordinator: stays up</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Shard A always votes yes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g');
+  // state: c, a, b = status text; ca, cb = 'prepare'|'vote'|'decision'|'ack' arrows; tone: '' | ok | bad; dead: coordinator crashed
+  function S(o) { return Object.assign({ c: 'idle', a: 'idle', b: 'idle', arrows: {}, tone: '', msg: '', dead: false, bnok: false, hold: false }, o); }
+  var STEPS = [
+    { t: 'One transaction, two shards', x: 'A transfer debits an account on Shard A and credits one on Shard B. Either both must commit or neither. A coordinator drives the protocol.', s: S({}) },
+    { t: 'Phase 1: prepare', x: 'The coordinator asks each participant to do the work and promise that it can commit.', s: S({ c: 'asking everyone to prepare', arrows: { a: ['out', 'on'], b: ['out', 'on'] } }) },
+    { t: 'Participants vote yes', x: 'Each participant does the work, writes it durably, keeps its locks, and votes yes. From now on it cannot change its mind: it has promised to commit if told to.', s: S({ c: 'collecting votes', a: 'prepared: locks held', b: 'prepared: locks held', arrows: { a: ['in', 'ok'], b: ['in', 'ok'] }, hold: true }) },
+    { t: 'The coordinator decides', x: 'All votes are yes, so the coordinator durably logs COMMIT. That log write is the moment the transaction is decided.', s: S({ c: 'decision COMMIT logged', a: 'prepared: locks held', b: 'prepared: locks held', hold: true, tone: 'ok', msg: 'Decided: COMMIT.' }) },
+    { t: 'Phase 2: commit', x: 'The coordinator tells everyone to commit, and each participant commits, releases its locks and acknowledges.', s: S({ c: 'COMMIT sent', a: 'committed, locks released', b: 'committed, locks released', arrows: { a: ['out', 'ok'], b: ['out', 'ok'] }, tone: 'ok', msg: 'Both shards committed.' }) },
+    { t: 'If any participant votes no', x: 'If Shard B cannot commit and votes no, the coordinator decides ABORT and everyone rolls back. That case is safe and simple.', s: S({ c: 'decision ABORT', a: 'rolled back', b: 'voted no, rolled back', arrows: { a: ['out', 'bad'], b: ['in', 'bad'] }, tone: 'bad', msg: 'Aborted: nothing was committed anywhere.', bnok: true }) },
+    { t: 'The problem: the coordinator dies', x: 'Both participants voted yes, then the coordinator crashes before telling them the decision. They have promised to commit but cannot decide alone: the coordinator might have decided abort. They sit in doubt, holding their locks, until it recovers.', s: S({ c: 'crashed', a: 'in doubt: waiting, locks held', b: 'in doubt: waiting, locks held', arrows: { a: ['in', 'ok'], b: ['in', 'ok'] }, tone: 'bad', msg: 'Blocked: other transactions that need these rows must wait.', dead: true, hold: true }) },
+    { t: 'Your turn', x: 'Choose how Shard B votes and whether the coordinator crashes after collecting the votes. Then step through to see the outcome.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = { bno: false, crash: false }; }
+  initFree();
+  function outcome(f) {
+    if (!f.crash && !f.bno) return S({ c: 'COMMIT logged and sent', a: 'committed, locks released', b: 'committed, locks released', arrows: { a: ['out', 'ok'], b: ['out', 'ok'] }, tone: 'ok', msg: 'Both shards committed.' });
+    if (!f.crash && f.bno) return S({ c: 'decision ABORT', a: 'rolled back', b: 'voted no, rolled back', arrows: { a: ['out', 'bad'], b: ['in', 'bad'] }, tone: 'bad', msg: 'Aborted: nothing was committed anywhere.', bnok: true });
+    if (f.crash && !f.bno) return S({ c: 'crashed', a: 'in doubt: waiting, locks held', b: 'in doubt: waiting, locks held', arrows: { a: ['in', 'ok'], b: ['in', 'ok'] }, tone: 'bad', msg: 'Blocked: both shards are in doubt until the coordinator recovers.', dead: true, hold: true });
+    return S({ c: 'crashed', a: 'in doubt: waiting, locks held', b: 'voted no, safely rolled back', arrows: { a: ['in', 'ok'], b: ['in', 'bad'] }, tone: 'bad', msg: 'B voted no, so it aborted on its own. A voted yes, so it is stuck in doubt.', dead: true, hold: true, bnok: true });
+  }
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill) { var e = el('text', { x: x, y: y, 'text-anchor': 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  function render(i, st) {
+    var s = st.free ? outcome(F) : st.s, col = { on: 'var(--warn)', ok: 'var(--ok)', bad: 'var(--bad)' };
+    g.textContent = '';
+    el('rect', { class: 'node hot', x: 20, y: 105, width: 170, height: 80, rx: 8, opacity: s.dead ? 0.55 : 1, 'stroke-dasharray': s.dead ? '5 4' : '' }, g);
+    txt(105, 138, 'Coordinator', 13, '', 700); txt(105, 160, s.c, 10, 'm');
+    [['a', 'Shard A', 18], ['b', 'Shard B', 192]].forEach(function (r) {
+      var y = r[2], cy = y + 38, ar = s.arrows[r[0]];
+      var nokb = r[0] === 'b' && s.bnok;
+      el('rect', { class: 'node', x: 480, y: y, width: 220, height: 80, rx: 8, style: 'stroke:' + (s.tone === 'bad' && (s.dead || nokb) ? 'var(--bad)' : s.tone === 'ok' ? 'var(--ok)' : '') }, g);
+      txt(590, y + 32, r[1], 13, '', 700); txt(590, y + 54, s[r[0]], 10, 'm');
+      var y1 = cy - 12 + (r[0] === 'a' ? 20 : -20), y2 = r[0] === 'a' ? cy + 12 : cy - 12;
+      var up = r[0] === 'a';
+      // outgoing (coordinator to shard) and incoming (shard to coordinator) arrows
+      var ys = up ? [128, 148] : [162, 142]; var yh = up ? [cy - 10, cy + 10] : [cy - 10, cy + 10];
+      if (ar) {
+        if (ar[0] === 'out') el('path', { class: 'edge', style: 'stroke:' + col[ar[1]] + ';opacity:1;stroke-width:2.5', d: 'M190 ' + (up ? 125 : 165) + 'L480 ' + (cy - 10), 'marker-end': 'url(#ar)' }, g);
+        else el('path', { class: 'edge', style: 'stroke:' + col[ar[1]] + ';opacity:1;stroke-width:2.5', d: 'M480 ' + (cy + 10) + 'L190 ' + (up ? 145 : 175), 'marker-end': 'url(#ar)' }, g);
+      }
+    });
+    last = { c: s.c, a: s.a, b: s.b, dead: s.dead, tone: s.tone };
+    var m = $('msg'); m.className = 'msg' + (s.tone ? ' ' + s.tone : ''); m.textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) { $('bvote').textContent = 'Shard B votes: ' + (F.bno ? 'no' : 'yes'); $('ccrash').textContent = 'Coordinator: ' + (F.crash ? 'crashes after the votes' : 'stays up'); $('bvote').classList.toggle('on', F.bno); $('ccrash').classList.toggle('on', F.crash); }
+  }
+  $('bvote').onclick = function () { F.bno = !F.bno; ctl.render(); };
+  $('ccrash').onclick = function () { F.crash = !F.crash; ctl.render(); };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), c: last.c, a: last.a, b: last.b, dead: last.dead, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

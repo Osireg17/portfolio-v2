@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A count-min sketch, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  .grid { display: grid; gap: 4px; margin-top: 8px; }
+  .row { display: grid; grid-template-columns: 3.2em repeat(10, 1fr); gap: 4px; align-items: center; }
+  .row .lb { color: var(--muted); font-size: 11px; }
+  .cell { border: 1px solid var(--border); border-radius: 6px; background: var(--surface); text-align: center; padding: 6px 0; min-width: 0; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  .cell.hit { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--surface)); font-weight: 700; }
+  .cell.min { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 25%, var(--surface)); font-weight: 700; }
+  .two { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; margin-top: 10px; }
+  @media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
+  .pane { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px 10px; font-size: 12.5px; }
+  .pane h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  table.t { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  table.t td, table.t th { padding: 2px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+  td.over { color: var(--bad); font-weight: 700; }
+  .words { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="grid" id="grid"></div>
+<div class="two"><div class="pane"><h4>Estimates versus the truth</h4><div id="tbl"></div></div><div class="pane"><h4>Top 3 (heap built from estimates)</h4><div id="top"></div></div></div>
+<div class="msg" id="msg" style="min-height:2.4em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"><span id="words" class="words"></span><button class="btn" id="reset">Reset</button></span>
+</div>
+<div class="hint">3 hash functions, 10 counters each. Adding an item bumps one counter per row; the estimate is the minimum of its three counters.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var R = 3, C = 10, SEED = 46, WORDS = ['#cats', '#dogs', '#news', '#music', '#food', '#sport', '#tech', '#art'];
+  function hash(w, r) { var h = 5381 + r * SEED * 7919 + SEED; for (var k = 0; k < w.length; k++) h = (Math.imul(h, 33) + w.charCodeAt(k) * (r + 3 + SEED % 5)) | 0; return (h >>> 0) % C; }
+  function fresh() { var m = []; for (var r = 0; r < R; r++) m.push([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); return { m: m, truth: {}, lastWord: null }; }
+  function add(s, w, times) { for (var t = 0; t < (times || 1); t++) { for (var r = 0; r < R; r++) s.m[r][hash(w, r)]++; s.truth[w] = (s.truth[w] || 0) + 1; } s.lastWord = w; }
+  function est(s, w) { var v = []; for (var r = 0; r < R; r++) v.push(s.m[r][hash(w, r)]); return Math.min.apply(null, v); }
+  function build(ops) { var s = fresh(); ops.forEach(function (o) { add(s, o[0], o[1]); }); return s; }
+  var ALL = [['#cats', 9], ['#dogs', 5], ['#news', 3], ['#music', 7], ['#food', 2], ['#sport', 4], ['#tech', 6], ['#art', 1]];
+  var STEPS = [
+    { t: 'Counting everything exactly does not scale', x: 'To find the top K trending hashtags exactly you need a counter per distinct hashtag, which can be billions. A count-min sketch keeps a small, fixed grid of counters instead: 3 rows by 10 columns here. It starts empty.', ops: [] },
+    { t: 'Adding an item bumps one counter per row', x: 'Each row has its own hash function. Adding #cats hashes it to one column in every row and increments those three counters. Nothing about #cats is stored, only counters.', ops: [['#cats', 1]], focus: '#cats' },
+    { t: 'More items share counters', x: 'Add more hashtags and some of them land in the same column of a row. A counter then holds the sum of several items. That is a collision.', ops: ALL.slice(0, 4), focus: '#cats' },
+    { t: 'The estimate is the minimum', x: 'To estimate a count, read the item\'s three counters and take the minimum. A collision can only ever add to a counter, so every counter is at least the true count, and the minimum is the least inflated one.', ops: ALL, focus: '#cats' },
+    { t: 'It may overcount, never undercount', x: 'Look at the table: estimates are never below the truth (red marks an overcount), and with only 30 counters shared by 8 items a couple are too high. In a real sketch you size the grid so the error stays small.', ops: ALL, focus: '#food' },
+    { t: 'Pair it with a small heap', x: 'The sketch gives counts for any key. To list the top K, keep a heap of size K of the largest estimates seen. Memory is fixed: the grid plus K entries, no matter how many distinct keys flow past.', ops: ALL, focus: '#music' },
+    { t: 'Your turn', x: 'Add hashtags one at a time and watch the counters, the estimates and the heap.', free: true, ops: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = fresh(); }
+  initFree();
+  function render(i, st) {
+    var s = st.free ? F : build(st.ops), focus = st.free ? s.lastWord : st.focus, h = '', r, c;
+    var hot = {}, mn = {}; if (focus) { var vals = []; for (r = 0; r < R; r++) { hot[r + ':' + hash(focus, r)] = 1; vals.push(s.m[r][hash(focus, r)]); } var m0 = Math.min.apply(null, vals); for (r = 0; r < R; r++) if (s.m[r][hash(focus, r)] === m0 && (i >= 3 || st.free)) mn[r + ':' + hash(focus, r)] = 1; }
+    for (r = 0; r < R; r++) { h += '<div class="row"><span class="lb">hash ' + (r + 1) + '</span>'; for (c = 0; c < C; c++) h += '<div class="cell' + (mn[r + ':' + c] ? ' min' : hot[r + ':' + c] ? ' hit' : '') + '">' + s.m[r][c] + '</div>'; h += '</div>'; }
+    $('grid').innerHTML = h;
+    var seen = Object.keys(s.truth), over = 0, bad = 0;
+    var rows = seen.map(function (w) { return { w: w, e: est(s, w), t: s.truth[w] }; }).sort(function (a, b) { return b.e - a.e || a.w.localeCompare(b.w); });
+    rows.forEach(function (x) { if (x.e > x.t) over++; if (x.e < x.t) bad++; });
+    h = rows.length ? '<table class="t"><tr><th>Item</th><th>Estimate</th><th>True</th></tr>' + rows.map(function (x) { return '<tr><td>' + x.w + '</td><td class="' + (x.e > x.t ? 'over' : '') + '">' + x.e + '</td><td>' + x.t + '</td></tr>'; }).join('') + '</table>' : '<span style="color:var(--muted)">nothing counted yet</span>';
+    $('tbl').innerHTML = h;
+    $('top').innerHTML = rows.length ? rows.slice(0, 3).map(function (x, j) { return '<div>' + (j + 1) + '. ' + x.w + ' <span style="color:var(--muted)">~' + x.e + '</span></div>'; }).join('') : '<span style="color:var(--muted)">empty</span>';
+    last = { items: seen.length, over: over, under: bad, top: rows.slice(0, 3).map(function (x) { return x.w; }).join(','), est: focus ? est(s, focus) : -1, truth: focus ? (s.truth[focus] || 0) : -1 };
+    $('msg').className = 'msg' + (focus && last.est > last.truth ? ' bad' : focus && seen.length ? ' ok' : '');
+    $('msg').textContent = focus && seen.length ? focus + ': estimate ' + last.est + ', true count ' + last.truth + (last.est > last.truth ? ' (overcounted by ' + (last.est - last.truth) + ' because of collisions)' : ' (exact)') : '';
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) $('words').innerHTML = WORDS.map(function (w) { return '<button class="btn" data-w="' + w + '">Add ' + w + '</button>'; }).join('');
+    if (st.free) Array.prototype.forEach.call(document.querySelectorAll('[data-w]'), function (b) { b.onclick = function () { add(F, b.getAttribute('data-w'), 1); ctl.render(); }; });
+  }
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, hash: hash, state: function () { return { i: ctl.index(), items: last.items, over: last.over, under: last.under, top: last.top, est: last.est, truth: last.truth, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

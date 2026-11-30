@@ -96,9 +96,7 @@ Much better write availability, but **w + r > n no longer guarantees the read se
 - Riak enables it by default; Cassandra and Voldemort disable it by default.
 - Hints can expire or be lost, so this handles **temporary** failures only.
 
-**Try it:** fail B, write key K, then recover B.
-
-*Interactive (not migrated): the original Notion page embeds a hinted-handoff demo where you fail node B, write key K, then recover B and see the stand-in node forward the hint.*
+<iframe class="viz" src="/notes/viz/leaderless-replication-and-quorums/hinted-handoff-steps.html" title="Sloppy quorum and hinted handoff, step by step" loading="lazy"></iframe>
 
 **Anti-entropy with Merkle trees**
 
@@ -112,9 +110,7 @@ Much better write availability, but **w + r > n no longer guarantees the read se
 Deletes are stored as **tombstones**. If a tombstone is purged before every replica has seen it, a stale replica can bring the deleted data back.
 :::
 
-**Try it:** change a key range, compare, then repair.
-
-*Interactive (not migrated): the original Notion page embeds a Merkle-tree demo where you change a key range, compare the trees and repair only the differing range.*
+<iframe class="viz" src="/notes/viz/leaderless-replication-and-quorums/merkle-tree-steps.html" title="Merkle-tree anti-entropy, step by step" loading="lazy"></iframe>
 
 | Situation | Mechanism | Memory hook |
 | --- | --- | --- |
@@ -132,9 +128,7 @@ There is no central coordinator, so nodes learn about membership by gossip.
 - If a node's heartbeat has not increased for a set period, others mark it as suspected down.
 - <mark>Gossip spreads information; a **failure detector** decides when to suspect a node. A missed heartbeat might just be a slow network.</mark>
 
-**Try it:** advance the rounds and take D offline.
-
-*Interactive (not migrated): the original Notion page embeds a gossip demo where you advance rounds and take node D offline to see the news spread.*
+<iframe class="viz" src="/notes/viz/leaderless-replication-and-quorums/gossip-steps.html" title="Gossip and failure detection, step by step" loading="lazy"></iframe>
 
 ## 5. Concurrent writes and conflict resolution
 

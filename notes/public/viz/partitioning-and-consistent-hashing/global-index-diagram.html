@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Global secondary index: one index partition answers the query</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 266" role="img" aria-label="Global secondary index: one index partition answers the query"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="100" width="90" height="44" rx="8"/><text class="" x="55.0" y="126.0" text-anchor="middle" style="font-size:12px;">User</text><rect class="node hot" x="230" y="60" width="160" height="50" rx="8"/><text class="" x="310.0" y="81.0" text-anchor="middle" style="font-size:12px;">Index 0</text><text class="m" x="310.0" y="97.0" text-anchor="middle" style="font-size:10px;">names A–M</text><rect class="node" x="230" y="150" width="160" height="50" rx="8"/><text class="" x="310.0" y="171.0" text-anchor="middle" style="font-size:12px;">Index 1</text><text class="m" x="310.0" y="187.0" text-anchor="middle" style="font-size:10px;">names N–Z</text><path class="edge" style="opacity:.8;" d="M100 118L230 90" marker-end="url(#ar)"/><rect class="node" x="520" y="16" width="160" height="56" rx="8"/><text class="" x="600.0" y="48.0" text-anchor="middle" style="font-size:12px;">Partition 0</text><rect class="node" x="520" y="100" width="160" height="56" rx="8"/><text class="" x="600.0" y="132.0" text-anchor="middle" style="font-size:12px;">Partition 1</text><rect class="node" x="520" y="184" width="160" height="56" rx="8" stroke-dasharray="5 4"/><text class="" x="600.0" y="216.0" text-anchor="middle" style="font-size:12px;">Partition 2</text><path class="edge" style="opacity:.8;" d="M390 80L520 44" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M390 90L520 128" marker-end="url(#ar)"/><text class="m" x="300" y="40" text-anchor="middle" style="font-size:10px;">Get cust_id where cust_name = "John"</text><text class="m" x="600" y="252" text-anchor="middle" style="font-size:10px;">not touched</text><text class="m" x="310" y="218" text-anchor="middle" style="font-size:10px;">Index 1 is not touched</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snowflake IDs, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  .bits { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+  .seg { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: var(--surface); }
+  .seg h5 { margin: 0 0 2px; font-size: 11px; color: var(--muted); font-weight: 600; }
+  .seg .v { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+  .seg .n { font-weight: 700; font-size: 13px; margin-top: 2px; }
+  .seg.sign { flex: 0 0 auto; } .seg.ts { flex: 4 1 280px; border-color: var(--accent); } .seg.wk { flex: 1 1 110px; border-color: var(--ok); } .seg.sq { flex: 1.3 1 130px; border-color: var(--warn); }
+  .idl { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; background: var(--surface); font-size: 12.5px; }
+  .idl .row { display: flex; gap: 10px; padding: 2px 0; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .idl .row.bad { color: var(--bad); }
+  .clock { font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="clock" id="clock"></div>
+<div class="bits" id="bits"></div>
+<div class="idl" id="ids"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn primary" id="gen">Generate an ID</button>
+    <button class="btn" id="tick">Advance the clock 1 ms</button>
+    <button class="btn" id="back5">Clock jumps back 5 ms</button>
+    <button class="btn" id="worker">Switch worker</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Illustrative clock: milliseconds since a custom epoch. IDs are 64 bits: 1 + 41 + 10 + 12.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var T0 = 123456789000;
+  function pad(n, w) { var s = BigInt(n).toString(2); while (s.length < w) s = '0' + s; return s; }
+  function fresh(worker) { return { t: T0, w: { 5: { last: -1, seq: 0 }, 6: { last: -1, seq: 0 } }, worker: worker || 5, ids: [], note: '', tone: '', cur: null }; }
+  function gen(s) {
+    var w = s.w[s.worker];
+    if (s.t < w.last) { s.note = 'Refused: the clock moved backwards (' + s.t + ' is before the last timestamp used, ' + w.last + '). Wait until it catches up, or IDs could repeat.'; s.tone = 'bad'; return; }
+    if (s.t === w.last) { w.seq++; if (w.seq > 4095) { s.note = 'Sequence exhausted for this millisecond: wait for the next one.'; s.tone = 'bad'; w.seq = 4095; return; } } else w.seq = 0;
+    w.last = s.t;
+    var id = (BigInt(s.t) << 22n) | (BigInt(s.worker) << 12n) | BigInt(w.seq);
+    s.cur = { t: s.t, w: s.worker, q: w.seq, id: id }; s.ids.push(s.cur); s.note = 'Issued ' + id.toString() + ' without asking any other machine.'; s.tone = 'ok';
+  }
+  function run(ops, worker) { var s = fresh(worker); ops.forEach(function (o) { if (o === 'g') gen(s); else if (o === 't') { s.t++; } else if (o === 'b') { s.t -= 5; } else if (o === 'w') { s.worker = s.worker === 5 ? 6 : 5; } }); if (ops.length && ops[ops.length - 1] !== 'g') { s.note = s.note; } return s; }
+  var STEPS = [
+    { t: 'A 64-bit ID built from three parts', x: 'Twitter\'s Snowflake packs an ID into 64 bits: 1 unused sign bit, 41 bits of milliseconds since a custom epoch (about 69 years), 10 bits of worker ID (1,024 workers) and a 12-bit sequence (4,096 IDs per millisecond per worker).', ops: [] },
+    { t: 'The first ID', x: 'Worker 5 asks its own clock for the time and builds an ID. The timestamp sits in the highest bits, so a later time always gives a bigger number: IDs sort roughly by creation time.', ops: ['g'] },
+    { t: 'Same millisecond: bump the sequence', x: 'A second ID in the same millisecond keeps the timestamp and worker and increments the 12-bit sequence. Up to 4,096 IDs per millisecond per worker.', ops: ['g', 'g'] },
+    { t: 'Next millisecond: sequence resets', x: 'When the clock ticks to the next millisecond the sequence goes back to 0, and the ID is still larger than every earlier one because the timestamp grew.', ops: ['g', 'g', 't', 'g'] },
+    { t: 'Another worker, no coordination', x: 'Worker 6 generates an ID in the very same millisecond. Its worker bits differ, so the two IDs can never collide, and neither machine had to talk to the other. Worker IDs must be assigned uniquely (for example by ZooKeeper).', ops: ['g', 'w', 'g'] },
+    { t: 'The catch: clocks go backwards', x: 'If the server\'s clock is corrected backwards, the generator could repeat a timestamp and sequence it already used. So it refuses to issue IDs until the clock passes the last timestamp it used.', ops: ['g', 'b', 'g'] },
+    { t: 'Your turn', x: 'Generate IDs, advance the clock, switch workers, and make the clock jump backwards. Watch the fields change and the list stay sorted.', free: true, ops: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = fresh(5); }
+  initFree();
+  function seg(cls, title, bin, dec) { return '<div class="seg ' + cls + '"><h5>' + title + '</h5><div class="v">' + bin + '</div><div class="n">' + dec + '</div></div>'; }
+  function render(i, st) {
+    var s = st.free ? F : run(st.ops), c = s.cur;
+    $('clock').innerHTML = 'Worker <b>' + s.worker + '</b> clock: <b>' + s.t + '</b> ms since epoch';
+    $('bits').innerHTML = c ? seg('sign', '1 bit', '0', 'sign') + seg('ts', '41 bits: timestamp', pad(c.t, 41), c.t + ' ms') + seg('wk', '10 bits: worker', pad(c.w, 10), 'worker ' + c.w) + seg('sq', '12 bits: sequence', pad(c.q, 12), 'seq ' + c.q)
+      : seg('sign', '1 bit', '0', 'sign') + seg('ts', '41 bits: timestamp', 'ms since a custom epoch', '~69 years') + seg('wk', '10 bits: worker', 'datacenter + machine', '1,024 workers') + seg('sq', '12 bits: sequence', 'counter within the ms', '4,096 per ms');
+    var h = '<b>Issued IDs</b>';
+    if (!s.ids.length) h += '<div class="row" style="color:var(--muted)">none yet</div>';
+    s.ids.forEach(function (d, j) { h += '<div class="row"><span>' + d.id.toString() + '</span><span style="color:var(--muted)">t=' + (d.t - T0) + ' worker=' + d.w + ' seq=' + d.q + '</span></div>'; });
+    $('ids').innerHTML = h;
+    var sorted = true; for (var k = 1; k < s.ids.length; k++) if (s.ids[k].id < s.ids[k - 1].id) sorted = false;
+    var uniq = {}; s.ids.forEach(function (d) { uniq[d.id.toString()] = 1; });
+    last = { n: s.ids.length, uniq: Object.keys(uniq).length, sorted: sorted, seq: c ? c.q : -1, worker: s.worker, t: s.t - T0, note: s.note, tone: s.tone, id: c ? c.id.toString() : '' };
+    var m = $('msg'); m.className = 'msg' + (s.tone ? ' ' + s.tone : ''); m.textContent = s.note;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  $('gen').onclick = function () { gen(F); ctl.render(); };
+  $('tick').onclick = function () { F.t++; F.note = ''; F.tone = ''; ctl.render(); };
+  $('back5').onclick = function () { F.t -= 5; F.note = 'The clock was corrected 5 ms backwards.'; F.tone = ''; ctl.render(); };
+  $('worker').onclick = function () { F.worker = F.worker === 5 ? 6 : 5; F.note = 'Now acting as worker ' + F.worker + '.'; F.tone = ''; ctl.render(); };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), n: last.n, uniq: last.uniq, sorted: last.sorted, seq: last.seq, worker: last.worker, t: last.t, tone: last.tone, msg: $('msg').textContent, id: last.id }; } };
+})();
+</script>
+</body>
+</html>

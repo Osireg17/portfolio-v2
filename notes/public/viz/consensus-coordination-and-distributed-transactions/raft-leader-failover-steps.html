@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Raft leader failover, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 260" style="margin-top:8px" role="img" aria-label="A five-node Raft cluster">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-n="0">Node A</button>
+    <button class="btn" data-n="1">Node B</button>
+    <button class="btn" data-n="2">Node C</button>
+    <button class="btn" data-n="3">Node D</button>
+    <button class="btn" data-n="4">Node E</button>
+    <button class="btn primary" id="elect">Run an election</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. In free play, click a node to crash or restore it. Five nodes need a majority of three.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g'), NAMES = ['A', 'B', 'C', 'D', 'E'], X = [90, 225, 360, 495, 630], Y = 150;
+  // node: [role, term, alive]. role: L leader, F follower, C candidate
+  function N(r, t, a) { return { r: r, t: t, a: a !== false }; }
+  function S(nodes, o) { return Object.assign({ nodes: nodes, votes: 0, beats: false, vreq: false, msg: '', bad: false }, o || {}); }
+  function all(r, t) { return [N(r, t), N('F', t), N('F', t), N('F', t), N('F', t)]; }
+  var STEPS = [
+    { t: 'A healthy cluster', x: 'Node A is the leader of term 1. It sends heartbeats to every follower, and they stay followers because they keep hearing it.', s: S(all('L', 1), { beats: true }) },
+    { t: 'The leader fails', x: 'Node A crashes. The heartbeats stop. The followers do not know yet whether A is dead or just slow, so they wait for their election timeout.', s: S([N('L', 1, false), N('F', 1), N('F', 1), N('F', 1), N('F', 1)], { msg: 'No heartbeats are arriving.' }) },
+    { t: 'A follower times out and becomes a candidate', x: 'Each follower has a randomised election timeout, so one of them fires first. Node B does: it increments the term to 2, votes for itself and asks the others for their vote.', s: S([N('L', 1, false), N('C', 2), N('F', 1), N('F', 1), N('F', 1)], { votes: 1, vreq: true }) },
+    { t: 'A majority votes for B', x: 'Each node votes once per term, and only for a candidate whose log is at least as up to date as its own. C, D and E all vote yes. B has 4 votes out of 5, more than the 3 it needs.', s: S([N('L', 1, false), N('C', 2), N('F', 2), N('F', 2), N('F', 2)], { votes: 4, vreq: true, msg: '4 of 5 votes: a majority.' }) },
+    { t: 'B is the new leader', x: 'B becomes leader of term 2 and immediately sends heartbeats so nobody else starts an election. The cluster is available again, with A still down.', s: S([N('L', 1, false), N('L', 2), N('F', 2), N('F', 2), N('F', 2)], { beats: true }) },
+    { t: 'The old leader comes back', x: 'A restarts and still thinks it is the leader of term 1. The first message it sees carries term 2, so it steps down and becomes a follower. A higher term always wins, so there is only one leader at a time.', s: S([N('F', 2), N('L', 2), N('F', 2), N('F', 2), N('F', 2)], { beats: true }) },
+    { t: 'Your turn', x: 'Crash and restore nodes, then run an election. With five nodes a candidate needs three votes, so the cluster survives two failures but not three.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = S(all('L', 1), { beats: true }); }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill) { var e = el('text', { x: x, y: y, 'text-anchor': 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  function leader(s) { for (var i = 0; i < 5; i++) if (s.nodes[i].r === 'L' && s.nodes[i].a) return i; return -1; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, k, nd, c;
+    g.textContent = '';
+    var L = leader(s);
+    if (s.beats && L >= 0) for (k = 0; k < 5; k++) if (k !== L && s.nodes[k].a) {
+      var x1 = X[L], x2 = X[k], mid = (x1 + x2) / 2;
+      el('path', { class: 'edge ok', style: 'stroke:var(--ok);opacity:.9;fill:none', d: 'M' + x1 + ' ' + (Y - 34) + ' Q' + mid + ' ' + (Y - 34 - Math.abs(x2 - x1) * 0.28) + ' ' + x2 + ' ' + (Y - 34), 'marker-end': 'url(#ar)' }, g);
+    }
+    if (s.vreq) for (k = 0; k < 5; k++) if (s.nodes[k].r === 'C') {
+      for (var j = 0; j < 5; j++) if (j !== k && s.nodes[j].a) {
+        var a1 = X[k], a2 = X[j], md = (a1 + a2) / 2;
+        el('path', { class: 'edge', style: 'stroke:var(--warn);opacity:.9;fill:none;stroke-dasharray:5 4', d: 'M' + a1 + ' ' + (Y - 34) + ' Q' + md + ' ' + (Y - 34 - Math.abs(a2 - a1) * 0.28) + ' ' + a2 + ' ' + (Y - 34), 'marker-end': 'url(#ar)' }, g);
+      }
+    }
+    for (k = 0; k < 5; k++) {
+      nd = s.nodes[k]; c = !nd.a ? 'var(--muted)' : nd.r === 'L' ? 'var(--ok)' : nd.r === 'C' ? 'var(--warn)' : 'var(--accent)';
+      el('circle', { cx: X[k], cy: Y, r: 30, fill: 'var(--surface)', stroke: c, 'stroke-width': nd.r === 'L' && nd.a ? 4 : 2.5, 'stroke-dasharray': nd.a ? '' : '5 4', opacity: nd.a ? 1 : 0.55 }, g);
+      txt(X[k], Y + 5, NAMES[k], 16, '', 700);
+      txt(X[k], Y + 56, !nd.a ? 'down' : nd.r === 'L' ? 'leader' : nd.r === 'C' ? 'candidate' : 'follower', 12, '', 600, !nd.a ? 'var(--muted)' : c);
+      txt(X[k], Y + 74, 'term ' + nd.t, 11, 'm');
+    }
+    if (s.votes) { var cand = -1; for (k = 0; k < 5; k++) if (s.nodes[k].r === 'C') cand = k; if (cand >= 0) txt(X[cand], Y + 94, s.votes + ' of 5 votes', 12, '', 700, 'var(--warn)'); }
+    last = { roles: s.nodes.map(function (n) { return n.a ? n.r : 'X'; }).join(''), terms: s.nodes.map(function (n) { return n.t; }).join(''), votes: s.votes };
+    var m = $('msg'); m.className = 'msg' + (s.bad ? ' bad' : (s.msg ? ' ok' : '')); m.textContent = s.msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) Array.prototype.forEach.call(document.querySelectorAll('[data-n]'), function (b) { b.classList.toggle('on', !s.nodes[+b.getAttribute('data-n')].a); b.textContent = 'Node ' + NAMES[+b.getAttribute('data-n')] + (s.nodes[+b.getAttribute('data-n')].a ? '' : ' (down)'); });
+  }
+  function maxTerm() { return Math.max.apply(null, F.nodes.map(function (n) { return n.t; })); }
+  function status() {
+    var up = F.nodes.filter(function (n) { return n.a; }).length, L = leader(F);
+    F.bad = false; F.vreq = false; F.votes = 0;
+    if (up < 3) { F.msg = 'Only ' + up + ' of 5 nodes are up: no majority, so no leader can be elected and nothing can be committed.'; F.bad = true; F.beats = false; }
+    else if (L >= 0) { F.msg = 'Node ' + NAMES[L] + ' leads term ' + F.nodes[L].t + ' with ' + up + ' of 5 nodes up.'; F.beats = true; }
+    else { F.msg = 'No leader. Run an election.'; F.bad = true; F.beats = false; }
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-n]'), function (b) {
+    b.onclick = function () {
+      var k = +b.getAttribute('data-n'), nd = F.nodes[k];
+      if (nd.a) { nd.a = false; }
+      else {
+        // a restarted node comes back as a follower and learns the current term from the first message it sees
+        var cur = -1; F.nodes.forEach(function (n, j) { if (j !== k && n.a && n.r === 'L') cur = j; });
+        nd.a = true; nd.r = 'F';
+        nd.t = cur >= 0 ? Math.max(nd.t, F.nodes[cur].t) : nd.t;
+      }
+      status(); ctl.render();
+    };
+  });
+  $('elect').onclick = function () {
+    var up = F.nodes.map(function (n, i) { return n.a ? i : -1; }).filter(function (i) { return i >= 0; });
+    if (leader(F) >= 0) { status(); F.msg = 'A leader is already sending heartbeats, so no follower times out. Crash the leader first.'; F.bad = false; ctl.render(); return; }
+    if (!up.length) { F.msg = 'Every node is down.'; F.bad = true; ctl.render(); return; }
+    var cand = up[0], term = maxTerm() + 1;
+    F.nodes.forEach(function (n) { if (n.a) { n.r = 'F'; n.t = term; } });
+    F.nodes[cand].r = 'C'; F.votes = up.length; F.vreq = true; F.beats = false;
+    if (up.length >= 3) { F.nodes[cand].r = 'L'; F.msg = 'Node ' + NAMES[cand] + ' times out first, starts term ' + term + ' and wins ' + up.length + ' of 5 votes: a majority.'; F.bad = false; F.beats = true; F.vreq = false; F.votes = 0; }
+    else { F.msg = 'Node ' + NAMES[cand] + ' asks for votes but only ' + up.length + ' of 5 nodes are up. It cannot win a majority, so it stays a candidate.'; F.bad = true; }
+    ctl.render();
+  };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), roles: last.roles, terms: last.terms, votes: last.votes, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

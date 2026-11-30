@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A presigned URL upload, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 300" style="margin-top:8px" role="img" aria-label="A client uploading directly to blob storage with a presigned URL">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-u="valid">URL: valid</button>
+    <button class="btn" data-u="expired">URL: expired</button>
+    <button class="btn" data-u="other">URL: signed for a different key</button>
+    <button class="btn primary" id="put">Upload the file</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The file bytes never pass through the Upload API.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g');
+  // e: edges lit {e1..e6: on|ok|bad}; row: DB status; obj: bytes in storage; url: client holds a URL
+  function S(o) { return Object.assign({ e: {}, row: '', obj: false, url: false, note: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Do not stream big files through your API', x: 'Uploading a large file through your own API servers ties up their threads and bandwidth. Instead the API only authorises the upload, and the client sends the bytes straight to blob storage.', s: S({}) },
+    { t: 'Ask for permission to upload', x: 'The client tells the Upload API what it wants to send: file name, size and type.', s: S({ e: { e1: 'on' } }) },
+    { t: 'Record the file as pending', x: 'The API checks authentication and quota, then inserts a metadata row with status pending. The database holds metadata only, never the bytes.', s: S({ e: { e2: 'on' }, row: 'pending' }) },
+    { t: 'Return a presigned URL', x: 'The API returns a presigned URL: a time-limited URL signed with the API\'s credentials that allows one PUT to one object key. It expires in minutes.', s: S({ e: { e3: 'ok' }, row: 'pending', url: true }) },
+    { t: 'Upload directly to storage', x: 'The client PUTs the file bytes to the URL. Storage verifies the signature and the expiry, and stores the object.', s: S({ e: { e4: 'ok' }, row: 'pending', url: true, obj: true, note: 'Stored: 200 OK.', tone: 'ok' }) },
+    { t: 'Storage announces the new object', x: 'Storage emits an object-created event onto a queue (an S3 notification, for example). Alternatively the client calls a "complete" endpoint.', s: S({ e: { e5: 'on' }, row: 'pending', url: true, obj: true }) },
+    { t: 'A worker finishes the job', x: 'A worker marks the file uploaded and starts processing: thumbnails, a virus scan, transcoding. Viewers then get the file through a CDN.', s: S({ e: { e6: 'ok' }, row: 'uploaded', url: true, obj: true, note: 'Row updated: uploaded.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Try the upload with a valid URL, an expired one, and one signed for a different key. Storage checks the signature every time.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = S({ row: 'pending', url: true }); F.u = 'valid'; }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill) { var e = el('text', { x: x, y: y, 'text-anchor': 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  var COL = { on: 'var(--warn)', ok: 'var(--ok)', bad: 'var(--bad)' };
+  function edge(st, d, lbl, lx, ly) { el('path', { class: 'edge', style: 'stroke:' + (st ? COL[st] : 'var(--border)') + ';opacity:1;stroke-width:' + (st ? 2.5 : 1.5) + ';fill:none', d: d, 'marker-end': 'url(#ar)' }, g); if (lbl) txt(lx, ly, lbl, 10, 'm'); }
+  function box(x, y, w, h, t, sub, hot) { el('rect', { class: 'node' + (hot ? ' hot' : ''), x: x, y: y, width: w, height: h, rx: 8 }, g); txt(x + w / 2, y + (sub ? h / 2 - 2 : h / 2 + 4), t, 13, '', 700); if (sub) txt(x + w / 2, y + h / 2 + 14, sub, 10, 'm'); }
+  function render(i, st) {
+    var s = st.free ? F : st.s, e = s.e;
+    g.textContent = '';
+    box(20, 120, 120, 60, 'Client', s.url ? 'holds a presigned URL' : '', true);
+    box(250, 20, 140, 56, 'Upload API');
+    box(250, 224, 140, 56, 'Metadata DB', s.row ? 'file row: ' + s.row : 'no row yet');
+    box(520, 120, 170, 60, 'Blob storage', s.obj ? 'object stored' : 'empty');
+    box(520, 224, 170, 56, 'Queue and workers');
+    edge(e.e1, 'M140 130 L250 52', 'request upload', 150, 78);
+    edge(e.e2, 'M320 76 L320 224', 'insert row', 360, 110);
+    edge(e.e3, 'M250 68 L140 146', '', 0, 0);
+    edge(e.e4, 'M140 154 L520 154', 'PUT file bytes', 430, 146);
+    edge(e.e5, 'M605 180 L605 224', 'event', 635, 206);
+    edge(e.e6, 'M520 252 L390 252', 'mark uploaded', 455, 244);
+    if (e.e3) txt(72, 108, 'presigned URL', 10, 'm');
+    last = { row: s.row, obj: s.obj, url: s.url, tone: s.tone, msg: s.note };
+    var m = $('msg'); m.className = 'msg' + (s.tone ? ' ' + s.tone : ''); m.textContent = s.note;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) Array.prototype.forEach.call(document.querySelectorAll('[data-u]'), function (b) { b.classList.toggle('on', b.getAttribute('data-u') === F.u); });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-u]'), function (b) { b.onclick = function () { F.u = b.getAttribute('data-u'); F.e = {}; F.note = ''; F.tone = ''; F.obj = false; ctl.render(); }; });
+  $('put').onclick = function () {
+    F.e = {};
+    if (F.u === 'valid') { F.e = { e4: 'ok' }; F.obj = true; F.note = '200 OK: the signature is valid, so the object is stored.'; F.tone = 'ok'; }
+    else if (F.u === 'expired') { F.e = { e4: 'bad' }; F.obj = false; F.note = '403 Forbidden: the URL has expired. Ask the API for a new one.'; F.tone = 'bad'; }
+    else { F.e = { e4: 'bad' }; F.obj = false; F.note = '403 Forbidden: the signature does not match this object key.'; F.tone = 'bad'; }
+    ctl.render();
+  };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), row: last.row, obj: last.obj, url: last.url, tone: last.tone, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

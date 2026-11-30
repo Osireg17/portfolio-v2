@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Distributed query optimisation, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 270" style="margin-top:8px" role="img" aria-label="A coordinator querying three shards">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-m="all">Ship all rows</button>
+    <button class="btn" data-m="filter">Push down the filter</button>
+    <button class="btn" data-m="agg">Push down filter + sum</button>
+    <label class="ctl">Rows per shard <input type="range" id="rows" min="100" max="10000" step="100" value="1000"> <b id="rowsV">1,000</b></label>
+    <label class="ctl">Rows that match <input type="range" id="sel" min="1" max="100" step="1" value="5"> <b id="selV">5%</b></label>
+  </span>
+</div>
+<div class="hint">Illustrative numbers. The point is how much data crosses the network, not the exact counts.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g');
+  function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
+  function S(o) { return Object.assign({ mode: 'all', phase: 0, rows: 1000, sel: 5 }, o); }
+  var Q = 'SELECT SUM(amount) FROM orders WHERE country = \'UK\'';
+  var STEPS = [
+    { t: 'One query, three shards', x: 'The orders table is split across three shards. A coordinator receives ' + Q + ' and has to combine answers from all of them. Each shard holds 1,000 rows and 5% of them match.', s: S({ phase: 0 }) },
+    { t: 'Naive: pull every row', x: 'The simplest plan asks each shard for all of its rows and does the work at the coordinator. Every row crosses the network, including the 95% that are not even UK orders.', s: S({ mode: 'all', phase: 1 }) },
+    { t: 'Naive: filter and sum at the coordinator', x: 'Only now does the coordinator filter and add up. It did the right thing with the data, but it moved 3,000 rows to find 150.', s: S({ mode: 'all', phase: 2 }) },
+    { t: 'Better: send the work to the data', x: 'Instead, send the query to each shard. The filter runs where the rows live, so non-matching rows never leave the shard.', s: S({ mode: 'agg', phase: 1 }) },
+    { t: 'Aggregate locally too', x: 'Each shard also adds up its own matching rows and returns one number, a partial sum. The coordinator adds three numbers.', s: S({ mode: 'agg', phase: 2 }) },
+    { t: 'Your turn', x: 'Compare shipping everything, pushing down only the filter, and pushing down the filter and the sum. Change how many rows each shard holds and how many match.', free: true, s: null }
+  ];
+  var F; function initFree() { F = S({ mode: 'all', phase: 2 }); $('rows').value = 1000; $('sel').value = 5; }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, a, anchor, cls) { var e = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', class: cls || '', style: 'font-size:' + (a || 12) + 'px' }, g); e.textContent = s; return e; }
+  function perShard(s) { return s.mode === 'all' ? s.rows : s.mode === 'filter' ? s.rows * s.sel / 100 : 1; }
+  var last = {};
+  function render(i, st) {
+    var s = st.free ? F : st.s, y;
+    g.textContent = '';
+    el('rect', { class: 'node hot', x: 20, y: 14, width: 150, height: 230, rx: 8 }, g); txt(95, 120, 'Coordinator'); txt(95, 138, 'combines the answers', 10, 'middle', 'm');
+    var moved = 0, ps = perShard(s);
+    for (var k = 0; k < 3; k++) {
+      y = 14 + k * 84;
+      el('rect', { class: 'node', x: 500, y: y, width: 200, height: 62, rx: 8 }, g);
+      txt(600, y + 26, 'Shard ' + (k + 1)); txt(600, y + 44, fmt(s.rows) + ' rows, ' + s.sel + '% match', 10, 'middle', 'm');
+      var cy = y + 31;
+      if (s.phase >= 1 && s.mode !== 'all') { // the query travels to the shard
+        el('path', { class: 'edge', style: 'opacity:.8;stroke-dasharray:5 4', d: 'M170 ' + (cy - 9) + 'L500 ' + (cy - 9), 'marker-end': 'url(#ar)' }, g);
+        txt(335, cy - 14, 'query', 10, 'middle', 'm');
+      }
+      if (s.phase >= 1) {
+        el('path', { class: 'edge', style: 'stroke:var(--accent);opacity:1;stroke-width:2.5', d: 'M500 ' + (cy + 9) + 'L170 ' + (cy + 9), 'marker-end': 'url(#ar)' }, g);
+        var t = txt(335, cy + 26, s.mode === 'agg' ? '1 number' : fmt(ps) + ' rows', 12, 'middle');
+        t.style.fill = 'var(--accent)'; t.style.fontWeight = '700';
+      }
+    }
+    moved = s.mode === 'agg' ? 3 : ps * 3;
+    if (s.phase === 0) { txt(335, 130, Q, 11, 'middle', 'm'); }
+    if (s.phase >= 1) {
+      txt(95, 190, 'Rows moved: ' + fmt(moved), 15, 'middle').style.fontWeight = '700';
+      txt(95, 210, s.mode === 'all' ? 'filter + sum at the coordinator' : s.mode === 'filter' ? 'sum at the coordinator' : 'adds 3 partial sums', 10, 'middle', 'm');
+    }
+    last = { mode: s.mode, phase: s.phase, moved: s.phase >= 1 ? moved : 0 };
+    var m = $('msg'); m.className = 'msg' + (s.phase >= 1 ? (moved > 1000 ? ' bad' : ' ok') : '');
+    m.textContent = s.phase >= 1 ? (fmt(moved) + ' rows crossed the network.') : '';
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) {
+      Array.prototype.forEach.call(document.querySelectorAll('[data-m]'), function (b) { b.classList.toggle('on', b.getAttribute('data-m') === s.mode); });
+      $('rowsV').textContent = fmt(s.rows); $('selV').textContent = s.sel + '%';
+    }
+  }
+  var ctl;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-m]'), function (b) { b.onclick = function () { F.mode = b.getAttribute('data-m'); F.phase = 2; ctl.render(); }; });
+  $('rows').oninput = function () { F.rows = +this.value; ctl.render(); };
+  $('sel').oninput = function () { F.sel = +this.value; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), mode: last.mode, phase: last.phase, moved: last.moved, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

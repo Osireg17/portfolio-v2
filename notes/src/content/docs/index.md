@@ -1,5 +1,5 @@
 ---
-title: Osi Notes
+title: Interview Notes
 description: System design, data structures, algorithms and LeetCode patterns.
 ---
 
