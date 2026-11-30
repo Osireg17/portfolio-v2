@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The layout of a UUID version 4</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 164" role="img" aria-label="The layout of a UUID version 4"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="" x="360" y="18" text-anchor="middle" style="font-size:12px;font-weight:700;">UUID v4: 128 bits, 122 of them random</text><rect x="20" y="34" width="130" height="46" rx="6" fill="var(--surface)" stroke="var(--border)"/><text class="" x="85.0" y="62" text-anchor="middle" style="font-size:12px;">8 hex</text><text class="" x="159" y="62" text-anchor="middle" style="font-size:16px;">-</text><rect x="168" y="34" width="70" height="46" rx="6" fill="var(--surface)" stroke="var(--border)"/><text class="" x="203.0" y="62" text-anchor="middle" style="font-size:12px;">4 hex</text><text class="" x="247" y="62" text-anchor="middle" style="font-size:16px;">-</text><rect x="256" y="34" width="70" height="46" rx="6" fill="color-mix(in srgb,var(--accent) 22%,var(--surface))" stroke="var(--border)"/><text class="" x="291.0" y="62" text-anchor="middle" style="font-size:12px;">4 hex</text><text class="" x="335" y="62" text-anchor="middle" style="font-size:16px;">-</text><rect x="344" y="34" width="70" height="46" rx="6" fill="var(--surface)" stroke="var(--border)"/><text class="" x="379.0" y="62" text-anchor="middle" style="font-size:12px;">4 hex</text><text class="" x="423" y="62" text-anchor="middle" style="font-size:16px;">-</text><rect x="432" y="34" width="190" height="46" rx="6" fill="var(--surface)" stroke="var(--border)"/><text class="" x="527.0" y="62" text-anchor="middle" style="font-size:12px;">12 hex</text><text class="m" x="360" y="106" text-anchor="middle" style="font-size:12px;">xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx</text><text class="m" x="318" y="96" text-anchor="middle" style="font-size:10px;">version 4</text><text class="m" x="406" y="96" text-anchor="middle" style="font-size:10px;">variant</text><text class="m" x="360" y="134" text-anchor="middle" style="font-size:11px;">No coordination and no single point of failure, but 128 bits is too wide for a 64-bit requirement</text><text class="m" x="360" y="150" text-anchor="middle" style="font-size:11px;">and random values scatter inserts across a B-tree. UUIDv7 and ULID put a timestamp first.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

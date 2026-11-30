@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>An LRU cache, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 210" style="margin-top:8px" role="img" aria-label="A hash map and a doubly linked list">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-k="A">Access A</button>
+    <button class="btn" data-k="B">Access B</button>
+    <button class="btn" data-k="C">Access C</button>
+    <button class="btn" data-k="D">Access D</button>
+    <button class="btn" data-k="E">Access E</button>
+    <button class="btn" data-k="F">Access F</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Capacity is 3. "Access" is a get that, on a miss, loads the key and puts it in the cache.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g'), CAP = 3;
+  // list: most recently used first. evicted: key just evicted.
+  function S(list, o) { return Object.assign({ list: list, ev: null, hit: null, note: '', tone: '' }, o || {}); }
+  var STEPS = [
+    { t: 'Two structures work together', x: 'An LRU cache keeps a hash map for O(1) lookup (key to list node) and a doubly linked list ordered by recency. The front is the most recently used, the tail is the least. Capacity here is 3.', s: S([]) },
+    { t: 'Fill it up', x: 'Access A, then B, then C. Each new key is inserted at the front, so the list reads C, B, A. A is now the least recently used.', s: S(['C', 'B', 'A'], { note: 'Full: 3 of 3.' }) },
+    { t: 'A hit moves a key to the front', x: 'Access A again. It is a hit: the map finds the node in O(1), and the node is unlinked and moved to the front. The order is now A, C, B, so B is the least recently used.', s: S(['A', 'C', 'B'], { hit: 'A', note: 'Hit on A: moved to the front.', tone: 'ok' }) },
+    { t: 'A miss when full evicts the tail', x: 'Access D. It is a miss and the cache is full, so the tail node (B) is removed from the list and from the map in O(1), and D goes in at the front.', s: S(['D', 'A', 'C'], { ev: 'B', note: 'Miss on D: evicted B, the least recently used.', tone: 'bad' }) },
+    { t: 'Your turn', x: 'Access keys and watch which one is evicted. Try the order A, B, C, A, D: A survives because you touched it.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = S(['C', 'B', 'A']); }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill, anchor) { var e = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, k;
+    g.textContent = '';
+    txt(20, 24, 'Doubly linked list, most recent first', 11, 'm', 600, null, 'start');
+    for (k = 0; k < CAP; k++) {
+      var x = 20 + k * 150, key = s.list[k];
+      el('rect', { class: 'node', x: x, y: 40, width: 110, height: 56, rx: 8, style: 'stroke:' + (key && key === s.hit ? 'var(--ok)' : key && k === 0 && s.ev ? 'var(--accent)' : '') + ';stroke-dasharray:' + (key ? '' : '5 4') }, g);
+      txt(x + 55, 74, key || 'empty', 16, key ? '' : 'm', key ? 700 : 0);
+      if (key) { txt(x + 55, 58, k === 0 ? 'front (MRU)' : k === CAP - 1 || (k === s.list.length - 1 && s.list.length === CAP) ? 'tail (LRU)' : '', 10, 'm'); }
+      if (k < CAP - 1) { el('path', { class: 'edge', style: 'opacity:.8;fill:none', d: 'M' + (x + 110) + ' 62 L' + (x + 150) + ' 62', 'marker-end': 'url(#ar)', 'marker-start': 'url(#ar)' }, g); }
+    }
+    if (s.ev) { el('rect', { x: 490, y: 40, width: 110, height: 56, rx: 8, fill: 'none', stroke: 'var(--bad)', 'stroke-dasharray': '5 4' }, g); txt(545, 74, s.ev, 16, '', 700, 'var(--bad)'); txt(545, 58, 'evicted', 10, '', 600, 'var(--bad)'); }
+    txt(20, 140, 'Hash map: key to list node (O(1) lookup)', 11, 'm', 600, null, 'start');
+    var sorted = s.list.slice().sort();
+    sorted.forEach(function (key, j) { el('rect', { class: 'node', x: 20 + j * 95, y: 152, width: 85, height: 36, rx: 6 }, g); txt(20 + j * 95 + 42, 175, key + ' → node', 12); });
+    last = { list: s.list.join(''), ev: s.ev, hit: s.hit };
+    var m = $('msg'); m.className = 'msg' + (s.tone ? ' ' + s.tone : ''); m.textContent = s.note;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-k]'), function (b) {
+    b.onclick = function () {
+      var key = b.getAttribute('data-k'), at = F.list.indexOf(key);
+      F.ev = null; F.hit = null;
+      if (at >= 0) { F.list.splice(at, 1); F.list.unshift(key); F.hit = key; F.note = 'Hit on ' + key + ': moved to the front.'; F.tone = 'ok'; }
+      else { if (F.list.length >= CAP) { F.ev = F.list.pop(); F.note = 'Miss on ' + key + ': cache full, so evicted ' + F.ev + ', the least recently used.'; F.tone = 'bad'; } else { F.note = 'Miss on ' + key + ': inserted at the front.'; F.tone = ''; } F.list.unshift(key); }
+      ctl.render();
+    };
+  });
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), list: last.list, ev: last.ev, hit: last.hit, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

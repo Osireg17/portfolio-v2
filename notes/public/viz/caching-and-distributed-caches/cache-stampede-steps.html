@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A cache stampede, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 230" style="margin-top:8px" role="img" aria-label="Many requests, a cache and a database">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="coalesce">Coalesce misses: off</button>
+    <label class="ctl">Requests in flight <input type="range" id="n" min="10" max="5000" step="10" value="1000"> <b id="nV">1,000</b></label>
+    <label class="ctl">Database can take <input type="range" id="cap" min="10" max="500" step="10" value="100"> <b id="capV">100</b> queries</label>
+  </span>
+</div>
+<div class="hint">Illustrative numbers. The point is the shape: many identical misses at the same moment.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g');
+  function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
+  // phase: 0 cached, 1 expired, 2 misses; co = coalesce on
+  function S(o) { return Object.assign({ key: 'cached', n: 1000, cap: 100, co: false, phase: 0 }, o); }
+  var STEPS = [
+    { t: 'A hot key is cached', x: 'A popular key, say the home-page feed, is in the cache. Thousands of requests per second are all answered from memory, and the database sees almost nothing.', s: S({ phase: 0 }) },
+    { t: 'The key expires', x: 'Its TTL runs out. For the next few hundred milliseconds nothing in the cache can answer for it.', s: S({ key: 'expired', phase: 1 }) },
+    { t: 'Everyone misses at once', x: 'Every request that arrives while the key is empty misses, and each one independently goes to the database to rebuild the same value. That is a cache stampede.', s: S({ key: 'expired', phase: 2 }) },
+    { t: 'The database falls over', x: 'The database was sized for the few queries that normally get past the cache, not for every request at once. It slows, requests time out, and nothing refills the cache, so the misses keep coming.', s: S({ key: 'expired', phase: 2 }) },
+    { t: 'Fix: coalesce the misses', x: 'With request coalescing (single-flight), the first miss takes a lock and reloads. The other requests wait a moment for that one result, then all read the refilled key. The database sees exactly one query.', s: S({ key: 'expired', phase: 2, co: true }) },
+    { t: 'Your turn', x: 'Turn coalescing on and off, and change how many requests arrive and how many queries the database can handle.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = S({ key: 'expired', phase: 2 }); $('n').value = 1000; $('cap').value = 100; }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill) { var e = el('text', { x: x, y: y, 'text-anchor': 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, q = s.phase === 2 ? (s.co ? 1 : s.n) : 0, over = q > s.cap, k;
+    g.textContent = '';
+    el('rect', { class: 'node hot', x: 20, y: 70, width: 130, height: 80, rx: 8 }, g); txt(85, 104, 'Requests', 13, '', 700); txt(85, 126, fmt(s.n) + ' at once', 11, 'm');
+    el('rect', { class: 'node', x: 290, y: 20, width: 140, height: 70, rx: 8, style: 'stroke:' + (s.key === 'cached' ? 'var(--ok)' : 'var(--bad)') }, g); txt(360, 46, 'Cache', 13, '', 700); txt(360, 70, s.key === 'cached' ? 'hot key: present' : 'hot key: EMPTY', 12, '', 600, s.key === 'cached' ? 'var(--ok)' : 'var(--bad)');
+    el('rect', { class: 'node', x: 290, y: 130, width: 140, height: 80, rx: 8, style: 'stroke:' + (over ? 'var(--bad)' : '') }, g); txt(360, 158, 'Database', 13, '', 700);
+    txt(360, 180, fmt(q) + ' queries', 13, '', 700, over ? 'var(--bad)' : (q ? 'var(--ok)' : ''));
+    txt(360, 198, 'it can take ' + fmt(s.cap), 10, 'm');
+    el('path', { class: 'edge', style: 'stroke:' + (s.key === 'cached' ? 'var(--ok)' : 'var(--bad)') + ';opacity:1;stroke-width:2.5;fill:none', d: 'M150 100 L290 58', 'marker-end': 'url(#ar)' }, g);
+    if (s.phase === 2) el('path', { class: 'edge', style: 'stroke:' + (over ? 'var(--bad)' : 'var(--ok)') + ';opacity:1;stroke-width:' + (s.co ? 2.5 : 6) + ';fill:none', d: 'M150 125 L290 168', 'marker-end': 'url(#ar)' }, g);
+    if (s.phase === 2 && s.co) { txt(520, 96, 'one request reloads;', 12, '', 600); txt(520, 114, 'the rest wait for its result', 12, 'm'); }
+    if (s.phase === 2 && !s.co) { txt(520, 96, 'every request rebuilds', 12, '', 600); txt(520, 114, 'the same value', 12, 'm'); }
+    last = { q: q, over: over, co: s.co, key: s.key };
+    var m = $('msg'); m.className = 'msg' + (s.phase === 2 ? (over ? ' bad' : ' ok') : ''); m.textContent = s.phase === 2 ? (over ? fmt(q) + ' queries hit a database that can take ' + fmt(s.cap) + ': overload.' : fmt(q) + (q === 1 ? ' query reaches' : ' queries reach') + ' the database: it copes.') : '';
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) { $('coalesce').textContent = 'Coalesce misses: ' + (F.co ? 'on' : 'off'); $('coalesce').classList.toggle('on', F.co); $('nV').textContent = fmt(F.n); $('capV').textContent = fmt(F.cap); }
+  }
+  $('coalesce').onclick = function () { F.co = !F.co; ctl.render(); };
+  $('n').oninput = function () { F.n = +this.value; ctl.render(); };
+  $('cap').oninput = function () { F.cap = +this.value; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), q: last.q, over: last.over, co: last.co, key: last.key, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

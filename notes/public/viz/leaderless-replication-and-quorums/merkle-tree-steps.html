@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Merkle-tree anti-entropy, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 270" style="margin-top:8px" role="img" aria-label="Two Merkle trees, one per replica">
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:2.4em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="edit">Change a random key on replica 2</button>
+    <button class="btn primary" id="compare">Compare</button>
+    <button class="btn" id="repair">Repair</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Eight key ranges (buckets, numbered under the leaves) per replica. In free play, click a leaf of replica 2 to change a key in that range.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g');
+  function h3(s) { var h = 2166136261; for (var k = 0; k < s.length; k++) { h ^= s.charCodeAt(k); h = Math.imul(h, 16777619) >>> 0; } return ('000' + (h % 4096).toString(16)).slice(-3); }
+  function base() { return ['k1=a', 'k2=b', 'k3=c', 'k4=d', 'k5=e', 'k6=f', 'k7=g', 'k8=h']; }
+  function tree(leaves) { var L = leaves.map(h3), l1 = [], l2 = [], k; for (k = 0; k < 8; k += 2) l1.push(h3(L[k] + L[k + 1])); l2 = [h3(l1[0] + l1[1]), h3(l1[2] + l1[3])]; return [L, l1, l2, [h3(l2[0] + l2[1])]]; }
+  function S(o) { return Object.assign({ r1: base(), r2: base(), cmp: null, note: '', tone: '', show: true }, o); }
+  var D5 = base(); D5[4] = 'k5=E';
+  var STEPS = [
+    { t: 'Replicas drift apart', x: 'Over time replicas can miss writes (a node was down, a hint was lost). A background anti-entropy process must find and fix the differences. Comparing every key over the network would be far too slow.', s: S({}) },
+    { t: 'Hash each range, then hash upwards', x: 'Each replica splits its keys into ranges (buckets) and hashes the keys in each. Then it hashes pairs of hashes, level by level, up to a single root. That tree is the Merkle tree.', s: S({}) },
+    { t: 'Equal roots mean equal data', x: 'The two replicas swap only their root hashes. They match, so the data is identical, after sending a few bytes instead of every key.', s: S({ cmp: { path: [[3, 0]], found: null }, note: 'Roots match: replicas are in sync.', tone: 'ok' }) },
+    { t: 'One key differs', x: 'Replica 2 holds a different value for k5 (an old or missing write). That changes the hash of its range, and so every hash above it, up to the root.', s: S({ r2: D5, note: 'The roots now differ.', tone: 'bad' }) },
+    { t: 'Walk down the differing branches', x: 'Different roots: compare the two children. The left subtree matches, so skip it entirely. The right subtree differs, so descend into it, and so on, until the differing leaf is found. That took 7 hash comparisons instead of 8 key ranges, and the gap widens with data size.', s: S({ r2: D5, cmp: { path: [[3, 0], [2, 0], [2, 1], [1, 2], [1, 3], [0, 4], [0, 5]], found: 4 }, note: 'Found: only range 5 differs.', tone: 'bad' }) },
+    { t: 'Repair only that range', x: 'Replicas sync just the keys in the differing range, then recompute hashes. The roots match again. Work done is proportional to how much differs, not to how much data there is.', s: S({ cmp: { path: [[3, 0]], found: null }, note: 'Repaired range 5. Roots match.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Change a key on replica 2, compare to see which hashes are visited, then repair. Change several keys in different ranges to see more branches light up.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = S({}); }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill, anchor) { var e = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  function posX(ox, lvl, idx) { var span = [34, 68, 136, 272][lvl]; return ox + span * (idx + 0.5) * (lvl === 0 ? 1 : 1) ; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, T1 = tree(s.r1), T2 = tree(s.r2), k, lv, visit = {};
+    var path = s.cmp ? s.cmp.path : [], found = s.cmp ? s.cmp.found : null;
+    path.forEach(function (p) { visit[p[0] + ':' + p[1]] = 1; });
+    g.textContent = '';
+    var showTree = !(!st.free && i === 0);
+    [[20, T1, 'Replica 1', s.r1, false], [390, T2, 'Replica 2', s.r2, true]].forEach(function (R) {
+      var ox = R[0], T = R[1];
+      txt(ox + 140, 18, R[2], 13, '', 700);
+      for (lv = 0; lv < 4; lv++) for (k = 0; k < T[lv].length; k++) {
+        var x = posX(ox, lv, k), y = 230 - lv * 62, differs = T1[lv][k] !== T2[lv][k], vis = visit[lv + ':' + k];
+        if (lv < 3 && showTree) { var cx = posX(ox, lv + 1, Math.floor(k / 2)); el('path', { class: 'edge', style: 'opacity:.5;fill:none', d: 'M' + x + ' ' + (y - 12) + ' L' + cx + ' ' + (y - 50) }, g); }
+        if (!showTree && lv > 0) continue;
+        var r = el('rect', { x: x - 15, y: y - 12, width: 30, height: 24, rx: 5, fill: differs ? 'color-mix(in srgb,var(--bad) 28%,var(--surface))' : vis ? 'color-mix(in srgb,var(--ok) 28%,var(--surface))' : 'var(--surface)', stroke: differs ? 'var(--bad)' : vis ? 'var(--ok)' : 'var(--border)', 'stroke-width': vis ? 2.5 : 1.5, style: R[4] && st.free && lv === 0 ? 'cursor:pointer' : '', 'data-leaf': R[4] && lv === 0 ? k : '' }, g);
+        txt(x, y + 4, showTree ? T[lv][k] : (lv === 0 ? 'k' + (k + 1) : ''), 10);
+        if (lv === 0) txt(x, y + 26, String(k + 1), 10, 'm');
+        if (R[4] && st.free && lv === 0) r.onclick = (function (kk) { return function () { F.r2[kk] = F.r2[kk].split('=')[0] + '=' + String.fromCharCode(88 + (F.r2[kk].charCodeAt(F.r2[kk].length - 1) % 3)); F.cmp = null; F.note = 'Changed a key in range ' + (kk + 1) + ' on replica 2.'; F.tone = ''; ctl.render(); }; })(k);
+      }
+    });
+    if (found !== null) txt(360, 266, 'differing range: ' + (found + 1), 11, '', 700, 'var(--bad)');
+    var rootsEq = T1[3][0] === T2[3][0], diffLeaves = []; for (k = 0; k < 8; k++) if (T1[0][k] !== T2[0][k]) diffLeaves.push(k + 1);
+    last = { rootsEq: rootsEq, diff: diffLeaves.join(','), visited: path.length, found: found, msg: s.note };
+    var m = $('msg'); m.className = 'msg' + (s.tone ? ' ' + s.tone : ''); m.textContent = s.note;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  function walk() { // visit the root, then descend only into differing children
+    var T1 = tree(F.r1), T2 = tree(F.r2), path = [[3, 0]], found = [];
+    (function go(lv, idx) { if (T1[lv][idx] === T2[lv][idx]) return; if (lv === 0) { found.push(idx); return; } [idx * 2, idx * 2 + 1].forEach(function (c) { path.push([lv - 1, c]); go(lv - 1, c); }); })(3, 0);
+    return { path: path, found: found };
+  }
+  $('edit').onclick = function () { var kk = Math.floor(Math.random() * 8); F.r2[kk] = F.r2[kk].split('=')[0] + '=Z' + Math.floor(Math.random() * 9); F.cmp = null; F.note = 'Changed a key in range ' + (kk + 1) + ' on replica 2.'; F.tone = ''; ctl.render(); };
+  $('compare').onclick = function () { var w = walk(); F.cmp = { path: w.path, found: w.found.length ? w.found[0] : null }; F.note = w.found.length ? 'Compared ' + w.path.length + ' hashes and found ' + w.found.length + ' differing range' + (w.found.length > 1 ? 's' : '') + ': ' + w.found.map(function (x) { return x + 1; }).join(', ') + '. A full comparison would check all 8.' : 'Roots match after 1 comparison: in sync.'; F.tone = w.found.length ? 'bad' : 'ok'; ctl.render(); };
+  $('repair').onclick = function () { var n = 0; for (var k = 0; k < 8; k++) if (F.r1[k] !== F.r2[k]) { F.r2[k] = F.r1[k]; n++; } F.cmp = null; F.note = n ? 'Synced ' + n + ' range' + (n > 1 ? 's' : '') + ' only. Roots match again.' : 'Nothing to repair.'; F.tone = 'ok'; ctl.render(); };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), rootsEq: last.rootsEq, diff: last.diff, visited: last.visited, found: last.found, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

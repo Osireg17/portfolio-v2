@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A multipart upload, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 190" style="margin-top:8px" role="img" aria-label="A file split into ten parts being uploaded">
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn primary" id="round">Upload all pending parts</button>
+    <button class="btn" id="complete">Complete upload</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">In free play, click a part to make the network drop it on the next try. Each part has 10 MB of the 100 MB file.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g'), N = 10;
+  // part states: 'w' waiting, 'd' done, 'f' failed, 'x' will fail on next try (free play)
+  function P(str) { return str.split(''); }
+  function S(parts, o) { return Object.assign({ parts: P(parts), sent: 0, done: false, note: '', tone: '' }, o || {}); }
+  var STEPS = [
+    { t: 'A 100 MB file on a flaky connection', x: 'A single PUT of the whole file would restart from zero every time the connection drops. A multipart upload splits the file into parts so only the broken part has to be redone.', s: S('wwwwwwwwww') },
+    { t: 'Split into parts', x: 'The client starts a multipart upload, gets an upload ID, and cuts the file into 10 parts. (S3 parts are 5 MB to 5 GB, up to 10,000 of them.)', s: S('wwwwwwwwww', { note: 'Upload ID received. 10 parts to send.' }) },
+    { t: 'Upload in parallel', x: 'Parts are sent in parallel, which also makes better use of the bandwidth. The network drops parts 3 and 7.', s: S('ddfdddfddd', { sent: 10, note: '10 parts sent, 8 arrived.', tone: 'bad' }) },
+    { t: 'Retry only the failed parts', x: 'Only parts 3 and 7 are sent again. The other 8 are not touched. The retry sends 20 MB instead of another 100 MB.', s: S('dddddddddd', { sent: 12, note: '12 parts sent in total: 120 MB, not 200 MB.', tone: 'ok' }) },
+    { t: 'Complete the upload', x: 'The client calls complete with the list of part numbers and their ETags, and storage stitches them into one object. Abandoned uploads are cleaned up by a lifecycle rule.', s: S('dddddddddd', { sent: 12, done: true, note: 'Object assembled.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Click parts to make them fail, then upload. Failed parts stay failed until you retry them. Complete unlocks when every part has arrived.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = S('wwwwwwwwww'); }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill, anchor) { var e = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  var FILL = { w: 'var(--surface)', d: 'color-mix(in srgb,var(--ok) 35%,var(--surface))', f: 'color-mix(in srgb,var(--bad) 35%,var(--surface))', x: 'color-mix(in srgb,var(--warn) 30%,var(--surface))' };
+  var STR = { w: 'var(--border)', d: 'var(--ok)', f: 'var(--bad)', x: 'var(--warn)' };
+  function render(i, st) {
+    var s = st.free ? F : st.s, k;
+    g.textContent = '';
+    txt(20, 22, 'File parts (10 MB each)', 11, 'm', 600, null, 'start');
+    for (k = 0; k < N; k++) {
+      var c = s.parts[k], x = 20 + k * 69;
+      var r = el('rect', { x: x, y: 34, width: 62, height: 60, rx: 8, fill: FILL[c], stroke: STR[c], 'stroke-width': 2, 'data-p': k, style: st.free ? 'cursor:pointer' : '' }, g);
+      txt(x + 31, 60, 'Part ' + (k + 1), 12, '', 700); txt(x + 31, 80, c === 'd' ? 'arrived' : c === 'f' ? 'failed' : c === 'x' ? 'will drop' : 'waiting', 10, 'm');
+      if (st.free) r.onclick = (function (kk) { return function () { if (F.parts[kk] === 'w' || F.parts[kk] === 'f') F.parts[kk] = 'x'; else if (F.parts[kk] === 'x') F.parts[kk] = 'w'; F.note = ''; F.tone = ''; ctl.render(); }; })(k);
+    }
+    var doneN = s.parts.filter(function (p) { return p === 'd'; }).length;
+    txt(20, 130, 'Arrived: ' + doneN + ' of ' + N, 13, '', 700, null, 'start');
+    txt(20, 152, 'Data sent so far: ' + (s.sent * 10) + ' MB', 12, '', 600, null, 'start');
+    txt(20, 172, s.done ? 'Status: complete, one object' : 'Status: upload in progress', 11, 'm', 0, null, 'start');
+    txt(700, 130, 'A single PUT would resend the whole 100 MB after each failure.', 11, 'm', 0, null, 'end');
+    last = { parts: s.parts.join(''), sent: s.sent, done: s.done, msg: s.note };
+    var m = $('msg'); m.className = 'msg' + (s.tone ? ' ' + s.tone : ''); m.textContent = s.note;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) $('complete').disabled = !(doneN === N) || s.done;
+  }
+  $('round').onclick = function () {
+    var pend = 0, fails = 0;
+    F.parts = F.parts.map(function (p) { if (p === 'd') return p; pend++; if (p === 'x') { fails++; return 'f'; } return 'd'; });
+    F.sent += pend;
+    F.note = pend ? ('Sent ' + pend + ' part' + (pend > 1 ? 's' : '') + (fails ? ', ' + fails + ' dropped. Retry sends only those.' : ': all arrived.')) : 'Nothing pending.';
+    F.tone = fails ? 'bad' : (pend ? 'ok' : '');
+    ctl.render();
+  };
+  $('complete').onclick = function () { F.done = true; F.note = 'Complete: storage stitched the parts into one object after sending ' + (F.sent * 10) + ' MB in total.'; F.tone = 'ok'; ctl.render(); };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), parts: last.parts, sent: last.sent, done: last.done, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

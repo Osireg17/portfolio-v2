@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A hash ring where one node owns most of the range</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 290" role="img" aria-label="A hash ring where one node owns most of the range"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><circle cx="360" cy="150" r="100" fill="none" stroke="var(--border)" stroke-width="3"/><path d="M423.4 227.3 A100 100 0 0 1 282.7 86.6" fill="none" stroke="var(--bad)" stroke-width="6" opacity=".85"/><text class="m" x="360.0" y="38.0" text-anchor="middle" style="font-size:10px;">0 / 1023</text><text class="m" x="476.0" y="154.0" text-anchor="middle" style="font-size:10px;">250</text><text class="m" x="360.0" y="270.0" text-anchor="middle" style="font-size:10px;">500</text><text class="m" x="244.0" y="154.00000000000003" text-anchor="middle" style="font-size:10px;">750</text><circle cx="282.7" cy="86.6" r="9" fill="var(--accent)"/><text class="" x="251.77853652921684" y="65.18494021708962" text-anchor="middle" style="font-size:11px;font-weight:600;">node 1</text><circle cx="384.3" cy="53.0" r="9" fill="var(--accent)"/><text class="" x="394.0172251864569" y="18.19562455276383" text-anchor="middle" style="font-size:11px;font-weight:600;">node 2</text><circle cx="454.2" cy="116.3" r="9" fill="var(--accent)"/><text class="" x="491.8161691256229" y="106.83542052508919" text-anchor="middle" style="font-size:11px;font-weight:600;">node 3</text><circle cx="423.4" cy="227.3" r="9" fill="var(--accent)"/><text class="" x="448.81505978291034" y="262.2214634707832" text-anchor="middle" style="font-size:11px;font-weight:600;">node 4</text><text class="" x="360" y="154" text-anchor="middle" style="font-size:13px;font-weight:700;">hash ring</text><text class="bad" x="30" y="30" text-anchor="start" style="font-size:11px;">node 1 owns a huge range</text><text class="bad" x="30" y="46" text-anchor="start" style="font-size:11px;">and is swamped with requests</text><text class="m" x="30" y="240" text-anchor="start" style="font-size:11px;">Without virtual nodes, a few random</text><text class="m" x="30" y="256" text-anchor="start" style="font-size:11px;">positions give uneven ranges.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

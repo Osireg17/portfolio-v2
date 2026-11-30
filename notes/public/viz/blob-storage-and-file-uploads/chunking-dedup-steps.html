@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chunking, dedup and delta sync, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 230" style="margin-top:8px" role="img" aria-label="A file split into hashed blocks and a block store">
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="edit">Edit a random block</button>
+    <button class="btn primary" id="sync">Sync</button>
+    <button class="btn" id="copy">Upload an identical copy as a new file</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Illustrative hashes. In free play, click a block to edit it, then sync.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g'), N = 6;
+  // file: block hashes on the device. store: hashes already on the server. up: hashes sent in the last sync.
+  function S(file, store, o) { return Object.assign({ file: file.slice(), store: store.slice(), up: [], total: 0, note: '', tone: '', title: 'report.docx' }, o || {}); }
+  var A = ['a1', 'b2', 'c3', 'd4', 'e5', 'f6'];
+  var STEPS = [
+    { t: 'A file is a list of blocks', x: 'The client splits the file into blocks (up to 4 MB each) and hashes every block. In the metadata database the file is just an ordered list of block hashes. The server has nothing yet.', s: S(A, []) },
+    { t: 'First upload sends every block', x: 'The client asks which hashes the server already has. None, so all 6 blocks are uploaded as independent objects (compressed and encrypted).', s: S(A, A, { up: A, total: 6, note: '6 blocks uploaded.', tone: '' }) },
+    { t: 'Edit a small part of the file', x: 'The user changes the text inside block 3. Only that block\'s hash changes: c3 becomes g7. The other five hashes are identical.', s: S(['a1', 'b2', 'g7', 'd4', 'e5', 'f6'], A, { note: 'Block 3 changed.' }) },
+    { t: 'Delta sync: upload only what changed', x: 'The server already has five of the six hashes, so the client sends one block. A small edit costs 4 MB, not the whole file. Other devices download only that block too.', s: S(['a1', 'b2', 'g7', 'd4', 'e5', 'f6'], A.concat(['g7']), { up: ['g7'], total: 1, note: '1 block uploaded instead of 6.', tone: 'ok' }) },
+    { t: 'Dedup: the same bytes are stored once', x: 'A second user uploads a file with identical content. Every block hash is already on the server, so nothing is uploaded and the file is just a new list of references.', s: S(['a1', 'b2', 'g7', 'd4', 'e5', 'f6'], A.concat(['g7']), { up: [], total: 0, title: 'copy of report.docx', note: '0 blocks uploaded: all deduplicated.', tone: 'ok' }) },
+    { t: 'Your turn', x: 'Edit blocks, then sync. Then upload an identical copy and watch the dedup. Blocks never uploaded before are the only ones that cost bandwidth.', free: true, s: null }
+  ];
+  var F, ctl, last = {}, counter = 0;
+  function initFree() { counter = 0; F = S(A, A, { up: [], total: 0 }); }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill, anchor) { var e = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, k;
+    g.textContent = '';
+    txt(20, 22, s.title + ' on the device (block hashes)', 11, 'm', 600, null, 'start');
+    for (k = 0; k < N; k++) {
+      var h = s.file[k], onServer = s.store.indexOf(h) >= 0, sent = s.up.indexOf(h) >= 0;
+      var x = 20 + k * 69, r = el('rect', { x: x, y: 34, width: 62, height: 56, rx: 8, fill: !onServer ? 'color-mix(in srgb,var(--warn) 30%,var(--surface))' : sent ? 'color-mix(in srgb,var(--accent) 30%,var(--surface))' : 'var(--surface)', stroke: !onServer ? 'var(--warn)' : sent ? 'var(--accent)' : 'var(--border)', 'stroke-width': 2, style: st.free ? 'cursor:pointer' : '' }, g);
+      txt(x + 31, 58, 'Block ' + (k + 1), 10, 'm'); txt(x + 31, 78, h, 15, '', 700);
+      if (st.free) r.onclick = (function (kk) { return function () { counter++; F.file[kk] = 'x' + counter; F.note = 'Block ' + (kk + 1) + ' edited: new hash ' + F.file[kk] + ', not on the server yet.'; F.tone = ''; ctl.render(); }; })(k);
+    }
+    txt(20, 126, 'Blocks stored on the server (each hash once):', 11, 'm', 600, null, 'start');
+    var uniq = s.store.filter(function (v, j, a) { return a.indexOf(v) === j; });
+    if (!uniq.length) txt(20, 152, 'none yet', 12, 'm', 0, null, 'start');
+    uniq.forEach(function (h, j) { el('rect', { x: 20 + j * 62, y: 136, width: 54, height: 32, rx: 6, class: 'node' }, g); txt(20 + j * 62 + 27, 157, h, 13, '', 600); });
+    txt(20, 200, 'Blocks uploaded in the last sync: ' + s.up.length + ' of ' + N, 13, '', 700, s.tone === 'ok' ? 'var(--ok)' : null, 'start');
+    txt(20, 220, 'Total blocks sent so far: ' + s.total, 11, 'm', 0, null, 'start');
+    last = { up: s.up.length, total: s.total, store: s.store.length, file: s.file.join(','), msg: s.note };
+    var m = $('msg'); m.className = 'msg' + (s.tone ? ' ' + s.tone : ''); m.textContent = s.note;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  function dedupStore() { return F.store.filter(function (v, j, a) { return a.indexOf(v) === j; }); }
+  $('edit').onclick = function () { var kk = Math.floor(Math.random() * N); counter++; F.file[kk] = 'x' + counter; F.note = 'Block ' + (kk + 1) + ' edited: new hash ' + F.file[kk] + ', not on the server yet.'; F.tone = ''; ctl.render(); };
+  $('sync').onclick = function () {
+    var toSend = F.file.filter(function (h) { return F.store.indexOf(h) < 0; });
+    F.up = toSend; F.total += toSend.length; F.store = F.store.concat(toSend);
+    F.note = toSend.length ? toSend.length + ' changed block' + (toSend.length > 1 ? 's' : '') + ' uploaded instead of ' + N + '.' : 'Nothing changed: nothing to upload.';
+    F.tone = toSend.length ? 'ok' : ''; F.title = 'report.docx'; ctl.render();
+  };
+  $('copy').onclick = function () {
+    var toSend = F.file.filter(function (h, j, a) { return F.store.indexOf(h) < 0 && a.indexOf(h) === j; });
+    F.up = toSend; F.total += toSend.length; F.store = F.store.concat(toSend); F.title = 'copy of the file';
+    F.note = toSend.length ? 'The copy still had ' + toSend.length + ' block' + (toSend.length > 1 ? 's' : '') + ' the server had never seen; the rest were deduplicated.' : '0 blocks uploaded: every block was already stored, so the copy cost no bandwidth.';
+    F.tone = 'ok'; ctl.render();
+  };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), up: last.up, total: last.total, store: last.store, file: last.file, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

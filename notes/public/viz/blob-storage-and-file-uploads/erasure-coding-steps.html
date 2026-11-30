@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Erasure coding, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 200" style="margin-top:8px" role="img" aria-label="Twelve pieces: eight data and four parity">
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="lose">Lose a random piece</button>
+    <button class="btn" id="fix">Restore all pieces</button>
+  </span>
+</div>
+<div class="hint">8 data pieces plus 4 parity pieces. In free play, click a piece to lose or restore it.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g'), K = 8, M = 4, T = K + M;
+  function S(o) { return Object.assign({ parity: true, lost: [], note: '', tone: '' }, o); }
+  var STEPS = [
+    { t: 'Replication is simple but costly', x: 'Three full copies of a blob survive two lost copies, but cost 3x the storage. For cold data at petabyte scale that is a lot of disks.', s: S({ parity: false, note: '3 copies = 3x storage.', mode: 'rep' }) },
+    { t: 'Split the data into 8 pieces', x: 'Erasure coding cuts the object into k = 8 equal data pieces. These alone are 1x the storage, but losing any one of them would lose data.', s: S({ parity: false, note: '8 data pieces: 1x storage.' }) },
+    { t: 'Add 4 parity pieces', x: 'Maths over the data pieces produces m = 4 parity pieces. Now there are 12 pieces, stored on 12 different nodes, at 12/8 = 1.5x the storage.', s: S({ note: '12 pieces: 1.5x storage.', tone: 'ok' }) },
+    { t: 'Lose any 4 pieces: still fine', x: 'Any 8 of the 12 pieces are enough to rebuild the object. Four nodes fail, a mix of data and parity, and the object is still fully recoverable.', s: S({ lost: [1, 4, 9, 11], note: '8 pieces left: rebuild possible.', tone: 'ok' }) },
+    { t: 'Lose 5: gone', x: 'Lose a fifth piece and only 7 remain. That is fewer than the 8 needed, so the object cannot be rebuilt. Tolerating more loss needs more parity.', s: S({ lost: [1, 4, 9, 11, 2], note: '7 pieces left: unrecoverable.', tone: 'bad' }) },
+    { t: 'The cost: rebuilding', x: 'Replication repairs by copying one replica. Erasure coding must read 8 pieces from 8 nodes and do the maths to rebuild one lost piece, which costs network, CPU and time. That is why it suits cold, rarely read data.', s: S({ lost: [3], note: 'Repair reads 8 pieces to rebuild 1.', tone: '' }) },
+    { t: 'Your turn', x: 'Click pieces to lose them. The object survives as long as at least 8 of the 12 remain.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = S({}); }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill, anchor) { var e = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, k;
+    g.textContent = '';
+    if (s.mode === 'rep') {
+      for (k = 0; k < 3; k++) { el('rect', { class: 'node', x: 60 + k * 210, y: 40, width: 180, height: 60, rx: 8 }, g); txt(150 + k * 210, 76, 'Full copy ' + (k + 1), 14, '', 700); }
+      txt(360, 150, '3 copies, 3x the storage', 13, '', 700);
+    } else {
+      var n = s.parity ? T : K;
+      for (k = 0; k < n; k++) {
+        var par = k >= K, lost = s.lost.indexOf(k) >= 0, x = 20 + (k % 12) * 58, y = 40;
+        var r = el('rect', { x: x, y: y, width: 50, height: 60, rx: 8, fill: lost ? 'var(--surface)' : par ? 'color-mix(in srgb,var(--accent) 30%,var(--surface))' : 'color-mix(in srgb,var(--ok) 25%,var(--surface))', stroke: lost ? 'var(--bad)' : par ? 'var(--accent)' : 'var(--ok)', 'stroke-width': 2, 'stroke-dasharray': lost ? '5 4' : '', opacity: lost ? 0.6 : 1, style: st.free ? 'cursor:pointer' : '' }, g);
+        txt(x + 25, y + 26, par ? 'P' + (k - K + 1) : 'D' + (k + 1), 14, '', 700, lost ? 'var(--bad)' : null); txt(x + 25, y + 46, lost ? 'lost' : par ? 'parity' : 'data', 10, 'm');
+        if (st.free) r.onclick = (function (kk) { return function () { var at = F.lost.indexOf(kk); if (at < 0) F.lost.push(kk); else F.lost.splice(at, 1); ctl.render(); }; })(k);
+      }
+    }
+    var alive = s.mode === 'rep' ? 3 : (s.parity ? T : K) - s.lost.length;
+    if (s.mode !== 'rep') {
+      txt(20, 136, 'Pieces alive: ' + alive + ' of ' + (s.parity ? T : K) + (s.parity ? '  (need at least ' + K + ')' : ''), 13, '', 700, s.parity ? (alive >= K ? 'var(--ok)' : 'var(--bad)') : null, 'start');
+      txt(20, 158, 'Storage used: ' + (s.parity ? '1.5x' : '1x') + ' of the object size', 11, 'm', 0, null, 'start');
+    }
+    var msg = st.free ? (alive >= K ? (s.lost.length ? 'Recoverable: ' + alive + ' pieces alive, 8 needed.' : '') : 'Unrecoverable: only ' + alive + ' pieces alive, 8 needed.') : s.note;
+    var tone = st.free ? (s.lost.length ? (alive >= K ? 'ok' : 'bad') : '') : s.tone;
+    last = { alive: alive, tone: tone, msg: msg };
+    var m = $('msg'); m.className = 'msg' + (tone ? ' ' + tone : ''); m.textContent = msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  $('lose').onclick = function () { var left = []; for (var k = 0; k < T; k++) if (F.lost.indexOf(k) < 0) left.push(k); if (left.length) F.lost.push(left[Math.floor(Math.random() * left.length)]); ctl.render(); };
+  $('fix').onclick = function () { F.lost = []; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), alive: last.alive, tone: last.tone, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

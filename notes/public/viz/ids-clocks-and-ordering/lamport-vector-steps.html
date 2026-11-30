@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lamport and vector clocks, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 270" style="margin-top:8px" role="img" aria-label="Three nodes exchanging messages with logical clocks">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:3.2em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" id="clear">Clear selection</button>
+  </span>
+</div>
+<div class="hint">Each event shows its Lamport value L and its vector [A, B, C]. In free play, click any two events to compare them.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g');
+  var LANE = { A: 50, B: 130, C: 210 };
+  // events in order of reveal; v = vector [A,B,C]; l = Lamport
+  var EV = [
+    { id: 'A1', n: 'A', x: 90, l: 1, v: [1, 0, 0], what: 'A does local work' },
+    { id: 'A2', n: 'A', x: 220, l: 2, v: [2, 0, 0], what: 'A sends m1 to B' },
+    { id: 'B1', n: 'B', x: 330, l: 3, v: [2, 1, 0], what: 'B receives m1: L = max(0, 2) + 1' },
+    { id: 'C1', n: 'C', x: 110, l: 1, v: [0, 0, 1], what: 'C does local work, unaware of A and B' },
+    { id: 'B2', n: 'B', x: 450, l: 4, v: [2, 2, 0], what: 'B sends m2 to C' },
+    { id: 'C2', n: 'C', x: 590, l: 5, v: [2, 2, 2], what: 'C receives m2: L = max(1, 4) + 1' }
+  ];
+  var MSG = [['A2', 'B1'], ['B2', 'C2']];
+  function byId(id) { return EV.filter(function (e) { return e.id === id; })[0]; }
+  function cmpV(a, b) { var le = true, ge = true, k; for (k = 0; k < 3; k++) { if (a[k] > b[k]) le = false; if (a[k] < b[k]) ge = false; } if (le && ge) return 'equal'; if (le) return 'before'; if (ge) return 'after'; return 'concurrent'; }
+  function compare(p, q) {
+    var a = byId(p), b = byId(q), rel = cmpV(a.v, b.v);
+    var lam = a.l < b.l ? 'L(' + p + ') = ' + a.l + ' < L(' + q + ') = ' + b.l : a.l > b.l ? 'L(' + p + ') = ' + a.l + ' > L(' + q + ') = ' + b.l : 'L(' + p + ') = L(' + q + ') = ' + a.l;
+    var vec = rel === 'before' ? p + ' happened before ' + q : rel === 'after' ? q + ' happened before ' + p : rel === 'equal' ? 'the same event' : p + ' and ' + q + ' are concurrent';
+    var trap = (a.l < b.l && rel === 'concurrent') || (a.l > b.l && rel === 'concurrent');
+    return { rel: rel, lam: lam, vec: vec, trap: trap, text: 'Lamport: ' + lam + (trap ? ' (it looks ordered, but it proves nothing)' : '') + '. Vectors: ' + vec + '.' };
+  }
+  var STEPS = [
+    { t: 'Three nodes, no shared clock', x: 'Machines A, B and C cannot trust each other\'s wall clocks. Logical clocks order events by what could have caused what, not by the time on a wall. Each event will show a Lamport number L and a vector [A, B, C].', show: 0 },
+    { t: 'Local events and sends tick the counter', x: 'A does some work (L = 1, vector [1,0,0]) and then sends a message (L = 2, [2,0,0]). Each node increments its own counter before every event and attaches it to messages it sends.', show: 2 },
+    { t: 'Receiving takes the maximum', x: 'B receives the message. Lamport: L = max(local 0, received 2) + 1 = 3. Vector: take the element-wise maximum of the two vectors, then add 1 to your own entry: [2,1,0]. Now B knows about both of A\'s events.', show: 3 },
+    { t: 'An independent node', x: 'Meanwhile C does some local work without hearing from anyone: L = 1, [0,0,1]. Notice that C\'s event has a smaller Lamport value than A\'s send (1 < 2), even though neither could have caused the other.', show: 4 },
+    { t: 'Another message links C in', x: 'B sends a message to C, and C receives it. C\'s vector becomes [2,2,2]: it has now seen everything B and A did. Messages are what create causal links.', show: 6 },
+    { t: 'Lamport can mislead, vectors cannot', x: 'Compare C1 and A2. Lamport says 1 < 2, which looks like "C1 came first". But there is no message path between them: they are concurrent. The vectors [0,0,1] and [2,0,0] each exceed the other somewhere, so neither dominates, and the vectors say so.', show: 6, pair: ['C1', 'A2'] },
+    { t: 'Your turn', x: 'Click any two events to compare them. A happened-before B only if every entry of A\'s vector is at most B\'s. If each is ahead somewhere, they are concurrent.', show: 6, free: true }
+  ];
+  var F = { sel: [] }, ctl, last = {};
+  function initFree() { F = { sel: [] }; }
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill, anchor) { var e = el('text', { x: x, y: y, 'text-anchor': anchor || 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  function render(i, st) {
+    var shown = EV.slice(0, st.show), pair = st.free ? F.sel : (st.pair || []), k;
+    g.textContent = '';
+    ['A', 'B', 'C'].forEach(function (n) { txt(20, LANE[n] + 4, n, 14, '', 700); el('path', { class: 'edge', style: 'opacity:.5;fill:none', d: 'M40 ' + LANE[n] + ' L700 ' + LANE[n] }, g); });
+    MSG.forEach(function (m) { var a = byId(m[0]), b = byId(m[1]); if (shown.indexOf(a) >= 0 && shown.indexOf(b) >= 0) el('path', { class: 'edge', style: 'stroke:var(--warn);opacity:1;stroke-width:2;fill:none', d: 'M' + a.x + ' ' + LANE[a.n] + ' L' + b.x + ' ' + LANE[b.n], 'marker-end': 'url(#ar)' }, g); });
+    shown.forEach(function (e) {
+      var sel = pair.indexOf(e.id) >= 0, c = el('circle', { cx: e.x, cy: LANE[e.n], r: 13, fill: sel ? 'var(--accent)' : 'var(--surface)', stroke: sel ? 'var(--accent)' : 'var(--text)', 'stroke-width': 2, style: st.free ? 'cursor:pointer' : '', 'data-e': e.id }, g);
+      txt(e.x, LANE[e.n] + 4, e.id, 10, '', 700, sel ? '#fff' : null);
+      txt(e.x, LANE[e.n] - 22, 'L=' + e.l, 11, '', 600); txt(e.x, LANE[e.n] + 30, '[' + e.v.join(',') + ']', 11, 'm');
+      if (st.free) c.onclick = function () { F.sel = F.sel.length >= 2 ? [e.id] : F.sel.concat([e.id]); if (F.sel.length === 2 && F.sel[0] === F.sel[1]) F.sel = [e.id]; ctl.render(); };
+    });
+    var msg = '', tone = '', cmp = null;
+    if (pair.length === 2) { cmp = compare(pair[0], pair[1]); msg = cmp.text; tone = cmp.rel === 'concurrent' ? 'bad' : 'ok'; }
+    else if (st.free) msg = pair.length === 1 ? 'Selected ' + pair[0] + '. Pick a second event.' : 'Click two events.';
+    else if (st.show > 0) { var ev = shown[shown.length - 1]; msg = ev.id + ': ' + ev.what + '.'; }
+    last = { shown: shown.length, rel: cmp ? cmp.rel : '', trap: cmp ? cmp.trap : false, msg: msg, sel: pair.join(',') };
+    var m = $('msg'); m.className = 'msg' + (tone ? ' ' + tone : ''); m.textContent = msg;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+  }
+  $('clear').onclick = function () { F.sel = []; ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, compare: compare, click: function (id) { document.querySelector('[data-e="' + id + '"]').dispatchEvent(new window.Event('click', { bubbles: true })); }, state: function () { return { i: ctl.index(), shown: last.shown, rel: last.rel, trap: last.trap, sel: last.sel, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

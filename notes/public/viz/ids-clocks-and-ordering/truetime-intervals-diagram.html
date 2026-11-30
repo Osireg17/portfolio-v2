@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrueTime intervals: overlapping versus non-overlapping</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 240" role="img" aria-label="TrueTime intervals: overlapping versus non-overlapping"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><text class="" x="360" y="16" text-anchor="middle" style="font-size:12px;font-weight:700;">TrueTime returns an interval [earliest, latest] that contains the real time</text><text class="" x="20" y="52" text-anchor="start" style="font-size:11px;font-weight:600;">Overlap: order uncertain</text><rect x="60" y="60" width="200" height="22" rx="4" fill="color-mix(in srgb,var(--warn) 30%,var(--surface))" stroke="var(--warn)"/><text class="" x="160.0" y="75" text-anchor="middle" style="font-size:11px;">T1 uncertainty</text><rect x="180" y="90" width="200" height="22" rx="4" fill="color-mix(in srgb,var(--warn) 30%,var(--surface))" stroke="var(--warn)"/><text class="" x="280.0" y="105" text-anchor="middle" style="font-size:11px;">T2 uncertainty</text><text class="" x="20" y="148" text-anchor="start" style="font-size:11px;font-weight:600;">No overlap: order certain</text><rect x="60" y="156" width="180" height="22" rx="4" fill="color-mix(in srgb,var(--ok) 30%,var(--surface))" stroke="var(--ok)"/><text class="" x="150.0" y="171" text-anchor="middle" style="font-size:11px;">T1 uncertainty</text><rect x="300" y="186" width="180" height="22" rx="4" fill="color-mix(in srgb,var(--ok) 30%,var(--surface))" stroke="var(--ok)"/><text class="" x="390.0" y="201" text-anchor="middle" style="font-size:11px;">T2 uncertainty</text><text class="ok" x="540" y="172" text-anchor="start" style="font-size:11px;">T1 is before T2</text><text class="bad" x="420" y="76" text-anchor="start" style="font-size:11px;">cannot tell which came first</text><text class="m" x="360" y="226" text-anchor="middle" style="font-size:10px;">Spanner commit-wait: pick the commit timestamp, then wait until its uncertainty has passed before making the commit visible.</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

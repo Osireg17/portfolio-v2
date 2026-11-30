@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Consistent hashing, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 330" style="margin-top:8px" role="img" aria-label="A hash ring with servers and keys">
+  <circle cx="180" cy="165" r="130" fill="none" stroke="var(--border)" stroke-width="3"/>
+  <g id="layer"></g>
+  <text x="180" y="160" text-anchor="middle" id="modeLbl" style="font-weight:700;font-size:13px"></text>
+  <text x="180" y="178" text-anchor="middle" class="m" id="modeSub" style="font-size:11px"></text>
+  <g id="panel"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-s="A">Server A</button>
+    <button class="btn" data-s="B">Server B</button>
+    <button class="btn" data-s="C">Server C</button>
+    <button class="btn" data-s="D">Server D</button>
+    <button class="btn" data-s="E">Server E</button>
+    <button class="btn" id="mode">Mode: consistent hashing</button>
+    <button class="btn" id="vn">Virtual nodes: off</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Dots on the ring are keys, coloured by the server that owns them.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', CX = 180, CY = 165, R = 130, NK = 24;
+  var COL = { A: '#3b82f6', B: '#10b981', C: '#f59e0b', D: '#a855f7', E: '#ef4444' };
+  // Ring positions in degrees (0 at the top, clockwise). The first entry is the single position used without vnodes.
+  var POS = { A: [30, 259, 80], B: [150, 321, 272], C: [265, 67, 217], D: [95, 44, 232], E: [200, 48, 187] };
+  var KEYS = [];
+  for (var i = 0; i < NK; i++) { var h = (Math.imul(i + 1, 2654435761) >>> 0); KEYS.push({ n: 'k' + (i + 1), h: h, p: h % 360 }); }
+
+  function owner(k, servers, mode, vn) {
+    if (!servers.length) return null;
+    if (mode === 'mod') { var s = servers.slice().sort(); return s[k.h % s.length]; }
+    var pts = [];
+    servers.forEach(function (n) { (vn ? POS[n] : [POS[n][0]]).forEach(function (p) { pts.push({ p: p, n: n }); }); });
+    pts.sort(function (a, b) { return a.p - b.p; });
+    for (var j = 0; j < pts.length; j++) if (pts[j].p >= k.p) return pts[j].n;
+    return pts[0].n;
+  }
+  function S(o) { return Object.assign({ servers: ['A', 'B', 'C'], base: null, mode: 'ring', vn: false, color: true }, o); }
+  var STEPS = [
+    { t: 'Servers and keys share one ring', x: 'Hash every server and every key onto the same circle of positions. Here the ring has 360 positions and three servers: A, B and C.', s: S({ color: false }) },
+    { t: 'Each key belongs to the next server clockwise', x: 'To find a key\'s server, walk clockwise from the key until you hit a server. Every key now has an owner, shown by its colour.', s: S({}) },
+    { t: 'Add a server', x: 'Server D joins. It takes over only the keys between itself and the server before it. The keys that moved have a red ring; every other key stays exactly where it was.', s: S({ servers: ['A', 'B', 'C', 'D'], base: ['A', 'B', 'C'] }) },
+    { t: 'The same change with hash % N', x: 'Now do the same with hash(key) % N. Going from 3 to 4 servers changes N, so most keys land on a different server. For a cache, that is a wave of misses; for a database, a mass data move.', s: S({ servers: ['A', 'B', 'C', 'D'], base: ['A', 'B', 'C'], mode: 'mod' }) },
+    { t: 'Virtual nodes even things out', x: 'With few servers the gaps on the ring are uneven, so one server can own far more keys. Giving each server several positions (virtual nodes) spreads each server around the ring and evens out the share.', s: S({ servers: ['A', 'B', 'C', 'D'], vn: true }) },
+    { t: 'Your turn', x: 'Add and remove servers, switch between consistent hashing and modulo, and turn virtual nodes on and off. Watch how many keys move.', free: true, s: null }
+  ];
+  var F;
+  function initFree() { F = S({ base: null }); }
+  initFree();
+
+  function el(n, a, parent) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (parent) parent.appendChild(e); return e; }
+  function xy(p, r) { var t = p * Math.PI / 180; return [CX + r * Math.sin(t), CY - r * Math.cos(t)]; }
+  var last = { moved: 0, counts: {}, mode: '' };
+
+  function render(i, st) {
+    var s = st.free ? F : st.s, layer = $('layer'), panel = $('panel'), counts = {}, moved = 0, k, p, e;
+    layer.textContent = ''; panel.textContent = '';
+    // servers
+    s.servers.forEach(function (n) {
+      (s.mode === 'ring' ? (s.vn ? POS[n] : [POS[n][0]]) : []).forEach(function (pp, j) {
+        p = xy(pp, R); el('circle', { cx: p[0], cy: p[1], r: s.vn ? 11 : 14, fill: COL[n] }, layer);
+        e = el('text', { x: p[0], y: p[1] + 4, 'text-anchor': 'middle', style: 'fill:#fff;font-weight:700;font-size:12px' }, layer); e.textContent = n;
+      });
+    });
+    KEYS.forEach(function (key) {
+      var o = owner(key, s.servers, s.mode, s.vn), before = s.base ? owner(key, s.base, s.mode, s.vn) : o;
+      var mv = s.base && o !== before; if (mv) moved++;
+      counts[o] = (counts[o] || 0) + 1;
+      p = xy(key.p, R - (s.mode === 'mod' ? 0 : 0));
+      el('circle', { cx: p[0], cy: p[1], r: 5, fill: (s.color && o) ? COL[o] : 'var(--muted)', stroke: mv ? 'var(--bad)' : 'var(--bg)', 'stroke-width': mv ? 3 : 1 }, layer);
+    });
+    if (s.mode === 'mod') { // in modulo mode servers are not on the ring: list them in the centre panel instead
+      $('modeLbl').textContent = 'hash(key) % ' + s.servers.length; $('modeSub').textContent = 'servers are not placed on the ring';
+    } else { $('modeLbl').textContent = s.vn ? 'ring with virtual nodes' : 'consistent hash ring'; $('modeSub').textContent = s.servers.length + ' servers'; }
+    // right panel: key counts per server
+    e = el('text', { x: 380, y: 40, style: 'font-weight:700;font-size:13px' }, panel); e.textContent = 'Keys per server (' + NK + ' keys)';
+    var names = s.servers.slice().sort();
+    names.forEach(function (n, j) {
+      var y = 62 + j * 30, c = counts[n] || 0;
+      e = el('text', { x: 380, y: y + 14, style: 'font-size:12px' }, panel); e.textContent = 'Server ' + n;
+      el('rect', { x: 450, y: y, width: Math.max(2, c * 9), height: 18, rx: 3, fill: COL[n] }, panel);
+      e = el('text', { x: 456 + c * 9, y: y + 14, style: 'font-size:12px' }, panel); e.textContent = c;
+    });
+    if (!names.length) { e = el('text', { x: 380, y: 70, class: 'm', style: 'font-size:12px' }, panel); e.textContent = 'No servers: nothing can be stored.'; }
+    if (s.base) {
+      e = el('text', { x: 380, y: 250, style: 'font-weight:700;font-size:15px;fill:var(--bad)' }, panel); e.textContent = 'Keys moved: ' + moved + ' of ' + NK;
+      e = el('text', { x: 380, y: 270, class: 'm', style: 'font-size:11px' }, panel); e.textContent = s.mode === 'mod' ? 'Changing N reshuffles most keys.' : 'Only keys next to the change move.';
+    } else {
+      e = el('text', { x: 380, y: 250, class: 'm', style: 'font-size:12px' }, panel); e.textContent = 'Change the servers to see how many keys move.';
+    }
+    last = { moved: moved, counts: counts, mode: s.mode, n: s.servers.length };
+    var m = $('msg'); m.className = 'msg' + (s.base ? (moved > NK / 2 ? ' bad' : ' ok') : ''); m.textContent = s.base ? (moved + ' of ' + NK + ' keys changed server.') : '';
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) {
+      Array.prototype.forEach.call(document.querySelectorAll('[data-s]'), function (b) { b.classList.toggle('on', s.servers.indexOf(b.getAttribute('data-s')) >= 0); });
+      $('mode').textContent = 'Mode: ' + (s.mode === 'mod' ? 'hash % N' : 'consistent hashing');
+      $('vn').textContent = 'Virtual nodes: ' + (s.vn ? 'on' : 'off'); $('vn').disabled = s.mode === 'mod';
+    }
+  }
+  var ctl;
+  function change(fn) { var before = F.servers.slice(); fn(); F.base = before; ctl.render(); }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-s]'), function (b) {
+    b.onclick = function () {
+      var n = b.getAttribute('data-s');
+      change(function () { var at = F.servers.indexOf(n); if (at < 0) F.servers.push(n); else F.servers.splice(at, 1); });
+    };
+  });
+  $('mode').onclick = function () { var before = F.servers.slice(); F.mode = F.mode === 'ring' ? 'mod' : 'ring'; F.base = null; ctl.render(); };
+  $('vn').onclick = function () { F.vn = !F.vn; F.base = null; ctl.render(); };
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), moved: last.moved, counts: last.counts, mode: last.mode, n: last.n, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>

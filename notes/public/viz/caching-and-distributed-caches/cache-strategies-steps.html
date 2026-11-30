@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cache read and write patterns, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 220" style="margin-top:8px" role="img" aria-label="An application, a cache and a database">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <g id="g"></g>
+</svg>
+<div class="msg" id="msg" style="min-height:1.6em"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free">
+    <button class="btn" data-w="aside">Write: cache-aside (delete)</button>
+    <button class="btn" data-w="through">Write-through</button>
+    <button class="btn" data-w="back">Write-back</button>
+    <button class="btn" data-w="around">Write-around</button>
+    <button class="btn primary" id="read">Read</button>
+    <button class="btn primary" id="write">Write</button>
+    <button class="btn" id="flush">Flush to DB</button>
+    <button class="btn" id="expire">Cache loses the key (TTL)</button>
+    <button class="btn" id="reset">Reset</button>
+  </span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Each write creates a new version: v2, v3, and so on.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var NS = 'http://www.w3.org/2000/svg', g = $('g');
+  // cache: null or value; db: value; dirty: db behind the cache; hot: edges lit; note: message, tone: ok|bad|''
+  function S(o) { return Object.assign({ cache: null, db: 'v1', dirty: false, edges: {}, note: '', tone: '', strat: 'aside', ver: 1 }, o); }
+  var STEPS = [
+    { t: 'An empty cache', x: 'The database holds v1 of a product. The cache is empty. The application owns the logic in cache-aside: it talks to both.', s: S({}) },
+    { t: 'Read: cache miss', x: 'The application asks the cache first. The key is not there: a miss.', s: S({ edges: { appc: 'bad' }, note: 'Miss: nothing in the cache.', tone: 'bad' }) },
+    { t: 'Read: load from the database', x: 'On a miss the application goes to the database for the value.', s: S({ edges: { appc: 'bad', appd: 'on' }, note: 'Slow path: database read.', tone: 'bad' }) },
+    { t: 'Read: fill the cache', x: 'The application stores the value in the cache with a TTL and returns it.', s: S({ cache: 'v1', edges: { appc: 'ok' }, note: 'Cache now holds v1.', tone: 'ok' }) },
+    { t: 'Next read: cache hit', x: 'The next read is answered from memory and never touches the database. Most traffic should look like this.', s: S({ cache: 'v1', edges: { appc: 'ok' }, note: 'Hit: served from the cache.', tone: 'ok' }) },
+    { t: 'Write: update the database', x: 'A merchant edits the product. The application writes v2 to the database, the source of truth.', s: S({ cache: 'v1', db: 'v2', edges: { appd: 'on' }, note: 'The cache still holds v1: stale.', tone: 'bad', ver: 2 }) },
+    { t: 'Write: delete the cache key', x: 'Then it deletes the cache key. It does not write v2 into the cache, which would race with other writers. The TTL is a backstop if the delete is ever lost.', s: S({ cache: null, db: 'v2', edges: { appc: 'on' }, note: 'Key deleted.', tone: 'ok', ver: 2 }) },
+    { t: 'The next read reloads', x: 'The next read misses, loads v2 from the database and refills the cache. The stale value is gone.', s: S({ cache: 'v2', db: 'v2', edges: { appc: 'ok', appd: 'ok' }, note: 'Cache holds v2 again.', tone: 'ok', ver: 2 }) },
+    { t: 'Your turn', x: 'Pick a write strategy, then read and write. Watch where each value lands, and what is stale or unsaved. Write-back is not durable until you flush.', free: true, s: null }
+  ];
+  var F, ctl, last = {};
+  function initFree() { F = S({ cache: 'v1', db: 'v1' }); F.edges = {}; }
+  initFree();
+  function el(n, a, p) { var e = document.createElementNS(NS, n); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
+  function txt(x, y, s, size, cls, weight, fill) { var e = el('text', { x: x, y: y, 'text-anchor': 'middle', class: cls || '', style: 'font-size:' + (size || 12) + 'px' + (weight ? ';font-weight:' + weight : '') + (fill ? ';fill:' + fill : '') }, g); e.textContent = s; return e; }
+  var COL = { on: 'var(--warn)', ok: 'var(--ok)', bad: 'var(--bad)' };
+  function edge(id, d, state) { el('path', { class: 'edge', style: 'stroke:' + (state ? COL[state] : 'var(--border)') + ';opacity:1;stroke-width:' + (state ? 2.5 : 1.5) + ';fill:none', d: d, 'marker-end': 'url(#ar)' }, g); }
+  function render(i, st) {
+    var s = st.free ? F : st.s;
+    g.textContent = '';
+    el('rect', { class: 'node hot', x: 20, y: 80, width: 130, height: 60, rx: 8 }, g); txt(85, 114, 'Application', 13, '', 700);
+    el('rect', { class: 'node', x: 300, y: 20, width: 130, height: 70, rx: 8, style: 'stroke:' + (s.cache === null ? '' : 'var(--accent)') }, g); txt(365, 46, 'Cache', 13, '', 700); txt(365, 70, s.cache === null ? 'empty' : s.cache, 15, '', 700, s.cache !== null && s.cache !== s.db ? 'var(--bad)' : '');
+    el('rect', { class: 'node', x: 300, y: 130, width: 130, height: 70, rx: 8 }, g); txt(365, 156, 'Database', 13, '', 700); txt(365, 180, s.db + (s.dirty ? '' : ''), 15, '', 700);
+    if (s.dirty) txt(365, 214, 'cache is ahead: not saved yet', 10, '', 600, 'var(--warn)');
+    edge('appc', 'M150 95 L300 55', s.edges.appc); edge('appd', 'M150 125 L300 165', s.edges.appd);
+    last = { cache: s.cache, db: s.db, dirty: s.dirty, strat: s.strat, ver: s.ver };
+    var m = $('msg'); m.className = 'msg' + (s.tone ? ' ' + s.tone : ''); m.textContent = s.note;
+    $('free').style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) Array.prototype.forEach.call(document.querySelectorAll('[data-w]'), function (b) { b.classList.toggle('on', b.getAttribute('data-w') === F.strat); });
+  }
+  function done(note, tone, edges) { F.note = note; F.tone = tone; F.edges = edges || {}; ctl.render(); }
+  $('read').onclick = function () {
+    if (F.cache !== null) { var stale = F.cache !== F.db; done('Hit: served ' + F.cache + (stale ? ' from the cache, but the database already has ' + F.db + ': a stale read.' : ' from the cache.'), stale ? 'bad' : 'ok', { appc: 'ok' }); }
+    else { if (F.dirty) { done('Miss, loaded ' + F.db + ' from the database.', 'ok', { appc: 'bad', appd: 'ok' }); } else { F.cache = F.db; done('Miss: loaded ' + F.db + ' from the database and filled the cache.', 'ok', { appc: 'ok', appd: 'ok' }); } }
+  };
+  $('write').onclick = function () {
+    var v = 'v' + (++F.ver);
+    if (F.strat === 'aside') { F.db = v; F.cache = null; F.dirty = false; done('Wrote ' + v + ' to the database and deleted the cache key. The next read reloads it.', 'ok', { appd: 'on', appc: 'on' }); }
+    else if (F.strat === 'through') { F.db = v; F.cache = v; F.dirty = false; done('Wrote ' + v + ' to the cache and the database together. Both agree, but the write was slower.', 'ok', { appd: 'on', appc: 'on' }); }
+    else if (F.strat === 'back') { F.cache = v; F.dirty = true; done('Wrote ' + v + ' to the cache only. Fast, but if the cache dies now the write is lost.', 'bad', { appc: 'on' }); }
+    else { F.db = v; var had = F.cache !== null; done('Wrote ' + v + ' to the database only.' + (had ? ' The cache still holds the old value until it expires: stale.' : ' The next read will miss and load it.'), had ? 'bad' : 'ok', { appd: 'on' }); }
+  };
+  $('flush').onclick = function () { if (F.dirty) { F.db = F.cache; F.dirty = false; done('Flushed ' + F.db + ' to the database.', 'ok', { appd: 'ok' }); } else done('Nothing to flush: the database is up to date.', '', {}); };
+  $('expire').onclick = function () { if (F.dirty) { var lost = F.cache; F.cache = null; F.dirty = false; done('The cache lost ' + lost + ' before it was flushed. That write is gone.', 'bad', {}); } else { F.cache = null; done('The key expired or was evicted. The next read will be a miss.', '', {}); } };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-w]'), function (b) { b.onclick = function () { F.strat = b.getAttribute('data-w'); F.note = ''; F.tone = ''; ctl.render(); }; });
+  $('reset').onclick = function () { initFree(); ctl.render(); };
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: initFree });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), cache: last.cache, db: last.db, dirty: last.dirty, strat: last.strat, msg: $('msg').textContent }; } };
+})();
+</script>
+</body>
+</html>
