@@ -30,11 +30,11 @@ sidebar:
 
 - Clients know one address: a **virtual IP**, which maps to a group of servers rather than one machine.
 - The load balancer knows the fleet.
-- <mark>One extra hop buys instant membership changes, health checks and routing control.</mark>
+- One extra hop buys instant membership changes, health checks and routing control.
 
 ## 2. Global and local load balancing
 
-- **<mark>GSLB (global server load balancing): spreads traffic across datacenters by user location and datacenter health, and fails over a whole zone or region. Local load balancers report health up to it.</mark>**
+- **GSLB (global server load balancing): spreads traffic across datacenters by user location and datacenter health, and fails over a whole zone or region. Local load balancers report health up to it.**
 - **DNS** is the simplest GSLB: return several addresses, rotated. Limits: resolvers and ISPs cache one answer (uneven spread), no awareness of crashed servers until TTL expiry, small response size, and clients may pick any address.
 - **Local load balancing** inside each datacenter fixes these, acting as a reverse proxy behind a VIP.
 
@@ -67,7 +67,7 @@ sidebar:
 **Where the response travels**
 
 - **In-path** balancers rewrite addresses both ways, so every response byte crosses them.
-- **<mark>Direct server return:</mark>** <mark>the server replies straight to the client; the balancer only sees inbound traffic.</mark> Pays off when responses are much bigger than requests (video).
+- **Direct server return:** the server replies straight to the client; the balancer only sees inbound traffic. Pays off when responses are much bigger than requests (video).
 
 **Tiers in a large datacenter**
 
@@ -124,7 +124,7 @@ A check that calls the database can remove every server at once during a brief d
 
 - Pin a user to one server (cookie or IP hash) for in-memory session state.
 - They unbalance load and make losing a server visible.
-- <mark>Prefer moving state to a shared store.</mark>
+- Prefer moving state to a shared store.
 
 | Balancer | How it routes consistently | Trade-off |
 | --- | --- | --- |
@@ -136,8 +136,8 @@ A check that calls the database can remove every server at once during a brief d
 ## 6. The load balancer as a single point of failure
 
 - Run at least two, in different zones.
-- **<mark>Active-active:</mark>** <mark>both carry traffic, spread by DNS, anycast or ECMP.</mark> Uses all capacity; needs consistent config; a failure drops that instance's connections unless state is shared.
-- **<mark>Active-passive:</mark>** <mark>a standby takes over the VIP when health checks fail. Simpler; standby capacity is idle; failover takes time.</mark>
+- **Active-active:** both carry traffic, spread by DNS, anycast or ECMP. Uses all capacity; needs consistent config; a failure drops that instance's connections unless state is shared.
+- **Active-passive:** a standby takes over the VIP when health checks fail. Simpler; standby capacity is idle; failover takes time.
 - Neither guarantees zero downtime: detection, routing convergence and connection state all matter.
 
 :::tip[Say it in the interview]
@@ -208,7 +208,7 @@ The single front door to a system of many services.
 
 **Problems it solves**
 
-- <mark>Clients would otherwise need every service's address, protocol and auth.</mark>
+- Clients would otherwise need every service's address, protocol and auth.
 - One screen would need many chatty calls (expensive on mobile).
 - Auth, quotas and logging would be rebuilt in every service.
 
@@ -228,7 +228,7 @@ The single front door to a system of many services.
 | Understands | Connections or requests, server health | Routes, callers, plans, versions |
 | Features | Algorithms, health checks, failover, TLS | Auth, quotas, aggregation, transformation |
 
-<mark>They are complementary: a load balancer sits in front of the gateway fleet and each service pool.</mark>
+They are complementary: a load balancer sits in front of the gateway fleet and each service pool.
 
 ### API Gateway vs Direct Exposure
 

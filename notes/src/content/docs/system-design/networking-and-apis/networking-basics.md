@@ -40,7 +40,7 @@ sidebar:
 | L7 Application | HTTP, DNS, WebSocket, gRPC | Meaning of messages: requests, responses, streams | API design, L7 load balancers, real-time features |
 
 - Each layer adds a header on the way down and strips it on the way up.
-- The higher a component works in the stack, the more it must parse and the more each request costs. <mark>That is the whole L4 vs L7 load balancer trade-off.</mark>
+- The higher a component works in the stack, the more it must parse and the more each request costs. That is the whole L4 vs L7 load balancer trade-off.
 - IP routes each packet independently, so packets can arrive out of order. Reordering is the transport layer's job.
 - Services are **connection-oriented** (set up, use, tear down, like a phone call) or **connectionless** (just send, like a letter).
 - Name lookup, RPC, message queues and locking sit between transport and application. The textbook name is **middleware**; gRPC and Kafka are both middleware in this sense.
@@ -155,7 +155,7 @@ Connection-oriented, reliable and ordered.
 - A server calls `socket` → `bind` → `listen` → `accept`.
 - `accept` returns a **new** socket per client while the original keeps listening.
 - Each connection is identified by **client address + port and server address + port**, which is how one port serves many clients.
-- <mark>When accept cannot keep up, the listen queue fills and new connections fail: often the first visible sign of overload.</mark>
+- When accept cannot keep up, the listen queue fills and new connections fail: often the first visible sign of overload.
 
 ## 7. UDP (User Datagram Protocol)
 

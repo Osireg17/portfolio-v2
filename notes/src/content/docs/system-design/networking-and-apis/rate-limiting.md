@@ -61,7 +61,7 @@ Put the rate limiter in the API gateway.
 
 - A bucket of capacity C refills at rate R; each request takes a token; empty bucket means reject.
 - `tokens = min(capacity, tokens + refill_rate × elapsed)`
-- <mark>Capacity sets the burst; refill rate sets the sustained rate.</mark>
+- Capacity sets the burst; refill rate sets the sustained rate.
 - Example: capacity 20, refill 100/60 ≈ 1.67 tokens/s gives 100 requests/min sustained with bursts of 20.
 
 #### Pros
@@ -197,7 +197,7 @@ Make check-and-consume one atomic operation (a Redis Lua script, or `INCR` with 
 
 - Local per-instance counters are fast, but N instances each grant the full allowance.
 - A shared Redis counter enforces a global limit at the cost of a network hop and a hot dependency.
-- <mark>Multi-region: three regions each allowing 100/min can admit 300 globally.</mark> Options: a global store (slow), preallocated regional budgets, or an explicitly approximate global limit.
+- Multi-region: three regions each allowing 100/min can admit 300 globally. Options: a global store (slow), preallocated regional budgets, or an explicitly approximate global limit.
 - Sticky sessions do not save you: requests still reach different instances and regions.
 
 **Failure policy when the counter store is down**

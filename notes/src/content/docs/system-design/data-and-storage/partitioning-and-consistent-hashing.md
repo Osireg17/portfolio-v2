@@ -16,7 +16,7 @@ sidebar:
 
 ## 1. Partitioning fundamentals
 
-**Partitioning (sharding)** splits a dataset across several nodes, so storage and write load can scale beyond one machine. Each key belongs to one partition, chosen by a rule: a key range, a hash of the key, or consistent hashing. <mark>Each partition usually has replicas for availability, so partitioning and replication are combined.</mark>
+**Partitioning (sharding)** splits a dataset across several nodes, so storage and write load can scale beyond one machine. Each key belongs to one partition, chosen by a rule: a key range, a hash of the key, or consistent hashing. Each partition usually has replicas for availability, so partitioning and replication are combined.
 
 ### Why partition data?
 
@@ -71,7 +71,7 @@ Going from 4 to 5 nodes changes the result for **about 80% of keys**, so nearly 
 
 ### The hash ring
 
-<mark>**The ring:** hash nodes and keys onto the same circle; each key belongs to the first node clockwise.</mark>
+**The ring:** hash nodes and keys onto the same circle; each key belongs to the first node clockwise.
 
 :::note
 Adding or removing a node only moves the keys between it and its neighbour: **about K/N keys**.
@@ -82,9 +82,9 @@ Adding or removing a node only moves the keys between it and its neighbour: **ab
 **Virtual nodes:** each physical node takes many positions on the ring.
 
 - Evens out the ranges (with few nodes, random positions leave big gaps).
-- <mark>Bigger machines get more virtual nodes.</mark>
+- Bigger machines get more virtual nodes.
 - A new node takes a little from every node, not a lot from one neighbour; a failed node's load spreads across many.
-- <mark>Does not fix a single hot key.</mark>
+- Does not fix a single hot key.
 
 <iframe class="viz" src="/notes/viz/partitioning-and-consistent-hashing/uneven-ring-diagram.html" title="A hash ring where one node owns most of the range" loading="lazy"></iframe>
 
@@ -99,7 +99,7 @@ Used by: Dynamo, Cassandra, Riak, Memcached client libraries (Ketama), CDN and l
 ### Common rebalancing strategies
 
 - **Fixed number of partitions:** create many more partitions than nodes (e.g. 1,000 for 10 nodes); move whole partitions when nodes join. Simple; the number must be chosen up front. Elasticsearch, Riak, Couchbase.
-- <mark>**Dynamic partitioning:** split a partition when it grows too large, merge when small. Adapts to data; starts with one partition unless pre-split. HBase, MongoDB.</mark>
+- **Dynamic partitioning:** split a partition when it grows too large, merge when small. Adapts to data; starts with one partition unless pre-split. HBase, MongoDB.
 - **Proportional to nodes:** a fixed number of partitions per node (Cassandra vnodes).
 - **Order of operations:** copy data to the new owner before switching routing to it.
 
@@ -111,7 +111,7 @@ Fully automatic rebalancing plus automatic failure detection can cascade: a slow
 
 ## 5. Choosing a partition key and handling hot spots
 
-> <mark>Choose a key that spreads load across partitions while keeping data frequently read or updated together on the same partition. Think about **query patterns, cardinality, skew, and transaction boundaries**.</mark>
+> Choose a key that spreads load across partitions while keeping data frequently read or updated together on the same partition. Think about **query patterns, cardinality, skew, and transaction boundaries**.
 
 - **Skew:** partitioning by zip code overloads cities; a celebrity's user ID gets far more traffic.
 - **Hot key fixes:** add a random suffix (0 to 99) to the hot key so writes spread over 100 partitions, and read all 100 and combine (only for known hot keys; reads get more expensive). Cache hot reads. Split hot ranges.

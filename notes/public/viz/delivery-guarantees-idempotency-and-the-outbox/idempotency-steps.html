@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Idempotency strategies on a duplicate delivery</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The £40 payment and order-4471-charge are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+
+  var SEQ = {
+    unsafe: ['A reads the DB: no payment row yet.|A|none|', 'B reads the DB: still no payment row.|B|none|', 'A charges £40 and writes a payment row.|A|charge|row', 'B charges £40 and writes another row.|B|charge|row'],
+    unique: ['A starts a transaction and inserts the key order-4471-charge.|A|none|', 'B inserts the same key: the unique constraint rejects it.|B|dup|', 'A commits the key and the payment row together.|A|none|row', 'B skips the change and acknowledges the message.|B|skip|'],
+    provider: ['A sends the stable key to the provider, which charges £40.|A|charge|', 'A crashes before saving a local payment row.|A|crash|', 'B retries with the same key: the provider returns the original charge.|B|reuse|', 'B commits the local row (unique key) and acks.|B|none|row'],
+    state: ['A runs UPDATE ... WHERE status = created: 1 row affected.|A|trans|set', 'B runs the same UPDATE: 0 rows affected.|B|noop|', 'A records the follow-up action in the same transaction.|A|none|', 'B skips the follow-up: no transition happened.|B|skip|']
+  };
+  var NAME = { unsafe: 'Check then act (unsafe)', unique: 'Idempotency key + unique constraint', provider: 'Provider key + DB uniqueness', state: 'State-machine guard' };
+  function P(strategy, k) {
+    var st = { a: 'idle', b: 'idle', ac: '', bc: '', charges: 0, rows: 0, status: 'created', log: [] }, i, p;
+    for (i = 0; i < k; i++) {
+      p = SEQ[strategy][i].split('|'); st.log.push(p[0]);
+      var who = p[1].toLowerCase(), act = p[2];
+      st[who] = p[0]; st[who + 'c'] = (act === 'charge' ? 'warn' : (act === 'dup' || act === 'crash' || act === 'noop' || act === 'skip' ? 'bad' : 'done'));
+      if (act === 'charge') st.charges++;
+      if (act === 'trans') st.status = 'paid';
+      if (p[3] === 'row') st.rows++;
+      if (p[3] === 'set') st.rows = 1;
+    }
+    st.strategy = strategy; st.k = k; return st;
+  }
+  var TAKE = { unsafe: 'Two external charges and two rows: both workers passed a separate read before either wrote.', unique: 'One local row. But the unique key does not make an external provider call atomic.', provider: 'One charge even after a crash, because the provider remembers the key. Retention must cover the retries.', state: 'A conditional transition is naturally duplicate-safe. Tie follow-up actions to a successful transition.' };
+  var STEPS = [
+    { t: 'The same payment message arrives twice', x: 'At-least-once delivery means two workers (or one worker after a retry) can receive the message for order-4471-charge. The handler, not the broker, must make the effect happen once.', s: P('unsafe', 0) },
+    { t: 'Check then act: both workers pass the check', x: 'A reads the database and sees no payment. B reads before A has written and also sees none. The read and the write are separate steps, so nothing stops both from continuing.', s: P('unsafe', 2) },
+    { t: 'Check then act: the customer is charged twice', x: 'Both workers charge £40 and write a row. An in-memory set of seen IDs would not help either: it is not shared between workers and is lost on restart. The decision and the write must be atomic.', s: P('unsafe', 4), take: 'unsafe' },
+    { t: 'Idempotency key + unique constraint', x: 'Insert the key and apply the change in one transaction. The second worker hits the unique constraint, skips the change and acks. A crash after commit but before ack is harmless: redelivery finds the key.', s: P('unique', 4), take: 'unique' },
+    { t: 'Pass the key to the provider', x: 'A card charge happens outside your transaction. A crashes after the provider charged but before saving locally. B retries with the same key, so the provider returns the original charge instead of charging again.', s: P('provider', 4), take: 'provider' },
+    { t: 'State-machine guard', x: 'A conditional UPDATE only moves created to paid once. The duplicate affects zero rows, so it triggers no side effects. Pattern A dedupes by operation ID; this protects valid transitions. They combine well.', s: P('state', 4), take: 'state' },
+    { t: 'Your turn', x: 'Choose a strategy and step through the same duplicate delivery one event at a time.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = { strategy: 'unsafe', k: 0 }; }
+  function render(i, st) {
+    var s = st.free ? P(F.strategy, F.k) : st.s;
+    var h = lane('Worker A', 'message copy 1', s.a === 'idle' ? '<span class="empty">waiting</span>' : cell(s.a, s.ac));
+    h += lane('Worker B', 'message copy 2', s.b === 'idle' ? '<span class="empty">waiting</span>' : cell(s.b, s.bc));
+    h += lane('Local DB', 'payment table', s.strategy === 'state' ? cell('order status: ' + s.status, s.status === 'paid' ? 'done' : 'pend') : cell(s.rows + ' payment row' + (s.rows === 1 ? '' : 's'), s.rows > 1 ? 'bad' : (s.rows ? 'done' : 'pend')));
+    h += lane('Payment provider', 'external effect', cell(s.charges + ' successful charge' + (s.charges === 1 ? '' : 's'), s.charges > 1 ? 'bad' : (s.charges ? 'warn' : 'pend')));
+    $('lanes').innerHTML = h;
+    var done = s.k === 4, m = $('msg'), take = st.free ? (done ? TAKE[s.strategy] : '') : (st.take ? TAKE[st.take] : '');
+    m.textContent = take || (s.log.length ? s.log[s.log.length - 1] : ''); m.className = 'msg ' + ((s.charges > 1 || s.rows > 1) ? 'bad' : (m.textContent ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) { var b = ''; Object.keys(NAME).forEach(function (k) { b += '<button class="btn' + (F.strategy === k ? ' on' : '') + '" data-s="' + k + '">' + NAME[k] + '</button>'; }); f.innerHTML = b + '<button class="btn primary" data-a="step"' + (done ? ' disabled' : '') + '>Next event</button><button class="btn" data-a="reset">Reset</button>'; }
+  }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t || t.disabled) return;
+    if (t.getAttribute('data-s')) { F = { strategy: t.getAttribute('data-s'), k: 0 }; }
+    else if (t.getAttribute('data-a') === 'step') F.k = Math.min(4, F.k + 1); else F.k = 0;
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var st = ctl.index() === STEPS.length - 1 ? P(F.strategy, F.k) : STEPS[ctl.index()].s; return { i: ctl.index(), charges: st.charges, rows: st.rows, status: st.status, strategy: st.strategy, k: st.k, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

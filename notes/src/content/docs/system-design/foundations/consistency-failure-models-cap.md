@@ -81,7 +81,7 @@ Causal consistency is the strongest model that stays available during a network 
 
 - Even with a healthy network, stronger consistency needs replicas to coordinate, which costs round trips.
 - Examples: Cassandra and DynamoDB are PA/EL (available in partitions, low latency normally). Spanner and a synchronously replicated relational database are PC/EC.
-- <mark>This is often the more useful framing in interviews, because partitions are rare but latency is constant.</mark>
+- This is often the more useful framing in interviews, because partitions are rare but latency is constant.
 
 ## 5. Failure models
 

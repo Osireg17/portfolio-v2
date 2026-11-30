@@ -18,7 +18,7 @@ sidebar:
 
 Serving millions of users worldwide from one datacenter causes:
 
-- **High latency:** <mark>propagation delay grows with distance and faster servers cannot fix it.</mark> Real-time apps want under 200 ms (VoIP under 150 ms). US East to West is ~63 ms round trip; US East to Africa ~226 ms.
+- **High latency:** propagation delay grows with distance and faster servers cannot fix it. Real-time apps want under 200 ms (VoIP under 150 ms). US East to West is ~63 ms round trip; US East to Africa ~226 ms.
 - **Wasted bandwidth:** sending the same video to every user separately from the origin.
 - **Origin as bottleneck and single point of failure.**
 
@@ -67,7 +67,7 @@ Serving millions of users worldwide from one datacenter causes:
 
 ## 5. Multi-tier caching and origin shield
 
-Edges form a tree: <mark>on a miss an edge asks a **parent (mid-tier) cache** before the origin.</mark>
+Edges form a tree: on a miss an edge asks a **parent (mid-tier) cache** before the origin.
 
 - Retains long-tail content shared across edges and raises hit ratio.
 - Protects the origin from many edges missing at once (**origin shield**).
@@ -81,7 +81,7 @@ More PoPs is not always better. Splitting traffic across more caches lowers each
 
 ## 6. Getting users to a nearby edge
 
-- **DNS redirection:** <mark>the CDN's DNS returns a suitable PoP address (most common; Akamai).</mark> It sees the resolver's location, not the user's.
+- **DNS redirection:** the CDN's DNS returns a suitable PoP address (most common; Akamai). It sees the resolver's location, not the user's.
 - **Anycast:** all edges share one IP; BGP routing delivers each user to the nearest (Cloudflare).
 - **Client multiplexing:** client gets a list and picks; it cannot see server load.
 - **HTTP redirection:** origin redirects to a nearby edge; simple but costs a round trip.

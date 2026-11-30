@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Messages sent as D, C, B, A can arrive as B, D, C, A</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 160" role="img" aria-label="Messages sent as D, C, B, A can arrive as B, D, C, A"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="50" width="100" height="44" rx="8"/><text class="" x="60.0" y="76.0" text-anchor="middle" style="font-size:12px;">Producer</text><path class="edge" style="opacity:.8;" d="M110 72L280 72" marker-end="url(#ar)"/><text class="" x="195" y="62" text-anchor="middle" style="font-size:12px;font-weight:600;">D, C, B, A</text><ellipse class="node" cx="340" cy="72" rx="55" ry="32"/><text class="" x="340" y="76" text-anchor="middle" style="font-size:12px;">Internet</text><text class="m" x="340" y="124" text-anchor="middle" style="font-size:10px;">the network can reorder</text><path class="edge" style="opacity:.8;" d="M395 72L520 72" marker-end="url(#ar)"/><text class="" x="458" y="62" text-anchor="middle" style="font-size:12px;font-weight:600;">B, D, C, A</text><rect class="node" x="525" y="50" width="46" height="44" rx="0"/><text class="" x="548.0" y="76.0" text-anchor="middle" style="font-size:12px;">B</text><rect class="node" x="571" y="50" width="46" height="44" rx="0"/><text class="" x="594.0" y="76.0" text-anchor="middle" style="font-size:12px;">D</text><rect class="node" x="617" y="50" width="46" height="44" rx="0"/><text class="" x="640.0" y="76.0" text-anchor="middle" style="font-size:12px;">C</text><rect class="node" x="663" y="50" width="46" height="44" rx="0"/><text class="" x="686.0" y="76.0" text-anchor="middle" style="font-size:12px;">A</text><text class="m" x="548" y="116" text-anchor="middle" style="font-size:11px;">tail</text><text class="m" x="686" y="116" text-anchor="middle" style="font-size:11px;">head</text><text class="" x="617" y="140" text-anchor="middle" style="font-size:12px;font-weight:700;">Queue</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

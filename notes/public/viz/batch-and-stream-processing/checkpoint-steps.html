@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Checkpoints, crash recovery and the sink</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The event keys and counts are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+
+  var LOG = ['a', 'b', 'a', 'a', 'b', 'a', 'b', 'a'];
+  function counts(n) { var c = { a: 0, b: 0 }, i; for (i = 0; i < n; i++) c[LOG[i]]++; return c; }
+  function S(o) { return Object.assign({ pos: 0, state: { a: 0, b: 0 }, cp: null, sink: [], upsert: false, crashed: false, msg: '', bad: false }, o); }
+  function sinkOf(from, to, up, pre) { var s = pre ? pre.slice() : [], i; for (i = from; i < to; i++) { var r = { off: i, t: 'offset ' + i + ': ' + LOG[i] + '=' + counts(i + 1)[LOG[i]] }; var at = -1; if (up) s.forEach(function (x, k) { if (x.off === i) at = k; }); if (at >= 0) s[at] = r; else s.push(r); } return s; }
+  var STEPS = [
+    { t: 'A stateful stream job', x: 'A processor counts events per key from a log. The count is state held in memory: if the process dies, it is gone. The log, however, is retained and replayable.', s: S({ pos: 4, state: counts(4), sink: sinkOf(0, 4, false) }) },
+    { t: 'Checkpoint state and offset together', x: 'Periodically the processor snapshots its state and its input offset as one unit (Flink checkpoints, or a Spark microbatch). Here the checkpoint is taken at offset 4: a=3, b=1.', s: S({ pos: 4, state: counts(4), cp: { pos: 4, state: counts(4) }, sink: sinkOf(0, 4, false) }) },
+    { t: 'It keeps going, then crashes', x: 'The job processes offsets 4 to 6 and then the machine dies. Its in-memory counts are lost, and so is the knowledge of how far it got after the checkpoint.', s: S({ pos: 7, state: counts(7), cp: { pos: 4, state: counts(4) }, sink: sinkOf(0, 7, false), crashed: true, msg: 'Crashed after offset 6. Counts in memory are lost.', bad: true }) },
+    { t: 'Restore and replay from the checkpoint', x: 'On restart the job loads the checkpoint (state at offset 4) and replays the log from offset 4. Because state and offset were saved together, nothing is counted twice or skipped: the counts are correct again.', s: S({ pos: 7, state: counts(7), cp: { pos: 4, state: counts(4) }, sink: sinkOf(0, 7, false), restored: true, msg: 'Counts match the truth: a=4, b=3.' }) },
+    { t: 'The sink may see offsets 4 to 6 twice', x: 'The output written before the crash was already delivered. Replaying emits it again, so an append-only sink shows duplicates. Exactly-once inside the framework needs an idempotent (keyed upsert) or transactional sink.', s: S({ pos: 7, state: counts(7), cp: { pos: 4, state: counts(4) }, sink: sinkOf(4, 7, false, sinkOf(0, 7, false)), msg: 'Append-only sink: offsets 4, 5 and 6 appear twice.', bad: true }) },
+    { t: 'An idempotent sink absorbs the replay', x: 'Write results keyed by offset (or entity) so a repeat overwrites the same row. The replay changes nothing and the output is exactly-once in effect.', s: S({ pos: 7, state: counts(7), cp: { pos: 4, state: counts(4) }, sink: sinkOf(4, 7, true, sinkOf(0, 7, true)), upsert: true, msg: 'Keyed upsert sink: no duplicates.' }) },
+    { t: 'Your turn', x: 'Process events, take checkpoints, crash and restore. Switch the sink type to see duplicates appear and disappear.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S({}); F.pend = []; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, h = '';
+    h += lane('Log', 'retained events', LOG.map(function (k, j) { return cell(j + ':' + k, j < s.pos ? 'done' : (j === s.pos ? 'nxt' : 'pend')); }).join(''));
+    h += lane('Processor', s.crashed ? 'crashed' : 'state in memory', s.crashed && !st.free ? '<span class="empty">state lost</span>' : cell('a=' + s.state.a, 'hot') + cell('b=' + s.state.b, 'hot') + cell('next offset ' + s.pos, 'pend'));
+    h += lane('Checkpoint', 'state + offset', s.cp ? cell('offset ' + s.cp.pos, 'warn') + cell('a=' + s.cp.state.a, 'warn') + cell('b=' + s.cp.state.b, 'warn') : '<span class="empty">none yet</span>');
+    var dups = 0, seen = {}; s.sink.forEach(function (r) { if (seen[r.off]) dups++; seen[r.off] = 1; });
+    h += lane('Sink', s.upsert ? 'keyed upsert' : 'append only', s.sink.length ? s.sink.map(function (r, j) { return cell(r.t, seen[r.off] && s.sink.filter(function (q) { return q.off === r.off; }).length > 1 ? 'bad' : 'done'); }).join('') : '<span class="empty">empty</span>');
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = s.msg; m.className = 'msg ' + (s.bad ? 'bad' : (s.msg ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = '<button class="btn primary" data-a="proc"' + (F.pos >= LOG.length || F.crashed ? ' disabled' : '') + '>Process next</button><button class="btn" data-a="cp"' + (F.crashed ? ' disabled' : '') + '>Checkpoint</button><button class="btn" data-a="crash"' + (F.crashed ? ' disabled' : '') + '>Crash</button><button class="btn" data-a="restore"' + (F.crashed ? '' : ' disabled') + '>Restore and replay</button><button class="btn' + (F.upsert ? ' on' : '') + '" data-a="sink">Sink: ' + (F.upsert ? 'keyed upsert' : 'append only') + '</button><button class="btn" data-a="reset">Reset</button>';
+  }
+  function emit(f, off) { var r = { off: off, t: 'offset ' + off + ': ' + LOG[off] + '=' + f.state[LOG[off]] }; var at = -1; if (f.upsert) f.sink.forEach(function (x, k) { if (x.off === off) at = k; }); if (at >= 0) f.sink[at] = r; else f.sink.push(r); }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t || t.disabled) return; var a = t.getAttribute('data-a'), f = F; f.msg = ''; f.bad = false;
+    if (a === 'proc') { f.state[LOG[f.pos]]++; emit(f, f.pos); f.pos++; }
+    else if (a === 'cp') { f.cp = { pos: f.pos, state: { a: f.state.a, b: f.state.b } }; f.msg = 'Checkpoint at offset ' + f.pos + '.'; }
+    else if (a === 'crash') { f.crashed = true; f.crashPos = f.pos; f.msg = 'Crashed. In-memory state is lost.'; f.bad = true; f.state = { a: 0, b: 0 }; }
+    else if (a === 'restore') {
+      var cp = f.cp || { pos: 0, state: { a: 0, b: 0 } }; f.state = { a: cp.state.a, b: cp.state.b }; var until = f.crashPos; f.pos = cp.pos; f.crashed = false;
+      while (f.pos < until) { f.state[LOG[f.pos]]++; emit(f, f.pos); f.pos++; }
+      var dup = f.sink.length - (function () { var o = {}; f.sink.forEach(function (r) { o[r.off] = 1; }); return Object.keys(o).length; })();
+      f.msg = 'Restored offset ' + cp.pos + ' and replayed to ' + until + '. Counts are correct.' + (dup ? ' The sink has ' + dup + ' duplicate row(s).' : ''); f.bad = dup > 0;
+    } else if (a === 'sink') { f.upsert = !f.upsert; var o2 = {}, ns = []; f.sink.forEach(function (r) { if (f.upsert) { if (o2[r.off] == null) { o2[r.off] = ns.length; ns.push(r); } else ns[o2[r.off]] = r; } else ns.push(r); }); f.sink = ns; }
+    else init();
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; var o = {}; s.sink.forEach(function (r) { o[r.off] = (o[r.off] || 0) + 1; }); return { i: ctl.index(), pos: s.pos, a: s.state.a, b: s.state.b, cp: s.cp ? s.cp.pos : null, sink: s.sink.length, dups: s.sink.length - Object.keys(o).length, msg: $('msg').textContent, crashed: s.crashed }; } };
+
+})();
+</script>
+</body>
+</html>

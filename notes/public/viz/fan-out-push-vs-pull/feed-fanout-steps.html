@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>News feed fan-out: write, read and hybrid</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Follower counts and the 100:1 read ratio are illustrative, taken from the Twitter example.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+
+  var FOLLOWS = 200, CELEBS = 2, AVG = 75, STAR = 30000000;
+  function fmt(n) { return n.toLocaleString('en-GB'); }
+  function S(o) { return Object.assign({ lanes: [], msg: '', bad: false }, o); }
+  function L(n, sub, cells) { return { n: n, sub: sub, cells: cells }; }
+  var STEPS = [
+    { t: 'Who follows whom', x: 'Bob follows Alice (a normal user, 75 followers on average), Cara, and Zed, a celebrity with 30 million followers. The cost of a feed depends on this follower distribution, not the average.',
+      s: S({ lanes: [L('Bob follows', 'the reader', cell('Alice', 'pend') + cell('Cara', 'pend') + cell('Zed (30M followers)', 'warn'))] }) },
+    { t: 'Fan-out on read: merge at read time', x: 'When Bob opens his feed, the system queries the recent posts of everyone he follows and merges them. Writing a post is one insert. But reads outnumber posts by about 100 to 1, and each read does work proportional to how many accounts Bob follows.',
+      s: S({ lanes: [L('Alice posts', 'write', cell('1 insert', 'done')), L('Bob opens feed', 'read', cell('query Alice', 'warn') + cell('query Cara', 'warn') + cell('query Zed', 'warn') + cell('merge + sort', 'pend'))], msg: 'Cheap writes, slow reads: ' + FOLLOWS + ' queries per feed open at 200 follows.', bad: true }) },
+    { t: 'Fan-out on write: precompute each feed', x: 'When Alice posts, a worker inserts the post ID into the cached feed of every follower: Bob, Dan and Eve. A feed read becomes one cache lookup. The work moves from the common operation (reads) to the rare one (posts).',
+      s: S({ lanes: [L('Alice posts', 'write', cell('queue', 'pend') + cell('workers', 'pend')), L('Feed caches', 'post IDs per user', cell('Bob: p1', 'done') + cell('Dan: p1', 'done') + cell('Eve: p1', 'done')), L('Bob opens feed', 'read', cell('1 cache read', 'done'))], msg: '3 writes for this post. Reads are fast and feeds are fresh.' }) },
+    { t: 'The celebrity problem', x: 'Zed posts once and the system must write to 30 million feeds. At about 4.6 thousand tweets per second and 75 followers each, writes already reach about 345 thousand per second on average; a few accounts add enormous spikes, and most of those feeds belong to inactive users.',
+      s: S({ lanes: [L('Zed posts', 'one post', cell('p2', 'pend')), L('Feed caches', 'one write per follower', cell('Bob: p2', 'warn') + cell('Dan: p2', 'warn') + cell('Eve: p2', 'warn') + cell('… ' + fmt(STAR - 3) + ' more', 'bad'))], msg: 'One tweet = ' + fmt(STAR) + ' writes: a hot key and wasted work.', bad: true }) },
+    { t: 'Hybrid: push for most, pull for celebrities', x: 'Fan out on write for normal accounts. Skip celebrities, and merge their recent posts into the feed at read time. Bob\'s feed read is one cache lookup plus one query for the few celebrities he follows. Keep post IDs, not full posts, and feeds only for active users.',
+      s: S({ lanes: [L('Zed posts', 'not fanned out', cell('1 insert', 'done')), L('Bob opens feed', 'read', cell('feed cache (Alice, Cara)', 'done') + cell('+ Zed\'s recent posts', 'warn') + cell('merge', 'pend'))], msg: 'Writes stay bounded, reads stay cheap: 2 lookups.' }) },
+    { t: 'Your turn', x: 'Pick a strategy and a poster, then post and open feeds to see what each one costs. Numbers use 75 average followers, 30 million for a celebrity, and 200 follows per reader.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = { strat: 'write', celeb: false, posts: 0, writes: 0, reads: 0, readOps: 0, msg: '' }; }
+  function cost(strat, celeb) { var fol = celeb ? STAR : AVG; return { w: strat === 'write' ? fol : (strat === 'read' ? 1 : (celeb ? 1 : fol)), r: strat === 'write' ? 1 : (strat === 'read' ? FOLLOWS : 1 + CELEBS) }; }
+  function render(i, st) {
+    var h = '';
+    if (st.free) {
+      var c = cost(F.strat, F.celeb);
+      h += lane('Per post', (F.celeb ? 'celebrity, 30M followers' : 'normal user, 75 followers'), cell(fmt(c.w) + ' write' + (c.w === 1 ? '' : 's'), c.w > 100000 ? 'bad' : 'pend'));
+      h += lane('Per feed read', 'one reader', cell(fmt(c.r) + ' lookup' + (c.r === 1 ? '' : 's'), c.r > 100 ? 'bad' : 'pend'));
+      h += lane('Totals so far', F.posts + ' posts, ' + F.reads + ' feed reads', cell(fmt(F.writes) + ' feed writes', F.writes > 1000000 ? 'bad' : 'done') + cell(fmt(F.readOps) + ' read lookups', F.readOps > 1000 ? 'warn' : 'done'));
+      $('lanes').innerHTML = h;
+      var m = $('msg'); m.textContent = F.msg; m.className = 'msg ' + (/million|heavy/.test(F.msg) ? 'bad' : (F.msg ? 'ok' : ''));
+      var b = [['write', 'Fan-out on write'], ['read', 'Fan-out on read'], ['hybrid', 'Hybrid']].map(function (x) { return '<button class="btn' + (F.strat === x[0] ? ' on' : '') + '" data-s="' + x[0] + '">' + x[1] + '</button>'; }).join('');
+      b += '<button class="btn' + (F.celeb ? ' on' : '') + '" data-a="celeb">Poster: ' + (F.celeb ? 'celebrity' : 'normal') + '</button><button class="btn primary" data-a="post">Post</button><button class="btn" data-a="read">Open feed</button><button class="btn" data-a="reset">Reset</button>';
+      $('free').innerHTML = b; $('free').style.display = 'inline-flex'; return;
+    }
+    var s = st.s; $('free').style.display = 'none';
+    s.lanes.forEach(function (l) { h += lane(l.n, l.sub, l.cells); });
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = s.msg; m.className = 'msg ' + (s.bad ? 'bad' : (s.msg ? 'ok' : ''));
+  }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return; var f = F;
+    if (t.getAttribute('data-s')) { f.strat = t.getAttribute('data-s'); f.msg = ''; }
+    else { var a = t.getAttribute('data-a'); var c = cost(f.strat, f.celeb);
+      if (a === 'celeb') f.celeb = !f.celeb;
+      else if (a === 'post') { f.posts++; f.writes += c.w; f.msg = c.w > 100000 ? 'That one post cost ' + fmt(c.w) + ' writes: ' + (f.strat === 'write' ? 'a million-write fan-out.' : 'heavy.') : 'Post cost ' + fmt(c.w) + ' write' + (c.w === 1 ? '' : 's') + '.'; }
+      else if (a === 'read') { f.reads++; f.readOps += c.r; f.msg = c.r > 100 ? 'That feed read cost ' + c.r + ' lookups: heavy at 100 reads per post.' : 'Feed read cost ' + c.r + ' lookup' + (c.r === 1 ? '' : 's') + '.'; }
+      else init(); }
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), msg: $('msg').textContent, posts: F.posts, writes: F.writes, reads: F.reads, readOps: F.readOps, strat: F.strat, lanes: $('lanes').children.length }; } };
+
+})();
+</script>
+</body>
+</html>

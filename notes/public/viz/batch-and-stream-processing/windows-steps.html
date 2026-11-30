@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tumbling, hopping and session windows</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Times are minutes; the numbers are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  var W = 38, X0 = 30, MAXT = 17;
+  function S(type, ev, o) { return Object.assign({ type: type, ev: ev, wm: null, late: null, msg: '' }, o || {}); }
+  var EV = [1, 2, 3, 7, 8, 14];
+  function wins(type, ev) {
+    var out = [], t, s, last;
+    if (type === 'tumbling') for (s = 0; s < 15; s += 5) out.push([s, s + 5]);
+    else if (type === 'hopping') for (s = 0; s < 12; s += 3) out.push([s, s + 6]);
+    else { var e = ev.slice().sort(function (a, b) { return a - b; }); var cur = null; e.forEach(function (x) { if (cur && x - cur[1] <= 3) cur[1] = x; else { cur = [x, x]; out.push(cur); } }); out = out.map(function (w) { return [w[0], w[1] + 3]; }); }
+    return out.map(function (w) { var n = ev.filter(function (x) { return type === 'session' ? (x >= w[0] && x < w[1]) : (x >= w[0] && x < w[1]); }).length; return { a: w[0], b: w[1], n: n }; });
+  }
+  var STEPS = [
+    { t: 'A stream of events for one user', x: 'Events arrive at minutes 1, 2, 3, 7, 8 and 14. To aggregate an unbounded stream you group events into windows.', s: S('none', EV) },
+    { t: 'Tumbling windows: fixed, no overlap', x: 'Five-minute windows: [0,5), [5,10), [10,15). Each event belongs to exactly one window. Simple and cheap: counts per minute or per hour.', s: S('tumbling', EV) },
+    { t: 'Hopping (sliding) windows: fixed, overlapping', x: 'Six-minute windows that advance every three minutes. Each event lands in two windows, which gives smoother rolling averages at the cost of more work.', s: S('hopping', EV) },
+    { t: 'Session windows: split by gaps', x: 'A session continues while events keep arriving and closes after a gap of more than three minutes of inactivity. Windows have different lengths and are per user: 1 to 3, then 7 to 8, then 14.', s: S('session', EV) },
+    { t: 'When is a window complete?', x: 'You never know for sure. A watermark estimates that nothing older than T will still arrive. Once the watermark passes the end of [0,5), that window is closed, so an event for minute 4 arriving now is late: drop it (and count) or publish a correction.', s: S('tumbling', EV.concat([]), { wm: 8, late: 4, msg: 'Watermark at minute 8 closed [0,5); the event for minute 4 is a straggler.' }) },
+    { t: 'Your turn', x: 'Click minutes to add or remove events, and switch the window type.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S('tumbling', [1, 2, 3, 7, 8, 14]); }
+  function ax(t) { return X0 + t * W; }
+  function draw(s) {
+    var n = s.type === 'none' ? [] : wins(s.type, s.ev), h = 56 + n.length * 0 + 150, svg = '', t, rows = {};
+    svg += '<svg viewBox="0 0 720 ' + (96 + Math.max(1, (function () { var l = [], c = 0; n.forEach(function (w) { var k = 0; while (l[k] != null && l[k] > w.a) k++; l[k] = w.b; c = Math.max(c, k + 1); }); return c; })()) * 34) + '" role="img" aria-label="Events on a timeline grouped into windows"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>';
+    svg += '<line x1="' + ax(0) + '" y1="52" x2="' + ax(MAXT) + '" y2="52" class="edge" style="opacity:.9"/>';
+    for (t = 0; t <= MAXT; t++) svg += '<line x1="' + ax(t) + '" y1="48" x2="' + ax(t) + '" y2="56" class="edge" style="opacity:.8"/>' + (t % 1 === 0 ? '<text class="m" x="' + ax(t) + '" y="70" text-anchor="middle" style="font-size:10px">' + t + '</text>' : '');
+    s.ev.forEach(function (e) { svg += '<circle cx="' + ax(e) + '" cy="52" r="7" fill="var(--accent)"/>'; });
+    if (s.late != null) svg += '<circle cx="' + ax(s.late) + '" cy="52" r="7" fill="var(--bad)"/><text x="' + ax(s.late) + '" y="34" text-anchor="middle" style="font-size:11px;fill:var(--bad)">late</text>';
+    if (s.wm != null) svg += '<line x1="' + ax(s.wm) + '" y1="40" x2="' + ax(s.wm) + '" y2="170" stroke="var(--warn)" stroke-width="2" stroke-dasharray="5 4"/><text x="' + ax(s.wm) + '" y="30" text-anchor="middle" style="font-size:11px;fill:var(--warn)">watermark</text>';
+    var lane = [];
+    n.forEach(function (w) {
+      var l = 0; while (lane[l] != null && lane[l] > w.a) l++; lane[l] = w.b;
+      var y = 86 + l * 34, hot = s.wm != null && w.b <= s.wm;
+      svg += '<rect x="' + ax(w.a) + '" y="' + y + '" width="' + (ax(w.b) - ax(w.a) - 2) + '" height="26" rx="5" fill="var(--surface)" stroke="' + (hot ? 'var(--warn)' : 'var(--accent)') + '" stroke-width="1.6"/><text x="' + (ax(w.a) + (ax(w.b) - ax(w.a)) / 2) + '" y="' + (y + 17) + '" text-anchor="middle" style="font-size:12px">[' + w.a + ',' + w.b + ') = ' + w.n + (hot ? ' (closed)' : '') + '</text>';
+    });
+    return svg + '</svg>';
+  }
+  function render(i, st) {
+    var s = st.free ? F : st.s;
+    $('lanes').innerHTML = draw(s);
+    var m = $('msg'); m.textContent = s.msg; m.className = 'msg ' + (s.late != null ? 'bad' : (s.msg ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) {
+      var b = ['tumbling', 'hopping', 'session'].map(function (k) { return '<button class="btn' + (F.type === k ? ' on' : '') + '" data-t="' + k + '">' + k[0].toUpperCase() + k.slice(1) + '</button>'; }).join('');
+      for (var k = 0; k <= 15; k++) b += '<button class="btn' + (F.ev.indexOf(k) >= 0 ? ' primary' : '') + '" data-m="' + k + '" style="padding:4px 7px">' + k + '</button>';
+      f.innerHTML = b;
+    }
+  }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return;
+    if (t.getAttribute('data-t')) F.type = t.getAttribute('data-t');
+    else { var m = +t.getAttribute('data-m'), at = F.ev.indexOf(m); if (at >= 0) F.ev.splice(at, 1); else F.ev.push(m); }
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; var w = s.type === 'none' ? [] : wins(s.type, s.ev); return { i: ctl.index(), type: s.type, wins: w.map(function (x) { return x.a + '-' + x.b + ':' + x.n; }), total: w.reduce(function (a, x) { return a + x.n; }, 0), msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

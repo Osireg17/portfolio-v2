@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Building blocks of a task scheduler</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 112" role="img" aria-label="Building blocks of a task scheduler"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="10" y="24" width="130" height="64" rx="8"/><text class="" x="75.0" y="52.0" text-anchor="middle" style="font-size:12px;">Rate limiter</text><text class="m" x="75.0" y="68.0" text-anchor="middle" style="font-size:10px;">limits submissions</text><rect class="node" x="152" y="24" width="130" height="64" rx="8"/><text class="" x="217.0" y="52.0" text-anchor="middle" style="font-size:12px;">Sequencer</text><text class="m" x="217.0" y="68.0" text-anchor="middle" style="font-size:10px;">unique task IDs</text><rect class="node" x="294" y="24" width="130" height="64" rx="8"/><text class="" x="359.0" y="52.0" text-anchor="middle" style="font-size:12px;">Database</text><text class="m" x="359.0" y="68.0" text-anchor="middle" style="font-size:10px;">task records, DAG</text><rect class="node" x="436" y="24" width="130" height="64" rx="8"/><text class="" x="501.0" y="52.0" text-anchor="middle" style="font-size:12px;">Distributed queue</text><text class="m" x="501.0" y="68.0" text-anchor="middle" style="font-size:10px;">ready tasks</text><rect class="node" x="578" y="24" width="130" height="64" rx="8"/><text class="" x="643.0" y="52.0" text-anchor="middle" style="font-size:12px;">Monitoring</text><text class="m" x="643.0" y="68.0" text-anchor="middle" style="font-size:10px;">health, failures</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

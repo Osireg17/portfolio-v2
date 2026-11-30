@@ -72,7 +72,7 @@ Queries must go through **the same analysis** as documents, or terms never match
 **Updates**
 
 - Lucene-style engines write immutable **segments** and merge them in the background, like LSM compaction. Deletes are markers until a merge.
-- <mark>New documents become searchable after a **refresh** (Elasticsearch default about 1 s), so search is near real time.</mark>
+- New documents become searchable after a **refresh** (Elasticsearch default about 1 s), so search is near real time.
 
 **Other search structures**
 
@@ -108,7 +108,7 @@ A scatter-gather query is as slow as its slowest shard. More shards mean more ca
 
 <iframe class="viz" src="/notes/viz/search-and-inverted-indexes/scatter-gather-steps.html" title="Scatter-gather search, step by step" loading="lazy"></iframe>
 
-**Replication:** RF = 3 means three copies in total, spread across zones. <mark>Replicas add query capacity and failover; they do not reduce the number of shards each query must touch.</mark>
+**Replication:** RF = 3 means three copies in total, spread across zones. Replicas add query capacity and failover; they do not reduce the number of shards each query must touch.
 
 <iframe class="viz" src="/notes/viz/search-and-inverted-indexes/search-replica-placement-diagram.html" title="Replica placement across availability zones" loading="lazy"></iframe>
 

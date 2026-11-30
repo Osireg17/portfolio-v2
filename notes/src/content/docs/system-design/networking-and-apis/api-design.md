@@ -107,7 +107,7 @@ ORDER BY created_at DESC, id DESC
 LIMIT 100;
 ```
 
-- The client asks for "the 100 rows after the last one I saw". The database seeks straight to that key in the index, so page 2 and page 11,999 cost the same (about 3 ms). <mark>Same full sync: 36 seconds instead of 4 hours.</mark>
+- The client asks for "the 100 rows after the last one I saw". The database seeks straight to that key in the index, so page 2 and page 11,999 cost the same (about 3 ms). Same full sync: 36 seconds instead of 4 hours.
 - Correct while data changes: the cursor names a row, not a position. Deletes shift nothing; new rows land in a predictable place.
 - Resumable: a job that crashes keeps its last cursor and continues.
 - **Keyset** is the query technique (WHERE key > last_key). **Cursor** is the API shape: an **opaque** token (often base64 of the last sort values, ideally signed) that the client passes back untouched. Opaque cursors let you change what is inside without a new API version.
@@ -190,7 +190,7 @@ Having pagination at all matters more than which kind; offset is acceptable for 
 - One named parameter per field, using the same representation as the resource (opaque ids, published enum strings, RFC 3339 UTC times, money with currency).
 - Publish one rule for combining: different fields AND; repeated values of one field OR (?status=confirmed&status=processing).
 - **Ranges use two half-open bounds:** created_at_gte and created_at_lt. Adjacent windows then neither overlap nor drop the boundary moment.
-- **<mark>Reject unknown parameters with 400.</mark>** <mark>A typo like statsu silently ignored returns the unfiltered list with 200, and wrong data flows into reports.</mark>
+- **Reject unknown parameters with 400.** A typo like statsu silently ignored returns the unfiltered list with 200, and wrong data flows into reports.
 - **Do not ship an expression language by accident** (?filter=(a OR b) AND c). It needs a grammar, escaping, type errors, security review and query-cost control, forever. Publish the filters named callers need.
 - **Every filter is a performance promise.** Before adding one, ask whether storage can serve it without a full scan at realistic size.
 - **Sorting** from an allowlist: sort=-created_at (leading minus = descending). Unknown sort fields return 400. The default sort is part of the contract.
@@ -281,7 +281,7 @@ You cannot change client code: partners deploy on their schedule and old mobile 
 
 **The additive-first rule (expand and contract)**
 
-1. **<mark>Expand inside v1:</mark>** <mark>add the new thing beside the old (add next_cursor while keeping page and total_pages). Clients can move early.</mark>
+1. **Expand inside v1:** add the new thing beside the old (add next_cursor while keeping page and total_pages). Clients can move early.
 2. **Contract in v2:** remove the old thing only in a new version that clients choose.
 
 The same pattern applies to database columns; see Deployments and Zero-Downtime Migrations.
@@ -307,7 +307,7 @@ The same pattern applies to database columns; see Deployments and Zero-Downtime 
 - Every v1 response carries Deprecation, Sunset (the end date) and a Link to the migration guide.
 - **Brownouts** make forgotten clients fail during a short announced window rather than on the final day.
 - Give long windows for external clients (the course example uses two years) and cap live versions at two, because each one is code to patch, test and monitor.
-- <mark>Every published field is a long commitment: a day to add, years to remove.</mark> Opaque cursors and ids avoid future versions.
+- Every published field is a long commitment: a day to add, years to remove. Opaque cursors and ids avoid future versions.
 
 ## 9. When plain REST does not fit
 

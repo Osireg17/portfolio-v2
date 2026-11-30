@@ -35,7 +35,7 @@ The sections below cover how data is laid out in pages, how B-trees and LSM tree
 - **Primary index** on the primary key; **secondary indexes** on other columns.
 - **Clustered:** decides the physical order of rows; one per table.
 - **Non-clustered:** a separate structure pointing at rows (by row ID or primary key). In InnoDB a secondary lookup finds the primary key, then looks up the clustered row, unless the index **covers** the query.
-- **Composite indexes** (a, b) help queries on a, or a and b, but <mark>not b alone (leftmost prefix)</mark>.
+- **Composite indexes** (a, b) help queries on a, or a and b, but not b alone (leftmost prefix).
 - Every extra index slows inserts, updates and deletes and uses space.
 
 :::tip[Memory hook]
@@ -68,7 +68,7 @@ Clustered = rows with the key; secondary = directions to the rows.
 
 **Try it:** Write → Flush → Write → Flush → Compact, then Read to see how the newest value is found.
 
-- <mark>**Write path:** append to WAL → insert into the sorted in-memory **memtable** → when full, flush as an immutable sorted **SSTable** on disk</mark>. All sequential I/O.
+- **Write path:** append to WAL → insert into the sorted in-memory **memtable** → when full, flush as an immutable sorted **SSTable** on disk. All sequential I/O.
 - **Read path:** memtable, then SSTables newest to oldest. A **Bloom filter** per SSTable says "definitely not here" so most files are skipped. A sparse index finds the block within a file.
 - **Delete:** write a **tombstone**, so older values in older files are hidden.
 - **Compaction** merges SSTables, keeps the newest version of each key, drops tombstoned data. Uses background I/O.
@@ -122,9 +122,9 @@ CRASH  → replay the log from the last checkpoint
 ```
 
 - **Buffer pool:** caches hot pages in RAM; evicts with LRU-like policies.
-- <mark>**WAL:** changes are logged before the modified pages reach disk; the log is sequential, so it is fast.</mark>
+- **WAL:** changes are logged before the modified pages reach disk; the log is sequential, so it is fast.
 - **Checkpoint:** a recovery starting point that limits how much log must be replayed.
-- <mark>**Steal / no-force:** uncommitted pages may be flushed (so undo is needed); committed pages need not be flushed immediately (so redo is needed).</mark>
+- **Steal / no-force:** uncommitted pages may be flushed (so undo is needed); committed pages need not be flushed immediately (so redo is needed).
 - **ARIES recovery:** analysis → redo (repeat history) → undo (roll back incomplete transactions).
 - Beyond recovery, the log drives **replication** (WAL shipping) and **change data capture**.
 
@@ -153,18 +153,18 @@ Separate the paths (CQRS): writes to a normalised store, reads from derived read
 ## Why do we use it
 
 - **Disk works in pages, not bytes.** A structure that touches fewer pages per query is faster, so the engine decides how fast reads and writes are, often more than SQL vs NoSQL does.
-- <mark>**B-trees** give predictable reads and fast range scans, because a lookup follows one root-to-leaf path.</mark>
+- **B-trees** give predictable reads and fast range scans, because a lookup follows one root-to-leaf path.
 - **LSM trees** give very fast writes, because writes are buffered in memory and written to disk sequentially in large batches instead of random in-place updates.
-- <mark>**Indexes** make selected reads fast, at the price of slowing every write and using space.</mark> This is the RUM trade-off: you cannot minimise read, update and space amplification all at once.
+- **Indexes** make selected reads fast, at the price of slowing every write and using space. This is the RUM trade-off: you cannot minimise read, update and space amplification all at once.
 - **The WAL** lets a database acknowledge a commit without writing every changed page first. The log is sequential, so it is fast, and it is replayed after a crash.
 
 ## When do we use it
 
-- <mark>**B-tree:** read-heavy OLTP, range scans and transactions.</mark> This is the default.
-- <mark>**LSM tree:** write-heavy ingestion, time series, messages and key-value stores, </mark>for example 500k events per second.
+- **B-tree:** read-heavy OLTP, range scans and transactions. This is the default.
+- **LSM tree:** write-heavy ingestion, time series, messages and key-value stores, for example 500k events per second.
 - **Add an index** when queries filter or sort on a column. Do not index every column, because every index is updated on every write.
 - **Composite index (a, b):** use it for queries on a, or on a and b, but not b alone (leftmost prefix).
-- <mark>**Read-heavy systems:** cache hot data, add read replicas, denormalise and precompute. **Write-heavy systems:** use an LSM engine, partition writes, and buffer and batch.</mark>
+- **Read-heavy systems:** cache hot data, add read replicas, denormalise and precompute. **Write-heavy systems:** use an LSM engine, partition writes, and buffer and batch.
 - **Check durability settings.** Turning off synchronous commit or fsync can lose acknowledged transactions.
 
 ## Where do we use it

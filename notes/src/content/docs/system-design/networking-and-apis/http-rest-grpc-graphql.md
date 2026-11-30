@@ -104,7 +104,7 @@ GET    /users/{id}/posts      -> [Post]      (nested resource)
 PATCH  /games/{id}  {"status": "started"}   (not POST /startGame)
 ```
 
-- <mark>Endpoints named updateUser or startGame are RPC wearing REST clothing.</mark>
+- Endpoints named updateUser or startGame are RPC wearing REST clothing.
 - JSON is verbose but serialisation is rarely the bottleneck.
 - Responses are cacheable with standard HTTP caching.
 - Weakness: **over-fetching** (bloated responses) and **under-fetching** (several calls to build one screen).
@@ -162,7 +162,7 @@ REST at the public edge, gRPC between internal services where throughput matters
 | A network in between | Orders of magnitude slower; many small calls in a loop are ruinous |
 | Independent failure | Either side can crash and the caller may not know if the work happened |
 
-> <mark>Building Microservices: make remote calls look remote, so callers think about latency and failure.</mark>
+> Building Microservices: make remote calls look remote, so callers think about latency and failure.
 
 **Variants**
 

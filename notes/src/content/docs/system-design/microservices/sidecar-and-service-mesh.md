@@ -161,7 +161,7 @@ Twenty services in four languages (Java, Go, Python, Node). Each needs the same 
 | Traffic management | Percentage splits for canaries, header-based routing, mirroring (shadow traffic), fault injection for testing (see Deployments and Zero-Downtime Migrations) |
 | Observability | Uniform request metrics (rate, errors, latency) for every hop, access logs, trace spans (apps must still propagate trace headers) (see Logging, Monitoring and Tracing) |
 
-**<mark>mTLS in one line:</mark>** <mark>both sides present certificates, so each proves its identity and traffic is encrypted.</mark> The mesh issues short-lived certificates per workload, so "who is calling" is cryptographic, not an IP address. The two proxies do the handshake; the application never handles a key.
+**mTLS in one line:** both sides present certificates, so each proves its identity and traffic is encrypted. The mesh issues short-lived certificates per workload, so "who is calling" is cryptographic, not an IP address. The two proxies do the handshake; the application never handles a key.
 
 **Traffic shifting without a deploy:** both versions are already running; a rule sends 10% of calls to v2 and 90% to v1. Raise the share while the error rate is flat, set it back to zero if it rises. No redeploy, and no application code reads a flag.
 

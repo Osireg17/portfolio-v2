@@ -18,7 +18,7 @@ sidebar:
 > A flaw found on the whiteboard costs nothing to fix; one found after building means tearing things down.
 
 - Design turns a problem into a plan.
-- <mark>A design that answers a different question from the one asked fails, however good it is.</mark>
+- A design that answers a different question from the one asked fails, however good it is.
 - The interviewer is checking whether you can turn a vague prompt into a clear scope, the way two colleagues would on a real ambiguous problem.
 
 ## 2. Functional requirements
@@ -107,7 +107,7 @@ Each unit is 1,024 of the one before it.
 - Round aggressively: 99,987 / 9.1 becomes 100,000 / 10.
 - Write assumptions down so you can refer back to them.
 - Label units. "5" is ambiguous; "5 MB" is not.
-- <mark>A day is about 100,000 seconds (86,400), which makes QPS maths easy.</mark>
+- A day is about 100,000 seconds (86,400), which makes QPS maths easy.
 
 **Powers of two**
 
@@ -169,7 +169,7 @@ Server types in a datacenter differ: web servers are CPU-heavy, application serv
 
 - Assume a 64-core 3.5 GHz server, one cycle per instruction, 3.5 million instructions per request.
 - Each core: 3.5 billion / 3.5 million = **about 1,000 CPU-bound requests per second**.
-- Whole server: <mark>about 64,000 requests per second</mark>.
+- Whole server: about 64,000 requests per second.
 
 The CPU time a request needs is:
 
@@ -206,7 +206,7 @@ Assumptions: 300M monthly active users, 50% use it daily, 2 tweets per user per 
 
 - DDIA's Twitter example: about **4.6k tweets per second**, but home timeline reads ran at about **300k per second**.
 - Because reads outnumber writes so heavily, Twitter precomputes timelines on write (fan-out on write).
-- <mark>The follower distribution is the key load parameter: a user with 30M followers turns one tweet into 30M timeline writes.</mark>
+- The follower distribution is the key load parameter: a user with 30M followers turns one tweet into 30M timeline writes.
 
 ## 7. Where it shows up in interviews
 

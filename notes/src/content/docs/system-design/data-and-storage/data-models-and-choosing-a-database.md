@@ -116,7 +116,7 @@ Few rows, many columns → row store. Many rows, few columns → column store.
 
 - **In-memory (Redis):** very low latency, but RAM is expensive and volatile unless persisted (Redis AOF/RDB; Memcached is not durable).
 - **Disk-based (Postgres):** keeps hot pages in a RAM buffer pool.
-- <mark>Durability is separate from where the working set lives.</mark>
+- Durability is separate from where the working set lives.
 
 ## 5. Document vs relational: how relationships fit
 

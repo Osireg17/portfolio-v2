@@ -93,7 +93,7 @@ Same family of problems as replication lag in Leader-Based Replication and model
 
 ## 5. Concurrency and transactions on the command side
 
-- <mark>**Invariants live on the command side**, because only it can reject a write.</mark> One item left, two orders arrive together: the command side must accept one and reject the other.
+- **Invariants live on the command side**, because only it can reject a write. One item left, two orders arrive together: the command side must accept one and reject the other.
 - **Optimistic locking:** each record (or event stream) carries a version. The handler reads version 7, writes only if it is still 7; otherwise the write is rejected and the caller retries against the current state. See Transactions, Isolation and Concurrency Control.
 - **Several commands as one unit:** a committed command cannot be rolled back. Reverse it with a **compensating command**; across services that is a Saga (see Sagas).
 
@@ -137,7 +137,7 @@ With event sourcing, recording the fact *is* saving the change, so no code path 
 **Naming and corrections**
 
 - Events are **past tense** facts (MoneyDeposited, ItemAddedToCart). DepositMoney is a command, a request that can still be refused.
-- <mark>A wrong fact is never edited.</mark> Append a **compensating event** that cancels its effect (a deposit of 60 that should have been 50 gets a correction of −10). History is corrected by adding to it, like an accountant's correcting ledger entry; the wrong entry stays visible.
+- A wrong fact is never edited. Append a **compensating event** that cancels its effect (a deposit of 60 that should have been 50 gets a correction of −10). History is corrected by adding to it, like an accountant's correcting ledger entry; the wrong entry stays visible.
 
 **The unanswerable questions, answered:** why 40 (read the events); what the order looked like before the edit (replay and stop just before the edit event); the ordering bug (replay the same events in the same order, or copy production events into a test system); "I never made that change" (the event exists or it does not, with its type, data and position); accounts below zero last month (a projection, because replaying every account is too slow).
 

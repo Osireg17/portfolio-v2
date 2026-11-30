@@ -49,7 +49,7 @@ Details of 2PC: Consensus, Coordination and Distributed Transactions. Building M
 A compensation is **not a rollback**: the original committed, and others may already have read it and acted on it.
 :::
 
-- **Outcome guarantee:** <mark>all steps committed, or all committed steps compensated.</mark> No third ending where some work silently stands.
+- **Outcome guarantee:** all steps committed, or all committed steps compensated. No third ending where some work silently stands.
 - **Consistency model:** eventual. During the saga a reader can see the order but no payment yet. Mark such records with a **pending** status so readers know they are not final.
 
 <iframe class="viz" src="/notes/viz/sagas/compensation-steps.html" title="A saga and its compensations" loading="lazy"></iframe>

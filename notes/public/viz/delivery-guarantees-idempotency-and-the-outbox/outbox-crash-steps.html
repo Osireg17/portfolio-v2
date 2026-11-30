@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The transactional outbox and crash windows</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Marked sent = the relay recorded that the broker acked the event.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+
+  function seqFor(m, f) {
+    if (m === 'save') return [['Commit the order to the database', 'order']].concat(f === 'between' ? [['Crash: the event was never published', 'crash']] : [['Publish the event to the broker', 'pub']].concat(f === 'after' ? [['Crash after the broker ack', 'crash']] : []));
+    if (m === 'publish') return [['Publish the event to the broker', 'pub']].concat(f === 'between' ? [['Crash before the database commit', 'crash']] : [['Commit the order to the database', 'order']].concat(f === 'after' ? [['Crash after both writes', 'crash']] : []));
+    return [['One transaction commits the order and the outbox row', 'tx']].concat(f === 'between' ? [['Crash: the broker has no event yet, but the outbox row is durable', 'crash']] : [['Relay publishes the outbox event; broker acks', 'pub']].concat(f === 'after' ? [['Relay crashes before marking the row sent', 'crash']] : [['Relay marks the outbox row sent', 'mark']]));
+  }
+  function run(m, f, k, retry) {
+    var s = { order: 0, box: 0, pub: 0, eff: 0, sent: false, log: [] }, q = seqFor(m, f), i;
+    for (i = 0; i < k; i++) {
+      var a = q[i][1]; s.log.push(q[i][0]);
+      if (a === 'order') s.order = 1; if (a === 'tx') { s.order = 1; s.box = 1; } if (a === 'pub') { s.pub++; s.eff = 1; } if (a === 'mark') s.sent = true;
+    }
+    if (retry && m === 'outbox' && s.box && !s.sent) { s.pub++; s.sent = true; s.log.push('Recovery: the relay republishes the same event ID; the consumer skips the duplicate effect'); }
+    s.m = m; s.f = f; s.k = k; s.total = q.length; return s;
+  }
+  var STEPS = [
+    { t: 'Dual write: save, then publish', x: 'The service commits the order, then publishes OrderPlaced. If it crashes in between, the order exists but nobody is told. There is no record left to retry from.', s: run('save', 'between', 2), v: 'LOST EVENT: the order is committed and the warehouse never hears about it.', bad: true },
+    { t: 'Dual write: publish, then save', x: 'Reverse the order and the failure flips: the warehouse receives an event for an order that never committed. No transaction spans both the database and the broker.', s: run('publish', 'between', 2), v: 'GHOST EVENT: an event exists with no order behind it.', bad: true },
+    { t: 'Outbox: write the intent in the same transaction', x: 'Save the order and an outbox row with a stable event ID in one local transaction. Both commit or neither does. Even if the service crashes straight afterwards, the intent to publish is durable.', s: run('outbox', 'between', 2), v: 'The event intent survived the crash.' },
+    { t: 'The relay publishes and marks sent', x: 'A relay (a polling job, or change data capture on the commit log) reads unsent outbox rows, publishes them, and after the broker acks marks them sent. Broker calls now happen outside the transaction.', s: run('outbox', 'none', 3), v: 'Consistent: order, outbox and broker agree.' },
+    { t: 'But the relay can still duplicate', x: 'If the relay crashes after the broker acks but before marking the row sent, it publishes again on restart. Marking first would lose events instead. So the outbox gives at-least-once publication, and consumers dedupe by event ID.', s: run('outbox', 'after', 3, true), v: 'Two publishes, one business effect: the consumer deduped by event ID.' },
+    { t: 'Your turn', x: 'Pick a strategy and where the crash happens, step through it, then simulate recovery.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = { m: 'save', f: 'between', k: 0, retry: false }; }
+  function verdict(s) {
+    if (s.k < s.total) return '';
+    if (s.m === 'save' && s.pub === 0) return 'LOST EVENT: the order is committed and no durable record remains to retry from.';
+    if (s.m === 'publish' && s.order === 0) return 'GHOST EVENT: downstream processed an event but the database has no order.';
+    if (s.m === 'outbox') return s.pub > 1 ? 'At-least-once publication: duplicates are possible, so consumers dedupe by event ID.' : 'The intent is durable. A relay can retry; consumers must dedupe by event ID.';
+    return 'This run happened to succeed, but the dual-write crash window still exists.';
+  }
+  function render(i, st) {
+    var s = st.free ? run(F.m, F.f, F.k, F.retry) : st.s;
+    var h = lane('Orders table', 'database', cell(s.order + ' committed order' + (s.order === 1 ? '' : 's'), s.order ? 'done' : 'pend'));
+    h += lane('Outbox table', 'same database', s.m === 'outbox' || st.free ? cell(s.box + ' durable event' + (s.box === 1 ? '' : 's') + (s.box ? (s.sent ? ' (sent)' : ' (unsent)') : ''), s.box ? 'done' : 'pend') : '<span class="empty">not used</span>');
+    h += lane('Broker', 'publish attempts', cell(s.pub + ' publish' + (s.pub === 1 ? '' : 'es'), s.pub > 1 ? 'warn' : (s.pub ? 'done' : 'pend')));
+    h += lane('Idempotent consumer', 'business effects', cell(s.eff + ' distinct effect' + (s.eff === 1 ? '' : 's'), s.eff ? 'done' : 'pend'));
+    h += lane('Trace', 'what happened', s.log.length ? '<span style="font-size:12px">' + s.log.map(function (l, k) { return (k + 1) + '. ' + l; }).join('<br>') + '</span>' : '<span class="empty">nothing yet</span>');
+    $('lanes').innerHTML = h;
+    var v = st.free ? verdict(s) : st.v, bad = st.free ? /LOST|GHOST/.test(v) : st.bad, m = $('msg');
+    m.textContent = v || (s.log.length ? s.log[s.log.length - 1] : ''); m.className = 'msg ' + (bad ? 'bad' : (m.textContent ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) {
+      var b = [['save', 'Save then publish'], ['publish', 'Publish then save'], ['outbox', 'Outbox']].map(function (x) { return '<button class="btn' + (F.m === x[0] ? ' on' : '') + '" data-m="' + x[0] + '">' + x[1] + '</button>'; }).join('');
+      b += [['between', 'Crash: between writes'], ['after', 'Crash: after ack'], ['none', 'No crash']].map(function (x) { return '<button class="btn' + (F.f === x[0] ? ' on' : '') + '" data-f="' + x[0] + '">' + x[1] + '</button>'; }).join('');
+      f.innerHTML = b + '<button class="btn primary" data-a="step"' + (s.k >= s.total ? ' disabled' : '') + '>Next event</button><button class="btn" data-a="retry">Simulate recovery</button><button class="btn" data-a="reset">Reset</button>';
+    }
+  }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t || t.disabled) return;
+    if (t.getAttribute('data-m')) { F.m = t.getAttribute('data-m'); F.k = 0; F.retry = false; }
+    else if (t.getAttribute('data-f')) { F.f = t.getAttribute('data-f'); F.k = 0; F.retry = false; }
+    else { var a = t.getAttribute('data-a'); if (a === 'step') F.k++; else if (a === 'retry') F.retry = true; else { F.k = 0; F.retry = false; } }
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? run(F.m, F.f, F.k, F.retry) : STEPS[ctl.index()].s; return { i: ctl.index(), order: s.order, box: s.box, pub: s.pub, eff: s.eff, sent: s.sent, msg: $('msg').textContent, total: s.total }; } };
+
+})();
+</script>
+</body>
+</html>

@@ -23,7 +23,7 @@ The sections below cover why go leaderless, quorum reads and writes, how replica
 
 ## 1. Why go leaderless?
 
-- <mark>In leader-based replication every write goes through one node. If the leader fails you need failover, and writes stop until a new leader is chosen.</mark>
+- In leader-based replication every write goes through one node. If the leader fails you need failover, and writes stop until a new leader is chosen.
 - Leaderless (Dynamo-style) replication removes the leader. Any replica can accept a write.
 
 > There is no failover because there is nothing to fail over from: if one replica is down, the others still accept writes.
@@ -61,7 +61,7 @@ If w nodes hold the new value and you read from r nodes, the two sets must share
 <iframe class="viz" src="/notes/viz/leaderless-replication-and-quorums/quorum-steps.html" title="Quorum reads and writes: choose w and r, fail replicas, see whether a read is guaranteed to see the latest write" loading="lazy"></iframe>
 
 - With n = 5, w = r = 3 you can lose two nodes.
-- The usual rule is n odd and w = r = majority. <mark>Quorums do not have to be majorities; they only have to overlap.</mark>
+- The usual rule is n odd and w = r = majority. Quorums do not have to be majorities; they only have to overlap.
 - If fewer than w (or r) replicas respond, the write (or read) returns an error. Crashed, slow, full disk or cut off by the network: all count as no answer.
 
 **Partitioning:** a cluster can have far more than n nodes. Each key lives on n of them, chosen by walking clockwise round the consistent hashing ring (the key's **preference list**). See Partitioning and Consistent Hashing.
@@ -85,7 +85,7 @@ How get() and put() flow through the coordinator and the preference list:
 
 - Problem: a network fault cuts the client off from the key's usual replicas, so a strict quorum cannot be reached.
 - **Sloppy quorum:** accept the write on any w healthy nodes, even ones outside the key's n home nodes.
-- **<mark>Hinted handoff:</mark>** <mark>the stand-in node stores the write with a hint saying which node it belongs to, and forwards it when that node returns.</mark>
+- **Hinted handoff:** the stand-in node stores the write with a hint saying which node it belongs to, and forwards it when that node returns.
 
 > DDIA's analogy: locked out of your house, you sleep on the neighbour's sofa, then go home when you find your keys.
 
@@ -126,7 +126,7 @@ There is no central coordinator, so nodes learn about membership by gossip.
 - Each node keeps a heartbeat counter and a membership list.
 - Periodically it sends its list to a few random nodes, which pass it on. Information spreads to the whole cluster in a few rounds.
 - If a node's heartbeat has not increased for a set period, others mark it as suspected down.
-- <mark>Gossip spreads information; a **failure detector** decides when to suspect a node. A missed heartbeat might just be a slow network.</mark>
+- Gossip spreads information; a **failure detector** decides when to suspect a node. A missed heartbeat might just be a slow network.
 
 <iframe class="viz" src="/notes/viz/leaderless-replication-and-quorums/gossip-steps.html" title="Gossip and failure detection, step by step" loading="lazy"></iframe>
 
@@ -136,9 +136,9 @@ Even with strict quorums, two clients can write the same key at the same time an
 
 **Last write wins (LWW)**
 
-- <mark>Attach a timestamp to each write and keep the highest.</mark>
+- Attach a timestamp to each write and keep the highest.
 - Simple and always converges. Cassandra uses it.
-- <mark>Silently drops data:</mark> of several concurrent writes only one survives, and the others are reported as successful but lost.
+- Silently drops data: of several concurrent writes only one survives, and the others are reported as successful but lost.
 - Relies on clocks, and clock skew means a write that happened later can carry an earlier timestamp and be discarded.
 - Safe only if each key is written once and then never changed (for example, use a UUID as the key).
 
@@ -174,7 +174,7 @@ It is tempting to say w + r > n gives strong consistency. In practice there are 
 - **Sloppy quorums** break the overlap.
 - **LWW** with concurrent writes loses one of them, and clock skew can drop a later write.
 - A write concurrent with a read may be on only some replicas, so the read may return either value.
-- <mark>A write that succeeded on fewer than w nodes is reported as failed but is **not rolled back** where it did succeed, so later reads may or may not see it.</mark>
+- A write that succeeded on fewer than w nodes is reported as failed but is **not rolled back** where it did succeed, so later reads may or may not see it.
 - If a node holding the new value fails and is restored from a stale replica, fewer than w nodes now hold it.
 - **Timing race:** with n = 3, w = 3, a writer is mid-write. Client A reads two nodes and sees the new value. Client B starts after A finishes, reads a different two nodes and sees the old value. The quorum condition holds but the result is not linearisable.
 

@@ -39,7 +39,7 @@ The sections below cover why replicate, synchronous vs asynchronous replication,
 **Try it:** change the acknowledgement mode, send a write, then crash the leader before or after followers catch up.
 
 - **Synchronous:** acknowledge after followers confirm. No lost acknowledged writes on failover; slower; one slow follower blocks writes.
-- **Asynchronous:** acknowledge immediately. Fast; follower reads may be stale; <mark>acknowledged writes can be lost if the leader dies first.</mark>
+- **Asynchronous:** acknowledge immediately. Fast; follower reads may be stale; acknowledged writes can be lost if the leader dies first.
 - **Semi-synchronous:** wait for one follower, the rest catch up later. Guarantees at least two copies.
 
 <iframe class="viz" src="/notes/viz/leader-based-replication/sync-async-replication-diagram.html" title="Synchronous versus asynchronous replication" loading="lazy"></iframe>
@@ -98,7 +98,7 @@ Several leaders accept writes and replicate to each other.
 
 **Conflict handling**
 
-- **Avoid them:** route all writes for a record to one "home" leader (e.g. the user's region). <mark>The simplest and most common.</mark>
+- **Avoid them:** route all writes for a record to one "home" leader (e.g. the user's region). The simplest and most common.
 - **Last write wins:** keep the highest timestamp. Silently drops writes and depends on clocks.
 - **Custom merge logic:** on write or on read (the app sees all versions).
 - **Version vectors:** detect true concurrency and keep siblings for the app to merge.
