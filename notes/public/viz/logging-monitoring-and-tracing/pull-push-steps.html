@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pull, push and the hybrid monitoring hierarchy</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;min-height:24px;padding:2px 6px;max-width:100%;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:normal;text-align:left}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. One secondary per 5,000 servers is the example from the notes; the heat map is 1 bit per server, so a million servers is about 125 KB.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function setFree(st, html) { var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none'; if (st.free) f.innerHTML = html; }
+  function btn(a, on, label) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + a + '">' + label + '</button>'; }
+
+  var N = 5000;
+  var STEPS = [
+    { t: 'Pull: the collector asks', x: 'A pull collector (Prometheus) keeps a list of targets and scrapes each metrics endpoint on a schedule. It decides how often and how hard to ask, so it controls its own load.', m: 'pull', rows: [['Target A', 'cpu 41%', 'done'], ['Target B', 'cpu 38%', 'done'], ['Target C', 'cpu 52%', 'done']] },
+    { t: 'Pull notices a dead target', x: 'If a scrape gets no answer, the collector knows that target is down, because it asked and nobody replied. The cost is service discovery: it has to learn about new targets as they appear.', m: 'pull', rows: [['Target A', 'cpu 41%', 'done'], ['Target B', 'no answer: down', 'bad'], ['Target C', 'cpu 52%', 'done']] },
+    { t: 'Push: the agent sends', x: 'With push, each short-lived job or firewalled host sends its metrics to a receiver. That suits jobs that finish before anyone could scrape them, and hosts nobody can reach.', m: 'push', rows: [['Batch job', 'pushes final numbers', 'done'], ['Host A', 'pushes every 10 s', 'done'], ['Host B (behind firewall)', 'pushes every 10 s', 'done']] },
+    { t: 'Push: silence is ambiguous', x: 'If Host B stops sending, is it dead or just quiet? The receiver cannot tell. It can also be overwhelmed when thousands of agents push at once.', m: 'push', rows: [['Batch job', 'pushes final numbers', 'done'], ['Host A', 'pushes every 10 s', 'done'], ['Host B (behind firewall)', 'nothing received: dead or quiet?', 'warn']] },
+    { t: 'At scale: a hybrid hierarchy', x: 'Secondary monitors pull from groups of servers (say one per 5,000), then push upward to a primary in each datacenter, which forwards to a global service. To grow, add secondaries.', m: 'tree', n: 50000 },
+    { t: 'Your turn', x: 'Pick a fleet size and see how many secondaries you need and how small the heat map stays: one live-or-dead bit per server.', free: true, m: 'tree', n: 1000000 }
+  ];
+  var F, ctl;
+  function init() { F = { n: 1000000 }; }
+  function sec(n) { return Math.ceil(n / N); }
+  function kb(n) { return n / 8 / 1000; }
+  function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function render(i, st) {
+    var h = '', n = st.free ? F.n : st.n;
+    if (st.m === 'tree') {
+      var s = sec(n);
+      h += lane('Servers', fmt(n) + ' in total', cell(fmt(n) + ' servers', 'pend'));
+      h += lane('Secondary monitors', 'one per ' + fmt(N) + ' servers, pull', cell(fmt(s) + ' secondar' + (s === 1 ? 'y' : 'ies'), 'warn'));
+      h += lane('Primary per datacenter', 'secondaries push up', cell('primary', 'warn'));
+      h += lane('Global service', 'aggregates all datacenters', cell('global dashboard and alerts', 'done'));
+      h += lane('Heat map', 'one bit per server, alive or dead', cell(kb(n).toFixed(kb(n) < 10 ? 2 : 0) + ' KB for ' + fmt(n) + ' servers', 'done'));
+      $('msg').textContent = 'To monitor ' + fmt(n) + ' servers: ' + fmt(s) + ' secondar' + (s === 1 ? 'y' : 'ies') + ', and the whole fleet fits in about ' + Math.round(kb(n)) + ' KB of heat map.'; $('msg').className = 'msg ok';
+    } else {
+      h += lane(st.m === 'pull' ? 'Collector' : 'Receiver', st.m === 'pull' ? 'scrapes on a schedule' : 'accepts what arrives', st.rows.map(function (r) { return cell(r[0] + ': ' + r[1], r[2]); }).join(''));
+      $('msg').textContent = ''; $('msg').className = 'msg';
+    }
+    $('lanes').innerHTML = h;
+    setFree(st, [5000, 50000, 200000, 1000000].map(function (v) { return btn('n' + v, F.n === v, fmt(v) + ' servers'); }).join(''));
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; F.n = +t.getAttribute('data-a').slice(1); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = STEPS[ctl.index()], n = s.free ? F.n : s.n; return { i: ctl.index(), n: n, sec: n ? sec(n) : 0, kb: n ? kb(n) : 0, text: $('lanes').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

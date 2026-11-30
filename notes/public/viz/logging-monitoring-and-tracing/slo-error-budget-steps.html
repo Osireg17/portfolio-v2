@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SLI, SLO, SLA and the error budget</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;min-height:24px;padding:2px 6px;max-width:100%;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:normal;text-align:left}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+.bud{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:8px 10px}
+.bud .bar{height:16px;border-radius:5px;background:var(--bad);overflow:hidden}.bud .left{height:16px;background:var(--ok)}.bud .lbl{font-size:12px;color:var(--muted);margin-top:4px}
+#sl{display:none;gap:18px;flex-wrap:wrap;margin-top:8px}</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div><div id="sl"><label class="ctl">Downtime so far <input type="range" id="sp" min="0" max="120" value="10"><b id="spv"></b> min</label><label class="ctl">Day of the month <input type="range" id="dy" min="1" max="30" value="15"><b id="dyv"></b></label></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. A 30-day window is 43,200 minutes; 99.9% leaves 43.2 minutes, 99% leaves 432, 99.99% leaves 4.3.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function setFree(st, html) { var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none'; if (st.free) f.innerHTML = html; }
+  function btn(a, on, label) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + a + '">' + label + '</button>'; }
+
+  var MIN = 43200;
+  var STEPS = [
+    { t: 'SLI: what you measure', x: 'A service level indicator is a measurement users would notice: the share of requests that succeed, or finish under 300 ms. Say 9,990,000 of 10,000,000 requests were good: the SLI is 99.9%.', k: 'sli' },
+    { t: 'SLO: the internal target', x: 'A service level objective is the target for that indicator over a window: 99.9% good over 30 days. It is what the team commits to internally.', k: 'slo' },
+    { t: 'SLA: the external promise', x: 'A service level agreement is a promise to customers with penalties, and it is looser than the SLO so you have room before you owe credits: 99.5%, or refunds.', k: 'sla' },
+    { t: 'The error budget', x: 'The gap from the SLO to 100% is the error budget: 0.1% of 30 days is 43.2 minutes of full downtime (or the same share of failed requests). Spend it on releases and experiments. When it is gone, slow down and fix reliability.', k: 'budget', slo: 99.9, sp: 20, dy: 30 },
+    { t: 'Alert on burn rate', x: 'Do not page on every CPU spike. Page on SLO burn rate: how fast you are consuming budget compared with an even pace. A burn rate of 1 uses exactly the budget by day 30; above 1 you run out early.', k: 'burn', slo: 99.9, sp: 30, dy: 5 },
+    { t: 'Your turn', x: 'Pick an SLO, then drag downtime so far and the day of the month, and read the remaining budget and burn rate.', free: true, k: 'free', slo: 99.9, sp: 10, dy: 15 }
+  ];
+  var F, ctl;
+  function init() { F = { slo: 99.9, sp: 10, dy: 15 }; $('sp').value = 10; $('dy').value = 15; }
+  function budget(slo) { return +(MIN * (100 - slo) / 100).toFixed(2); }
+  function calc(s) { var b = budget(s.slo), left = +(b - s.sp).toFixed(2), burn = +((s.sp / b) / (s.dy / 30)).toFixed(2); return { b: b, left: left, burn: burn }; }
+  function render(i, st) {
+    var h = '', s = st.free ? F : st, m = $('msg');
+    if (st.k === 'sli') h = lane('SLI', 'good / total', cell('9,990,000 / 10,000,000 = 99.9%', 'done'));
+    else if (st.k === 'slo') h = lane('SLI', 'measured', cell('99.9%', 'done')) + lane('SLO', 'internal target, 30 days', cell('at least 99.9%', 'hot'));
+    else if (st.k === 'sla') h = lane('SLO', 'internal target', cell('99.9%', 'hot')) + lane('SLA', 'external promise', cell('99.5% or service credits', 'warn')) + lane('Room', 'between the two', cell('react before you owe anyone money', 'pend'));
+    else {
+      var c = calc(s), pct = Math.min(100, Math.max(0, c.left / c.b * 100));
+      h = '<div class="bud"><div class="bar"><div class="left" style="width:' + pct + '%"></div></div><div class="lbl">' + c.left + ' of ' + c.b + ' minutes left (' + s.sp + ' spent, day ' + s.dy + ' of 30)</div></div>';
+      h += lane('Error budget', (s.slo) + '% over 30 days', cell(c.b + ' min', 'hot'));
+      h += lane('Burn rate', 'spent vs an even pace', cell(c.burn + 'x', c.burn > 1 ? 'bad' : 'done'));
+      m.textContent = c.left < 0 ? 'Budget exhausted: freeze risky releases and fix reliability.' : (c.burn > 1 ? 'Burning faster than an even pace: you will run out before day 30, so page someone.' : 'On pace: there is budget left to spend on releases.'); m.className = 'msg ' + (c.left < 0 || c.burn > 1 ? 'bad' : 'ok');
+    }
+    if (st.k === 'sli' || st.k === 'slo' || st.k === 'sla') { m.textContent = ''; m.className = 'msg'; }
+    $('lanes').innerHTML = h;
+    $('sl').style.display = st.free ? 'flex' : 'none';
+    if (st.free) { $('spv').textContent = F.sp; $('dyv').textContent = F.dy; }
+    setFree(st, [99, 99.9, 99.99].map(function (v) { return btn('s' + v, F.slo === v, v + '%'); }).join(''));
+  }
+  document.addEventListener('input', function (e) { if (e.target.id === 'sp') F.sp = +e.target.value; else if (e.target.id === 'dy') F.dy = +e.target.value; else return; ctl.render(); });
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; F.slo = +t.getAttribute('data-a').slice(1); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = STEPS[ctl.index()], c = calc(s.free ? F : s.slo ? s : F); return { i: ctl.index(), budget: c.b, left: c.left, burn: c.burn, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

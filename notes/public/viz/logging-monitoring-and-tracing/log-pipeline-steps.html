@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A log line travels from the app to search</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;min-height:24px;padding:2px 6px;max-width:100%;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:normal;text-align:left}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The 12 ms request, 5 ms synchronous write and 800 ms slow store are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function setFree(st, html) { var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none'; if (st.free) f.innerHTML = html; }
+  function btn(a, on, label) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + a + '">' + label + '</button>'; }
+
+  var STEPS = [
+    { t: 'The app writes one structured line', x: 'A service handles a request and logs a JSON line with consistent fields: time, level, service, request id, message. The write is a cheap local call. The request does not wait for any log storage.', at: 0 },
+    { t: 'The log accumulator buffers it', x: 'An agent on the same server (Fluentd or Fluent Bit) collects lines from every local service and buffers them on local disk or memory. If the network or the pipeline is slow, the buffer absorbs it.', at: 1 },
+    { t: 'Ship asynchronously', x: 'On low-priority threads the agent sends batches to a pub/sub system (Kafka). Shipping never competes with serving requests.', at: 2 },
+    { t: 'The datacenter fans the stream out', x: 'Several independent consumers read the same stream: a filterer files logs per application in blob storage, an error aggregator raises alerts, an indexer feeds search, and an expiration checker deletes or archives old logs.', at: 3 },
+    { t: 'One place to search', x: 'The indexer feeds a distributed search index (Elasticsearch) and a visualiser (Kibana) gives engineers one view across every server. Cold logs sit in cheap blob storage (S3) for compliance.', at: 4 },
+    { t: 'Your turn', x: 'Decide whether the app ships its logs synchronously, and whether the log store is slow, and see what the request pays.', free: true, at: 0 }
+  ];
+  var F, ctl;
+  function init() { F = { sync: false, slow: false }; }
+  function lat() { return 12 + (F.sync ? (F.slow ? 800 : 5) : 0); }
+  function render(i, st) {
+    var at = st.at, free = st.free;
+    function c(t, k) { return cell(t, at >= k && !free ? (at === k ? 'hot' : 'done') : 'pend'); }
+    var h = '';
+    h += lane('Application server', 'service + agent', c('service writes JSON', 0) + c('accumulator buffers', 1) + c('ships in batches', 2));
+    h += lane('Pub/sub', 'Kafka', c('durable log stream', 3));
+    h += lane('Consumers', 'each reads the stream', c('filterer to blob', 3) + c('error aggregator', 3) + c('indexer', 3) + c('expiry checker', 3));
+    h += lane('Search and view', 'for people', c('Elasticsearch', 4) + c('Kibana', 4) + c('S3 cold archive', 4));
+    $('lanes').innerHTML = h;
+    var m = $('msg');
+    if (free) {
+      var l = lat();
+      m.textContent = 'Request latency: ' + l + ' ms' + (F.sync && F.slow ? '. The request now waits for the slow log store, so one slow dependency slows every request.' : F.sync ? '. Synchronous shipping adds a network round trip to every request.' : '. The buffer hides the log store entirely.');
+      m.className = 'msg ' + (l > 100 ? 'bad' : 'ok');
+    } else { m.textContent = ''; m.className = 'msg'; }
+    setFree(st, btn('sync', F.sync, 'Ship: ' + (F.sync ? 'synchronous' : 'async via buffer')) + btn('slow', F.slow, 'Log store: ' + (F.slow ? 'slow (800 ms)' : 'healthy')));
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); F[a] = !F[a]; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), lat: lat(), at: STEPS[ctl.index()].at, hot: $('lanes').querySelectorAll('.cl.hot').length, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

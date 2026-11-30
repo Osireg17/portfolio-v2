@@ -65,7 +65,7 @@ Instance redundancy only covers failures that hit one machine at a time. A bad r
 At every stage the rollout watches the error rate and **halts and reverses automatically** if it rises. Without the automatic halt, a slow rollout only delays the outage.
 :::
 
-Details of canaries and flags: see Deployments and Zero-Downtime Migrations.
+Details of canaries and flags: see [Deployments and Zero-Downtime Migrations](/notes/system-design/operations/deployments-and-zero-downtime-migrations/).
 
 **The change nobody stages: configuration**
 
@@ -233,7 +233,7 @@ Fix: keep the list in checkout's own memory, refreshed daily. On rerun all predi
 3. Errors and refused connections (usually confirm what is known).
 4. A lost server or zone, once the smaller experiments pass.
 
-Rules: run only while the **error budget** has room (see Logging, Monitoring and Tracing); give every experiment an **automatic end time**. A chaos experiment tests one small assumption often; a **game day** rehearses a big recovery plan (such as a full regional evacuation) occasionally.
+Rules: run only while the **error budget** has room (see [Logging, Monitoring and Tracing](/notes/system-design/operations/logging-monitoring-and-tracing/)); give every experiment an **automatic end time**. A chaos experiment tests one small assumption often; a **game day** rehearses a big recovery plan (such as a full regional evacuation) occasionally.
 
 ## 4. Where it shows up in interviews
 

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Client-side monitoring catches what servers cannot see</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;min-height:24px;padding:2px 6px;max-width:100%;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:normal;text-align:left}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Qualitative: the shape of the failure, not real traffic numbers.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function setFree(st, html) { var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none'; if (st.free) f.innerHTML = html; }
+  function btn(a, on, label) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + a + '">' + label + '</button>'; }
+
+  var STEPS = [
+    { t: 'Everything looks healthy', x: 'Your servers report low error rates, normal CPU and healthy dependencies. The dashboards are green.', k: 'ok' },
+    { t: 'A failure outside your network', x: 'Users in one country cannot reach you: a DNS failure, or a BGP route leak where a peer ISP announces wrong routes (as happened to Google). The requests never arrive, so your servers log nothing wrong.', k: 'out' },
+    { t: 'The only hint is less traffic', x: 'Server-side monitoring sees fewer requests, not errors. A traffic drop in one region may be the only sign, and it is easy to read as a quiet afternoon.', k: 'drop' },
+    { t: 'Probers help but are not enough', x: 'Probers at global vantage points check reachability from outside. They cannot cover every network, and they do not behave like real users on real devices.', k: 'probe' },
+    { t: 'An agent in the client app', x: 'The client app records its own failed requests (what it called, the error, the network) and reports them. Now the people who are actually affected tell you.', k: 'agent' },
+    { t: 'Report to an independent collector', x: 'The collector lives in a separate failure domain: a different domain name, IP ranges and provider. So reports get through even when your service is unreachable. Reports are deferred if the user\'s own connection is down. Ask for consent, collect little, encrypt.', k: 'indep' },
+    { t: 'Your turn', x: 'Choose where the collector lives and whether the user is online, and see whether you hear about the outage.', free: true, k: 'free' }
+  ];
+  var F, ctl;
+  function init() { F = { same: true, offline: false }; }
+  function outcome() {
+    if (F.offline) return ['The report is deferred: the user\'s own connection is down, so it is sent when they are back online.', 'warn'];
+    if (F.same) return ['The report goes to a collector on the same domain and provider as the service, so it is unreachable too. You never hear about it.', 'bad'];
+    return ['The independent collector receives the failure report. You see failures from one region and can alert on it.', 'ok'];
+  }
+  function render(i, st) {
+    var k = st.k, h = '', m = $('msg');
+    var down = k !== 'ok';
+    h += lane('Users in the affected region', 'real devices, real networks', cell('users', down ? 'bad' : 'done') + (down ? cell('cannot reach the service', 'bad') : cell('requests arrive', 'done')));
+    h += lane('Internet', 'DNS, BGP, ISP', cell(down ? 'route leak / DNS failure' : 'routes fine', down ? 'bad' : 'done'));
+    h += lane('Your servers', 'server-side view', cell(k === 'drop' || k === 'probe' ? 'traffic from one region has dropped' : 'errors: 0, CPU normal', k === 'drop' || k === 'probe' ? 'warn' : 'done'));
+    if (k === 'probe') h += lane('Probers', 'global vantage points', cell('some networks see it', 'warn') + cell('most networks not covered', 'pend') + cell('not real users', 'pend'));
+    if (k === 'agent') h += lane('Client agent', 'in the app', cell('records the failed call', 'hot') + cell('cannot report: where to?', 'warn'));
+    if (k === 'indep') h += lane('Client agent', 'in the app', cell('records the failed call', 'done')) + lane('Independent collector', 'different domain, IPs, provider', cell('receives the report', 'done') + cell('alert: failures in one region', 'hot'));
+    if (k === 'free') {
+      var o = outcome();
+      h += lane('Client agent', 'in the app', cell('records the failed call', 'done'));
+      h += lane('Collector', F.same ? 'same domain and provider as the service' : 'independent failure domain', cell(F.same ? 'unreachable' : 'reachable', F.same ? 'bad' : 'done'));
+      m.textContent = o[0]; m.className = 'msg ' + o[1];
+    } else { m.textContent = ''; m.className = 'msg'; }
+    $('lanes').innerHTML = h;
+    setFree(st, btn('same', F.same, 'Collector: ' + (F.same ? 'same domain as service' : 'independent')) + btn('off', F.offline, 'User: ' + (F.offline ? 'offline' : 'online')));
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'same') F.same = !F.same; else F.offline = !F.offline; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), k: STEPS[ctl.index()].k, same: F.same, offline: F.offline, out: outcome()[1], text: $('lanes').textContent, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

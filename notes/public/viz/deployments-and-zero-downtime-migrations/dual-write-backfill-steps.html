@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why the dual write starts before the backfill</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;min-height:24px;padding:2px 6px;max-width:100%;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:normal;text-align:left}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Twelve rows stand in for 40 million.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function setFree(st, html) { var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none'; if (st.free) f.innerHTML = html; }
+  function btn(a, on, label) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + a + '">' + label + '</button>'; }
+  function say(t, c) { var m = $('msg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  function sim(acts, D) {
+    var rows = [], i;
+    for (i = 1; i <= 12; i++) rows.push({ id: i, st: 'empty', mk: false, present: true });
+    rows.push({ id: 13, st: 'absent', mk: false, present: false });
+    acts.forEach(function (a) {
+      if (a === 'edit3') { var r = rows[2]; if (D) { r.st = 'ok'; r.mk = true; } else if (r.mk) r.st = 'stale'; }
+      else if (a === 'new13') { var n = rows[12]; n.present = true; if (D) { n.st = 'ok'; n.mk = true; } else n.st = 'empty'; }
+      else if (a === 'run') rows.forEach(function (r) { if (r.present && r.id <= 12 && !r.mk) { r.st = 'ok'; r.mk = true; } });
+    });
+    return rows;
+  }
+  var STEPS = [
+    { t: 'Backfill first: rows waiting', x: 'Add customers.phone_e164 beside the as-typed phone column: 40M rows, about 300 writes a second. If the backfill starts before any dual write exists, here is what happens. Rows 1 to 12 exist, and the new column is empty for all of them.', acts: [], D: false },
+    { t: 'The backfill copies the rows', x: 'It reads the current rows and fills the new column.', acts: ['run'], D: false },
+    { t: 'A customer edits their phone', x: 'The app has no dual write yet, so only the old column changes. Customer 3\'s new column is now stale, and nothing will fix it: the backfill copies each row once.', acts: ['run', 'edit3'], D: false, bad: true },
+    { t: 'A new customer signs up', x: 'Customer 13 was created after the backfill read the maximum id, and the old-only write left the new column empty. The row is never filled.', acts: ['run', 'edit3', 'new13'], D: false, bad: true },
+    { t: 'Dual write first: same events', x: 'Deploy the dual write to every writer (main service, admin tools, scheduled jobs) and confirm no old code is still running. Then the same edits happen.', acts: ['edit3', 'new13'], D: true },
+    { t: 'The backfill covers only the past', x: 'The backfill now only has to cover rows that existed before the dual write, and its guard skips rows already done. Every row is correct.', acts: ['edit3', 'new13', 'run'], D: true, good: true },
+    { t: 'Your turn', x: 'Choose the order, then click the events in any sequence and see which rows end up wrong.', free: true, D: false, acts: [] }
+  ];
+  var F, ctl;
+  function init() { F = { D: false, acts: [] }; }
+  function render(i, st) {
+    var s = st.free ? F : st, rows = sim(s.acts, s.D), h = '', bad = 0;
+    rows.forEach(function (r) {
+      var c = r.st === 'ok' ? 'done' : (r.st === 'stale' ? 'bad' : (r.st === 'absent' ? 'dead' : (r.present && r.id === 13 ? 'bad' : 'pend')));
+      var done = s.acts.indexOf('run') >= 0;
+      if (r.st === 'empty' && done) c = 'bad';
+      if (r.st === 'stale' || (r.st === 'empty' && done)) bad++;
+      h += cell(r.id + (r.st === 'ok' ? ' ok' : r.st === 'stale' ? ' stale' : r.st === 'absent' ? '' : (done ? ' missing' : '')), c);
+    });
+    $('lanes').innerHTML = lane('customers.phone_e164', 'migrated, stale or missing', h);
+    var D = s.D;
+    say(st.free ? (s.acts.indexOf('run') < 0 ? 'Backfill not run yet.' : (bad ? bad + ' row(s) wrong and nothing will repair them.' : 'Every row is correct.')) : (st.bad ? bad + ' row(s) wrong.' : (st.good ? 'All rows correct.' : '')), bad ? 'bad' : (st.good || (st.free && s.acts.indexOf('run') >= 0) ? 'ok' : ''));
+    setFree(st, btn('D', F.D, 'Dual write: ' + (F.D ? 'on first' : 'not yet')) + btn('run', 0, 'Run backfill') + btn('edit3', 0, 'Customer 3 edits phone') + btn('new13', 0, 'Customer 13 signs up') + btn('reset', 0, 'Clear events'));
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'D') { F.D = !F.D; F.acts = []; } else if (a === 'reset') F.acts = []; else if (F.acts.indexOf(a) < 0) F.acts.push(a); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var st = STEPS[ctl.index()], s = st.free ? F : st, rows = sim(s.acts, s.D); return { i: ctl.index(), stale: rows.filter(function (r) { return r.st === 'stale'; }).length, empty: rows.filter(function (r) { return r.present && r.st === 'empty'; }).length, ok: rows.filter(function (r) { return r.st === 'ok'; }).length, text: $('lanes').textContent }; } };
+
+})();
+</script>
+</body>
+</html>
