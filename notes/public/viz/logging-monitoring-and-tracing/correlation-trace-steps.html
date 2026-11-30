@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Correlation IDs and distributed traces</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;min-height:24px;padding:2px 6px;max-width:100%;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:normal;text-align:left}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+.log{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:8px 10px;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto}
+.lg{white-space:pre;color:var(--muted)}.lg.hit{color:var(--text)}.lg.err.hit{color:var(--bad);font-weight:700}
+.wf{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:8px 10px}
+.wf .row{display:grid;grid-template-columns:130px 1fr 54px;gap:8px;align-items:center;margin:4px 0;font-size:12px}
+.wf .track{height:14px;background:var(--bg);border-radius:4px}.wf .bar{height:14px;border-radius:4px;background:var(--accent)}.wf .bar.bad{background:var(--bad)}
+.wf .ms{color:var(--muted);text-align:right}@media(max-width:560px){.wf .row{grid-template-columns:96px 1fr 48px}}</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Log lines are the example from the notes; span timings are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function setFree(st, html) { var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none'; if (st.free) f.innerHTML = html; }
+  function btn(a, on, label) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + a + '">' + label + '</button>'; }
+
+  var SV = ['Web-Frontend', 'RegisterService', 'PostalSystem', 'EmailSystem', 'PaymentGateway'];
+  var MSG = ['Register', 'RegisterCustomer', 'SendWelcomePack', 'SendWelcomeEmail', 'ValidatePayment'];
+  var PARENT = [-1, 0, 1, 1, 1];
+  var T0 = ['16:01:01', '16:01:02', '16:01:03', '16:01:03', '16:01:03'];
+  var SPANS = [[0, 1200], [100, 1150], [200, 420], [200, 380], [420, 1100]];
+  var OTHER = [['16:01:01', 'Web-Frontend', 'INFO', 'Search'], ['16:01:02', 'PaymentGateway', 'INFO', 'ValidatePayment'], ['16:01:03', 'EmailSystem', 'INFO', 'SendReceipt']];
+  var STEPS = [
+    { t: 'Many requests, one pile of logs', x: 'Two users act at once. The payment service logs an ERROR, but the lines from different requests are interleaved and carry nothing that ties them together. Which request failed, and what did it touch first?', k: 'mixed' },
+    { t: 'Add a correlation ID at the edge', x: 'The first service generates a unique ID (abc-123) for the request and passes it on every call and event. Every service writes it into every log line.', k: 'ids' },
+    { t: 'Filter on the ID', x: 'Searching the aggregated logs for abc-123 returns the whole chain in order: register, the postal system, email, and the payment error. The other user\'s lines are gone.', k: 'chain' },
+    { t: 'Spans show where the time went', x: 'Distributed tracing (OpenTelemetry, Jaeger, Zipkin) records spans: timed operations with a parent ID. The waterfall shows the payment call was the slow one. Tracing is usually sampled.', k: 'trace' },
+    { t: 'Your turn', x: 'Every service has to pass the ID on. Switch a service off and see how much of the chain you lose.', free: true, k: 'free' }
+  ];
+  var F, ctl;
+  function init() { F = [true, true, true, true, true]; }
+  function has(i) { for (var j = i; j >= 0; j = PARENT[j]) if (!F[j]) return false; return true; }
+  function lines(withId) {
+    var h = '';
+    SV.forEach(function (s, i) { var id = withId(i); h += '<div class="lg' + (id ? ' hit' : '') + (i === 4 ? ' err' : '') + '">' + T0[i] + ' ' + s + (i === 4 ? ' ERROR ' : ' INFO  ') + (id ? '[abc-123] ' : '') + MSG[i] + '</div>'; });
+    return h;
+  }
+  function render(i, st) {
+    var k = st.k, h = '', m = $('msg');
+    if (k === 'mixed') {
+      var all = lines(function () { return false; }).split('</div>').filter(Boolean).map(function (x) { return x + '</div>'; });
+      var o = OTHER.map(function (r) { return '<div class="lg">' + r[0] + ' ' + r[1] + ' ' + r[2] + '  ' + r[3] + '</div>'; });
+      h = '<div class="log">' + [all[0], o[0], all[1], o[1], all[2], all[3], o[2], all[4]].join('') + '</div>';
+    } else if (k === 'ids') {
+      h = '<div class="log">' + lines(function () { return true; }) + '</div>';
+    } else if (k === 'chain') {
+      h = '<div class="log">' + lines(function () { return true; }) + '</div>';
+    } else if (k === 'trace') {
+      h = '<div class="wf">' + SV.map(function (s, j) { var a = SPANS[j]; return '<div class="row"><span class="nm">' + s + '</span><div class="track"><div class="bar' + (j === 4 ? ' bad' : '') + '" style="margin-left:' + (a[0] / 12) + '%;width:' + ((a[1] - a[0]) / 12) + '%"></div></div><span class="ms">' + (a[1] - a[0]) + ' ms</span></div>'; }).join('') + '</div>';
+    } else {
+      h = '<div class="log">' + lines(function (j) { return has(j); }) + '</div>';
+    }
+    $('lanes').innerHTML = h;
+    if (k === 'chain') { m.textContent = 'Search for [abc-123]: 5 lines, in order, ending at the payment error.'; m.className = 'msg ok'; }
+    else if (k === 'mixed') { m.textContent = 'Which of these lines belong to the failing request?'; m.className = 'msg bad'; }
+    else if (k === 'free') { var n = 0; for (var j = 0; j < 5; j++) if (has(j)) n++; m.textContent = 'Search for [abc-123] finds ' + n + ' of 5 lines.' + (n < 5 ? ' The chain breaks at the first service that does not pass the ID on.' : ''); m.className = 'msg ' + (n === 5 ? 'ok' : 'bad'); }
+    else { m.textContent = ''; m.className = 'msg'; }
+    setFree(st, SV.map(function (s, j) { return btn('s' + j, F[j], s + ': ' + (F[j] ? 'passes ID' : 'drops it')); }).join(''));
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var j = +t.getAttribute('data-a').slice(1); F[j] = !F[j]; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var n = 0; for (var j = 0; j < 5; j++) if (has(j)) n++; return { i: ctl.index(), found: n, hits: $('lanes').querySelectorAll('.hit').length, rows: $('lanes').querySelectorAll('.lg').length, bars: $('lanes').querySelectorAll('.bar').length, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dark launch, then a percentage rollout</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;min-height:24px;padding:2px 6px;max-width:100%;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:normal;text-align:left}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+#sl{display:none;gap:18px;flex-wrap:wrap;margin-top:8px}.cells .cl{min-width:26px}</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div><div id="sl"><label class="ctl">Rollout <input type="range" id="pc" min="0" max="100" value="25"><b id="pcv"></b>%</label></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The hash is a stand-in: any stable hash of the user id gives the same property.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function setFree(st, html) { var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none'; if (st.free) f.innerHTML = html; }
+  function btn(a, on, label) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + a + '">' + label + '</button>'; }
+  function say(t, c) { var m = $('msg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  var STEPS = [
+    { t: 'Deployed, flag off', x: 'The new read path is in the build but the flag is off, so nobody runs it. This stage only answers: does the code start cleanly? Undo: roll back the deploy.', k: 'off' },
+    { t: 'Dark launch', x: 'The new path runs on all traffic but nobody sees its result. Each request reads the old source and returns it, also reads the new source (short timeout, or after responding), compares, and logs a mismatch with the order id and both values. Undo: flag off.', k: 'dark' },
+    { t: 'What a dark launch catches', x: 'A new read parsed postal codes as numbers, turning "02134" into "2134" for about 4 in 1,000 reads. The stored rows were fine, so a data comparison missed it. Only real traffic through the new read code found it. The new path must have no side effects.', k: 'dark', bug: true },
+    { t: 'Percentage rollout', x: 'Pick users by a hash of the user id so each user stays in the same group. Start at 1% and grow. Does it work for real users at real load? Undo: flag off.', k: 'pct', pct: 10 },
+    { t: 'Fully released', x: 'Everyone reads from the new path. Flag off still works as an undo, but only while the old structure is still being written.', k: 'pct', pct: 100 },
+    { t: 'Your turn', x: 'Drag the rollout percentage. Raising it only adds users: nobody flips back and forth.', free: true, k: 'pct', pct: 25 }
+  ];
+  var F, ctl;
+  function init() { F = { pct: 25 }; $('pc').value = 25; }
+  function inRoll(u, p) { return ((u * 37 + 11) % 100) < p; }
+  function render(i, st) {
+    var h = '', k = st.k, p = st.free ? F.pct : st.pct, n = 0, u;
+    if (k === 'pct') {
+      for (u = 0; u < 100; u++) { var on = inRoll(u, p); if (on) n++; h += cell(u, on ? 'hot' : 'pend'); }
+      h = lane('100 users', 'highlighted: sees the new read', '<div class="cells" style="gap:3px">' + h + '</div>');
+      say(n + ' of 100 users see the new read (' + p + '%).', 'ok');
+    } else if (k === 'off') { h = lane('Request', 'flag off', cell('old read returned', 'done')) + lane('New read path', 'deployed, not running', cell('does not run', 'dead')); say(''); }
+    else { h = lane('Request', 'flag on, dark', cell('1. old read, returned to user', 'done') + cell('2. new read, discarded', 'hot') + cell('3. compare', 'warn'));
+      if (st.bug) h += lane('Mismatch log', '4 in 1,000 reads', cell('order 8841: old "02134", new "2134"', 'bad')); say(st.bug ? 'Found with no user affected.' : '', st.bug ? 'ok' : ''); }
+    $('lanes').innerHTML = h;
+    $('sl').style.display = st.free ? 'flex' : 'none'; if (st.free) $('pcv').textContent = F.pct;
+  }
+  document.addEventListener('input', function (e) { if (e.target.id !== 'pc') return; F.pct = +e.target.value; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var st = STEPS[ctl.index()], p = st.free ? F.pct : st.pct, on = []; for (var u = 0; u < 100; u++) if (inRoll(u, p)) on.push(u); return { i: ctl.index(), k: st.k, n: on.length, on: on, text: $('lanes').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

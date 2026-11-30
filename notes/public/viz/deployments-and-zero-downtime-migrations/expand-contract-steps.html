@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Expand and contract, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;min-height:24px;padding:2px 6px;max-width:100%;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:normal;text-align:left}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The seven steps and their undo paths are the worked example from the notes (orders moving from a shipping_address column to an addresses table).</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function setFree(st, html) { var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none'; if (st.free) f.innerHTML = html; }
+  function btn(a, on, label) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + a + '">' + label + '</button>'; }
+  function say(t, c) { var m = $('msg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  var PH = ['Expand', 'Migrate', 'Contract'];
+  var ST = [
+    { ph: 0, n: '1. Create the addresses table and a nullable orders.address_id', w: 'old column', r: 'old column', old: 'live', nw: 'empty', undo: 'Drop the empty table and column', k: 'safe' },
+    { ph: 1, n: '2. Dual write', w: 'old column and new table (one transaction)', r: 'old column', old: 'live', nw: 'filling from new writes', undo: 'Flag off', k: 'safe' },
+    { ph: 1, n: '3. Backfill about 40M past orders, then run the comparison job', w: 'old column and new table', r: 'old column', old: 'live', nw: 'complete and compared', undo: 'Stop the job', k: 'safe' },
+    { ph: 1, n: '4. Move reads (checkout, order pages, emails), a small share first', w: 'old column and new table', r: 'new table (growing share)', old: 'live', nw: 'live', undo: 'Flag back to the old column', k: 'safe' },
+    { ph: 2, n: '5. Stop writing the old column', w: 'new table only', r: 'new table', old: 'STALE from now on', nw: 'live', undo: 'POINT OF NO RETURN: turning old writes back on does not repair orders written in between', k: 'point' },
+    { ph: 2, n: '6. Add NOT NULL to address_id', w: 'new table only', r: 'new table', old: 'stale', nw: 'live, constrained', undo: 'Drop the constraint', k: 'late' },
+    { ph: 2, n: '7. Drop the old column', w: 'new table only', r: 'new table', old: 'gone', nw: 'live, constrained', undo: 'Restore from backup', k: 'late' }
+  ];
+  var STEPS = [
+    { t: 'Step 1: expand', x: 'Add the new structure beside the old one and remove nothing. A purely additive change keeps today\'s code working and keeps rollback open. (Additive is not always fast: an index or default on a huge table can lock writes, so use online schema change tools.)', j: 0 },
+    { t: 'Step 2: dual write', x: 'Every new address goes to the old column and the new table, in one transaction since it is the same database. Undo with the flag.', j: 1 },
+    { t: 'Step 3: backfill and compare', x: 'Convert the existing orders in the background, then run a comparison job. NOT NULL waits: during expand existing rows have no value, so it would fail, and until the comparison is clean null honestly means unknown.', j: 2 },
+    { t: 'Step 4: move reads', x: 'Move reads behind a flag, a small share first. Readers outside your deploy (warehouse loads, finance exports, dashboards) must move before step 5.', j: 3 },
+    { t: 'Step 5: stop writing the old column', x: 'This is the decision, not step 7. From here the old column goes stale, and turning writes back on does not repair what was written in between. Before it, keep writing both through one full business cycle so month-end billing and reports run once against the new table.', j: 4, bad: true },
+    { t: 'Steps 6 and 7: contract', x: 'Add NOT NULL after a clean comparison, then drop the old column after agreeing it with the owners of dashboards and exports. The drop only deletes something already stale, so it is not the dangerous step.', j: 5 },
+    { t: 'Your turn', x: 'Pick a step and read the safe state you would be in if you stopped there, and how you would undo it.', free: true, j: 0 }
+  ];
+  var F, ctl;
+  function init() { F = { j: 0 }; }
+  function render(i, st) {
+    var j = st.free ? F.j : st.j, s = ST[j];
+    var h = lane('Phase', 'expand, migrate, contract', PH.map(function (p, k) { return cell(p, k === s.ph ? 'hot' : 'pend'); }).join(''));
+    h += lane('Step', 'this deploy or flag flip', cell(s.n, 'hot'));
+    h += lane('Writes go to', 'new data', cell(s.w, 'done'));
+    h += lane('Reads come from', 'queries', cell(s.r, 'done'));
+    h += lane('Old column', 'shipping_address', cell(s.old, s.old.indexOf('live') === 0 ? 'done' : 'warn'));
+    h += lane('New table', 'addresses', cell(s.nw, s.nw.indexOf('live') === 0 || s.nw.indexOf('complete') === 0 ? 'done' : 'pend'));
+    h += lane('Undo', 'how to go back', cell(s.undo, s.k === 'point' ? 'bad' : (s.k === 'late' ? 'warn' : 'done')));
+    $('lanes').innerHTML = h;
+    if (st.free) say(s.k === 'point' ? 'Point of no return. If you stop here you are on the new structure for good; rolling back means a reverse migration.' : 'Safe state: the system is correct here and could stay here. ' + (s.k === 'late' ? 'Undoing is slower or lossy.' : 'Undoing is quick.'), s.k === 'point' ? 'bad' : 'ok');
+    else say(st.bad ? 'The point of no return.' : '', st.bad ? 'bad' : '');
+    setFree(st, ST.map(function (x, k) { return btn('j' + k, F.j === k, String(k + 1)); }).join(''));
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; F.j = +t.getAttribute('data-a').slice(1); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var st = STEPS[ctl.index()], j = st.free ? F.j : st.j; return { i: ctl.index(), j: j, k: ST[j].k, text: $('lanes').textContent, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

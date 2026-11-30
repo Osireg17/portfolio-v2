@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The database migration playbook</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;min-height:24px;padding:2px 6px;max-width:100%;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:normal;text-align:left}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The eight steps are the playbook for moving a 20M-row table into its own database.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function setFree(st, html) { var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none'; if (st.free) f.innerHTML = html; }
+  function btn(a, on, label) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + a + '">' + label + '</button>'; }
+  function say(t, c) { var m = $('msg'); m.textContent = t || ''; m.className = 'msg ' + (c || ''); }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  var PB = [
+    ['1. Expand: create the table in the billing DB', 'Drop the empty table', 'safe'],
+    ['2. Dual write (outbox or CDC across databases)', 'Flag off', 'safe'],
+    ['3. Backfill rows written before step 2, batched, guarded', 'Stop the job', 'safe'],
+    ['4. Compare until zero mismatches and exceptions resolved', 'Nothing to undo', 'safe'],
+    ['5. Move reads: dark launch, then return new', 'Flag back', 'safe'],
+    ['6. Soak: keep writing the old table for a full billing cycle', 'Nothing to undo', 'safe'],
+    ['7. Stop writing the old table (drain the outbox first)', 'Reverse migration, written in advance', 'point'],
+    ['8. Contract: tighten constraints, drop the old table after agreed retention', 'Restore from backup', 'late']
+  ];
+  var STEPS = [
+    { t: 'Before step one', x: 'Move a 20M-row subscriptions table (about 300 writes a second) from a shared database to its own billing database without downtime. First, three things: a comparison job, a flag for each step that changes behaviour, and a written note of which step cannot be undone. A maintenance window is not on the list: a plan built around one switches everything at once, so rollback must undo everything at once.', a: -1, b: -1 },
+    { t: 'Steps 1 to 4: build and compare', x: 'Create the table, dual write across databases (via outbox or CDC, because no transaction covers both), backfill, then compare until there are zero mismatches and the exception list is resolved. Each of these undoes by dropping, flagging off or stopping.', a: 0, b: 3 },
+    { t: 'Step 5: move reads', x: 'Dark launch (read both, return old), then return new. The gate is a clean comparison and an empty or fully explained exception list. Undo is a flag.', a: 4, b: 4 },
+    { t: 'Step 6: soak', x: 'Keep writing the old table through at least one full business cycle, such as monthly renewals and the month-end revenue report. The cost is double write load on the shared database; stopping early costs a reverse migration.', a: 5, b: 5 },
+    { t: 'Step 7: the point of no return', x: 'Until now reads flip back instantly because the old table is still current. After stopping writes to it, going back means copying recent changes from new to old: a reverse migration you wrote in advance.', a: 6, b: 6, bad: true },
+    { t: 'Step 8: contract', x: 'Add NOT NULL only when the comparison is clean and owners have decided each empty row (a guessed value looks exactly like real data). Drop the old table only after the warehouse, exports and dashboards have moved and the agreed retention ends.', a: 7, b: 7 },
+    { t: 'Your turn', x: 'Click a step to see what you could do if you stopped there. At every step the system is correct.', free: true, a: 0, b: 0 }
+  ];
+  var F, ctl;
+  function init() { F = { j: 0 }; }
+  function render(i, st) {
+    var h = '', a = st.free ? F.j : st.a, b = st.free ? F.j : st.b;
+    h = lane('Steps', 'green: easy undo, red: point of no return', PB.map(function (p, k) { var c = p[2] === 'point' ? 'bad' : (p[2] === 'late' ? 'warn' : 'done'); return '<span class="cl ' + c + '' + '" style="' + (k >= a && k <= b ? 'outline:2px solid var(--accent)' : 'opacity:.45') + '">' + p[0].split(':')[0].split('.')[0] + '</span>'; }).join(''));
+    if (a >= 0) { var P = PB[a]; if (a === b || st.free) h += lane('Step ' + (a + 1), P[0].replace(/^\d+\. /, ''), cell('Undo: ' + P[1], P[2] === 'point' ? 'bad' : 'done')); else h += lane('Steps ' + (a + 1) + ' to ' + (b + 1), 'each undone by', cell('drop, flag off or stop the job', 'done')); }
+    else h += lane('Ready', 'before step one', cell('comparison job', 'hot') + cell('a flag per step', 'hot') + cell('written: which step cannot be undone', 'hot'));
+    $('lanes').innerHTML = h;
+    if (st.free) say(PB[F.j][2] === 'point' ? 'Point of no return. Stopping here is safe only because the reverse migration is written.' : 'Safe state: correct here, easy to stay or go back.', PB[F.j][2] === 'point' ? 'bad' : 'ok');
+    else say(st.bad ? 'Name this step in the plan before you start.' : '', st.bad ? 'bad' : '');
+    setFree(st, PB.map(function (p, k) { return btn('j' + k, F.j === k, String(k + 1)); }).join(''));
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; F.j = +t.getAttribute('data-a').slice(1); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var st = STEPS[ctl.index()]; return { i: ctl.index(), j: F.j, a: st.a, text: $('lanes').textContent, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>
