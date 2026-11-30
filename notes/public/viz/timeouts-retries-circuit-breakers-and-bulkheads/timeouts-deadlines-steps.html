@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A slow dependency, timeouts and deadlines</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Six threads per layer and the timings are illustrative; the 2 s / 800 ms / 200 ms budgets and the 5 s slowdown are from the incident in the notes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  var LAY = ['Gateway', 'Checkout', 'Pricing', 'Promotions'];
+  var BUD = [['2 s for the whole checkout', '800 ms for pricing', '200 ms for promotions'], ['no limit set', 'library default 30 s', 'library default 30 s']];
+  function S(lat, to, o) { return Object.assign({ lat: lat, to: to, budget: false }, o || {}); }
+  function model(s) {
+    // number of worker threads (of 6) held by each layer, and whether they are stuck
+    if (s.lat === 'fast') return { n: [1, 1, 1, 1], stuck: false, out: 'Healthy: promotions answers in about 20 ms, every layer has threads to spare, and orders go through.' };
+    if (s.lat === 'dead') return { n: [0, 0, 0, 0], stuck: false, out: 'Promotions refuses the connection in milliseconds. Pricing gets an error at once, falls back, and frees its thread. A dead dependency is cheap.' };
+    if (!s.to) return { n: [6, 6, 6, 6], stuck: true, out: 'Promotions takes 5 s. Pricing\'s threads fill with calls waiting on it, then checkout\'s fill waiting on pricing. Every checkout fails, including the nine in ten with no discount code.' };
+    return { n: [0, 0, 2, 6], stuck: false, out: 'Pricing waits at most 200 ms, then gives up and prices without the discount. Its threads are freed almost at once, so checkout and the gateway never notice. Only a couple of pricing threads are ever waiting.' };
+  }
+  var STEPS = [
+    { t: 'A healthy call path', x: 'A request enters the gateway, which calls checkout, which calls pricing, which calls promotions. Each layer holds a worker thread for the length of its call. When promotions answers in about 20 ms, threads come back almost at once.', s: S('fast', true) },
+    { t: 'A dead dependency is cheap', x: 'If promotions is simply down, the connection is refused in milliseconds. The caller gets an error immediately and its thread is free again. This is the failure people prepare for.', s: S('dead', false) },
+    { t: 'A slow dependency is worse', x: 'The real incident: promotions slowed from 20 ms to 5 s. With no sensible timeouts (library defaults of 30 s, or none), every call holds a thread for seconds. Pricing\'s threads fill, then checkout\'s, and within minutes nothing gets through. A forty-minute outage for one slow database.', s: S('slow', false), bad: true },
+    { t: 'Timeouts that shrink with depth', x: 'Set each timeout from how fast the dependency normally answers (a little above its p99) and from how long the caller can wait. A caller cannot usefully wait longer than the layer above it: 2 s at the gateway, 800 ms for pricing, 200 ms for promotions.', s: S('slow', true), good: true },
+    { t: 'Propagate the deadline', x: 'Better still, pass the remaining time budget downstream. If the gateway has 2 s and earlier work has used most of it, promotions is told it has 150 ms left and stops then, rather than working for a user who has already given up.', s: S('slow', true, { budget: true }), good: true },
+    { t: 'Your turn', x: 'Choose how promotions behaves and whether timeouts are in place, and watch which layers run out of threads.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S('slow', false); }
+  function render(i, st) {
+    var s = st.free ? F : st.s, m = model(s), h = '';
+    for (var k = 0; k < 4; k++) {
+      var sub = k === 0 ? (s.to ? BUD[0][0] : BUD[1][0]) : (s.to ? BUD[0][k] : BUD[1][k]);
+      if (k === 3) sub = s.lat === 'slow' ? 'answering in 5 s' : (s.lat === 'dead' ? 'down' : 'answering in 20 ms');
+      var c = m.stuck ? 'bad' : 'warn', n = m.n[k];
+      h += lane(LAY[k], sub, rep(n, m.stuck ? 'stuck' : 'busy', c) + rep(6 - n, 'free', 'pend'));
+    }
+    if (s.budget) h += lane('Time budget left', 'passed down with each call', cell('gateway 2000 ms', 'pend') + cell('checkout 800 ms', 'pend') + cell('pricing 150 ms', 'warn') + cell('promotions stops at 150 ms', 'done'));
+    $('lanes').innerHTML = h;
+    var mm = $('msg'); mm.textContent = m.out; mm.className = 'msg ' + (m.stuck ? 'bad' : 'ok');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = [['fast', 'Promotions fast'], ['slow', 'Promotions slow'], ['dead', 'Promotions down']].map(function (x) { return '<button class="btn' + (F.lat === x[0] ? ' on' : '') + '" data-a="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '<button class="btn' + (F.to ? ' on' : '') + '" data-a="to">Timeouts: ' + (F.to ? 'on' : 'off') + '</button>';
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'to') F.to = !F.to; else F.lat = a; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s, m = model(s); return { i: ctl.index(), n: m.n.slice(), stuck: m.stuck, lat: s.lat, to: s.to, budget: !!s.budget, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

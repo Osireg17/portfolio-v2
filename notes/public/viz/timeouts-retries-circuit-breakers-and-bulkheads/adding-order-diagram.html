@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The order to add the four patterns: timeouts, bulkheads, retries with a budget, circuit breakers</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 718 106" role="img" aria-label="The order to add the four patterns: timeouts, bulkheads, retries with a budget, circuit breakers"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node hot" x="0" y="10" width="160" height="86" rx="8"/><text class="" x="80.0" y="49.0" text-anchor="middle" style="font-size:12px;">1. Timeouts</text><text class="m" x="80.0" y="65.0" text-anchor="middle" style="font-size:10px;">bound every wait</text><path class="edge" style="opacity:.8;" d="M160 53L186 53" marker-end="url(#ar)"/><rect class="node" x="186" y="10" width="160" height="86" rx="8"/><text class="" x="266.0" y="49.0" text-anchor="middle" style="font-size:12px;">2. Bulkheads</text><text class="m" x="266.0" y="65.0" text-anchor="middle" style="font-size:10px;">bound capacity</text><path class="edge" style="opacity:.8;" d="M346 53L372 53" marker-end="url(#ar)"/><rect class="node" x="372" y="10" width="160" height="86" rx="8"/><text class="" x="452.0" y="41.0" text-anchor="middle" style="font-size:12px;">3. Retries</text><text class="" x="452.0" y="57.0" text-anchor="middle" style="font-size:12px;">with a budget</text><text class="m" x="452.0" y="73.0" text-anchor="middle" style="font-size:10px;">bound the extra load</text><path class="edge" style="opacity:.8;" d="M532 53L558 53" marker-end="url(#ar)"/><rect class="node" x="558" y="10" width="160" height="86" rx="8"/><text class="" x="638.0" y="41.0" text-anchor="middle" style="font-size:12px;">4. Circuit breakers</text><text class="" x="638.0" y="57.0" text-anchor="middle" style="font-size:12px;">+ fallback</text><text class="m" x="638.0" y="73.0" text-anchor="middle" style="font-size:10px;">stop calling a dead path</text></svg>
+<div class="hint">Each one needs the one before it: bulkheads need timeouts, retries need a budget, breakers improve a path that is already safe.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

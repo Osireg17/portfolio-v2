@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cells: limiting the blast radius of a bad database</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Four cells of about 25% of orders each are the example in the notes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function btn(id, label, on) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + id + '">' + label + '</button>'; }
+
+  function S(o) { return Object.assign({ layout: 'cells', down: [], router: false }, o); }
+  function aff(s) { if (s.layout === 'single') return s.down.length ? 100 : 0; if (s.router) return 100; return s.down.length * 25; }
+  var STEPS = [
+    { t: 'One fleet serves everyone', x: 'The ordering service is one fleet with one database. A bad record or an overloaded database reaches every customer, whatever the zone count.', s: S({ layout: 'single', down: [1] }), bad: true },
+    { t: 'Split into cells', x: 'A cell is a complete, separate copy of the service with its own servers and its own database, serving a fixed share of customers. Here the cities are split across four cells behind a thin routing layer.', s: S({}) },
+    { t: 'One cell fails, the rest never notice', x: 'Cell 3\'s database runs out of disk. About a quarter of orders fail. The other three cells share nothing with it and carry on unaffected: 2% of orders is an incident, 100% is an outage.', s: S({ down: [3] }) },
+    { t: 'The cost: the router is shared', x: 'Each cell is a whole fleet to run. And the routing layer in front is shared by every cell, so it must stay extremely simple: a bad router change reaches every cell at once.', s: S({ router: true }), bad: true },
+    { t: 'Cells pay off at scale', x: 'Cells are worth it for large fleets, or when one customer group must be protected from another\'s failure. A small system may need only staged rollouts and dependency classes.', s: S({}) },
+    { t: 'Your turn', x: 'Switch between one fleet and cells, break cells, or push a bad router change.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S({}); }
+  function render(i, st) {
+    var s = st.free ? F : st.s, a = aff(s), h = '', k;
+    h += lane('Routing layer', 'city to cell', cell(s.layout === 'single' ? 'no cells: one fleet' : (s.router ? 'bad change pushed' : 'thin and simple'), s.router ? 'bad' : (s.layout === 'single' ? 'pend' : 'done')));
+    if (s.layout === 'single') h += lane('The fleet', 'one database for all', cell(s.down.length ? 'database down' : 'healthy', s.down.length ? 'bad' : 'done'));
+    else { var c = ''; for (k = 1; k <= 4; k++) c += cell('Cell ' + k + (s.down.indexOf(k) >= 0 ? ': down' : (s.router ? ': unreachable' : ': ok')), (s.down.indexOf(k) >= 0 || s.router) ? 'bad' : 'done'); h += lane('Cells', 'servers + database each', c); }
+    h += lane('Orders failing', 'share of customers', cell(a + '%', a >= 50 ? 'bad' : (a ? 'warn' : 'done')));
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = a === 0 ? 'Nothing is failing.' : (a === 100 ? 'Everyone is affected: an outage.' : a + '% of orders fail; everyone else never notices.'); m.className = 'msg ' + (a >= 50 ? 'bad' : (a ? 'bad' : 'ok'));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = btn('single', 'One fleet', F.layout === 'single') + btn('cells', 'Four cells', F.layout === 'cells') + [1, 2, 3, 4].map(function (n) { return btn('c' + n, 'Fail ' + (F.layout === 'single' ? 'database' : 'cell ' + n), F.down.indexOf(n) >= 0); }).slice(0, F.layout === 'single' ? 1 : 4).join('') + btn('router', 'Bad router change', F.router) + btn('reset', 'Reset', false);
+  }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a');
+    if (a === 'single' || a === 'cells') { F.layout = a; F.down = []; F.router = false; }
+    else if (a === 'router') F.router = !F.router;
+    else if (a === 'reset') init();
+    else { var n = +a.slice(1), at = F.down.indexOf(n); if (at < 0) F.down.push(n); else F.down.splice(at, 1); }
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; return { i: ctl.index(), aff: aff(s), layout: s.layout, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A cascading failure and the thundering herd</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The multipliers and thread counts are illustrative; the 5 s slowdown and total outage follow the incident in the notes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  function S(o) { return Object.assign({ db: ['healthy', 'done'], load: ['1x', 'done'], thr: 0, up: ['healthy', 'done'], msg: '', bad: false }, o); }
+  var STEPS = [
+    { t: 'A dependency slows down', x: 'The promotions database goes from 20 ms to 5 s. Nothing has failed yet, and everything above it still looks healthy.', s: S({ db: ['slow: 5 s per query', 'warn'] }) },
+    { t: 'Threads block waiting', x: 'Every service that calls it holds a worker thread for each call in flight. With no timeout the calls simply wait, and the pool of free threads shrinks.', s: S({ db: ['slow: 5 s per query', 'warn'], thr: 4 }) },
+    { t: 'Callers time out and retry', x: 'Some callers give up and retry. Each retry is another call into the same sick database, so total load climbs while its capacity has not changed.', s: S({ db: ['slow: 5 s per query', 'warn'], thr: 6, load: ['3x', 'bad'] }), bad: true },
+    { t: 'The loop closes', x: 'More load makes the database slower, which makes more callers time out and retry. The failure is feeding itself: a slow dependency became a bigger one.', s: S({ db: ['overloaded', 'bad'], thr: 7, load: ['3x and rising', 'bad'] }), bad: true },
+    { t: 'The service runs out of threads', x: 'All of its threads are waiting. It can no longer answer health checks or serve requests that never touch the database. To its callers it now looks dead.', s: S({ db: ['overloaded', 'bad'], thr: 8, load: ['3x and rising', 'bad'], up: ['starting to fail', 'bad'], msg: 'Threads exhausted: the service is unresponsive.', bad: true }), bad: true },
+    { t: 'Upstream services start failing', x: 'Its callers fill their own threads waiting on it, and the failure climbs the call chain. In the incident every checkout failed within three minutes, including orders with no discount code.', s: S({ db: ['overloaded', 'bad'], thr: 8, load: ['3x and rising', 'bad'], up: ['failing: checkout is down', 'bad'], msg: 'A slow database became a full outage.', bad: true }), bad: true },
+    { t: 'Recovery: the thundering herd', x: 'The database comes back, and every waiting client hits it at the same instant, knocking it over again. Ramp traffic back gradually, use jittered retries, and coalesce identical requests.', s: S({ db: ['recovered, then knocked over', 'bad'], thr: 8, load: ['10x spike on recovery', 'bad'], up: ['failing again', 'bad'], msg: 'Everyone retries at once and the dependency falls over again.', bad: true }), bad: true },
+    { t: 'Your turn', x: 'Switch the four protections on and off and see which link of the chain each one cuts.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = { to: false, bh: false, rb: false, cb: false }; }
+  function freeModel(f) {
+    var thr = f.cb ? ['trickle of trial calls', 'done'] : (f.bh ? ['capped at its own pool', 'done'] : (f.to ? ['held until each timeout', 'warn'] : ['all threads, forever', 'bad']));
+    var other = f.to || f.bh ? (f.bh ? ['alive: other pools untouched', 'done'] : ['degraded but alive', 'warn']) : ['starved: service looks dead', 'bad'];
+    var load = f.cb ? ['near zero while open', 'done'] : (f.rb ? ['about 1.1x', 'done'] : ['3x and rising', 'bad']);
+    var up = f.to || f.bh ? ['stay healthy', 'done'] : ['start failing', 'bad'];
+    var rec = f.cb || f.rb ? ['gradual: trial calls then ramp', 'done'] : ['thundering herd', 'bad'];
+    return { held: thr, other: other, load: load, up: up, rec: rec, bad: [thr, other, load, up, rec].filter(function (x) { return x[1] === 'bad'; }).length };
+  }
+  function render(i, st) {
+    var h = '', s;
+    if (st.free) {
+      var m = freeModel(F);
+      h += lane('Threads held by the sick dependency', 'timeouts / bulkheads', cell(m.held[0], m.held[1]));
+      h += lane('Work that never touches it', 'health checks, other paths', cell(m.other[0], m.other[1]));
+      h += lane('Extra load on the dependency', 'retry budget / breaker', cell(m.load[0], m.load[1]));
+      h += lane('Upstream callers', 'timeouts / bulkheads', cell(m.up[0], m.up[1]));
+      h += lane('On recovery', 'breaker half-open / budget', cell(m.rec[0], m.rec[1]));
+      $('msg').textContent = m.bad === 0 ? 'Every link of the chain is cut: the failure stays contained.' : m.bad + ' link(s) of the chain still open.'; $('msg').className = 'msg ' + (m.bad ? 'bad' : 'ok');
+      $('free').style.display = 'inline-flex';
+      $('free').innerHTML = [['to', 'Timeouts'], ['bh', 'Bulkheads'], ['rb', 'Retry budget'], ['cb', 'Circuit breaker']].map(function (x) { return '<button class="btn' + (F[x[0]] ? ' on' : '') + '" data-a="' + x[0] + '">' + x[1] + ': ' + (F[x[0]] ? 'on' : 'off') + '</button>'; }).join('');
+    } else {
+      s = st.s;
+      h += lane('Promotions database', 'the sick dependency', cell(s.db[0], s.db[1]));
+      h += lane('Load on it', 'including retries', cell(s.load[0], s.load[1]));
+      h += lane('Service threads (8)', 'waiting calls fill them', rep(s.thr, 'wait', s.thr > 7 ? 'bad' : 'warn') + rep(8 - s.thr, 'free', 'pend'));
+      h += lane('Upstream callers', 'checkout and the gateway', cell(s.up[0], s.up[1]));
+      $('msg').textContent = s.msg; $('msg').className = 'msg ' + (s.bad ? 'bad' : (s.msg ? 'ok' : ''));
+      $('free').style.display = 'none';
+    }
+    $('lanes').innerHTML = h;
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); F[a] = !F[a]; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var last = ctl.index() === STEPS.length - 1; return { i: ctl.index(), thr: last ? -1 : STEPS[ctl.index()].s.thr, free: last ? freeModel(F) : null, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

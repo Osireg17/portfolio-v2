@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tail latency and fan-out</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The 1% slow rate, 10 services and 10M requests a day are the figures from the notes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+  function S(n, p, o) { return Object.assign({ n: n, p: p }, o || {}); }
+  var STEPS = [
+    { t: 'One call, slow 1% of the time', x: 'A service that is slow on 1 request in 100 sounds fine. Out of 100 page loads, about one hits a slow call.', s: S(1, 0.01) },
+    { t: 'A page calls 10 services in parallel', x: 'The page cannot finish until the slowest call returns. If each of 10 services is slow 1% of the time, the chance that at least one is slow is 1 minus 0.99 to the 10th, about 9.6%. Roughly 10% of page loads feel slow.', s: S(10, 0.01) },
+    { t: 'Fan-out makes the tail the common case', x: 'With 50 calls the chance is about 40%, and with 100 calls about 63%. Measure p95 and p99, not the average, because the average hides this entirely.', s: S(100, 0.01), bad: true },
+    { t: 'Percentiles at scale', x: 'At 10 million requests a day, a 2 s p99 means 100,000 slow requests every day. A rare tail is still a lot of people.', s: S(1, 0.01, { daily: true }) },
+    { t: 'Your turn', x: 'Choose how many services a page calls and how often each is slow, and watch how many of 100 page loads are slow.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S(10, 0.01); }
+  function render(i, st) {
+    var s = st.free ? F : st.s, P = 1 - Math.pow(1 - s.p, s.n), slow = Math.round(P * 100), h = '';
+    h += lane('Calls per page', 'in parallel', cell(String(s.n), 'pend') + cell('each slow ' + (s.p * 100) + '% of the time', 'pend'));
+    h += lane('Chance the page is slow', '1 - (1 - p)^n', cell((P * 100).toFixed(1) + '%', P > 0.3 ? 'bad' : (P > 0.05 ? 'warn' : 'done')));
+    h += lane('100 page loads', 'red = slow', rep(slow, '', 'bad') + rep(100 - slow, '', 'done'));
+    if (s.daily) h += lane('10M requests a day', '2 s p99', cell('1% slow = 100,000 slow requests a day', 'bad'));
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = 'About ' + slow + ' of 100 page loads hit a slow call.'; m.className = 'msg ' + (slow >= 10 ? 'bad' : 'ok');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = [1, 10, 50, 100].map(function (n) { return '<button class="btn' + (F.n === n ? ' on' : '') + '" data-a="n' + n + '">' + n + ' calls</button>'; }).join('') + [[0.01, '1% slow'], [0.001, '0.1% slow']].map(function (x) { return '<button class="btn' + (F.p === x[0] ? ' on' : '') + '" data-a="p' + x[0] + '">' + x[1] + '</button>'; }).join('');
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a[0] === 'n') F.n = +a.slice(1); else F.p = +a.slice(1); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s, P = 1 - Math.pow(1 - s.p, s.n); return { i: ctl.index(), n: s.n, pct: Math.round(P * 1000) / 10, red: $('lanes').querySelectorAll('.cl.bad').length, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

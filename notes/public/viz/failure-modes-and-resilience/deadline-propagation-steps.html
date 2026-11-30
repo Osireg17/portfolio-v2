@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Passing the remaining time so abandoned work is dropped</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The 5 s deadline and the 5.2 s queue wait are the example in the notes; the per-hop overhead is illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function btn(id, label, on) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + id + '">' + label + '</button>'; }
+
+  var DL = 5, PRICING = 0.3;
+  function model(f) {
+    var wait = f.q, atGateway = DL - 0.1, atDispatch = atGateway - 0.2, afterQueue = atDispatch - wait;
+    if (afterQueue <= 0) return { gw: atGateway, d0: atDispatch, d1: afterQueue, pr: null, ok: false, work: false, msg: 'Dispatch waited ' + wait.toFixed(1) + ' s in its queue, so the remaining time is below zero. It fails immediately: no work, no downstream calls. The capacity goes to a caller that is still waiting.' };
+    return { gw: atGateway, d0: atDispatch, d1: afterQueue, pr: afterQueue - 0.0, ok: true, work: true, msg: 'Dispatch still has ' + afterQueue.toFixed(1) + ' s left, so it works and calls pricing with that remaining time, and the request is answered in time.' };
+  }
+  var STEPS = [
+    { t: 'A call carries its remaining time', x: 'The phone sends ride request A with a 5 s deadline. Every hop passes on the remaining duration, not a clock time, so it does not depend on machines\' clocks agreeing: the gateway passes 4.9 s, dispatch passes 4.6 s.', s: { q: 0.1 } },
+    { t: 'Answered in time', x: 'Dispatch calls pricing with the time left, pricing answers well within it, and the phone gets its response before its deadline.', s: { q: 0.1 } },
+    { t: 'Request B waits too long in a queue', x: 'In an overload, ride request B sits in dispatch\'s queue for 5.2 s. By the time it reaches the front, the remaining time is below zero: the caller gave up long ago.', s: { q: 5.2 }, bad: true },
+    { t: 'Drop it before doing any work', x: 'Checking the deadline before starting work, and before each downstream call, lets dispatch fail B immediately with no work and no calls. Much of the work in progress during an overload belongs to callers who already timed out, and this reclaims that capacity.', s: { q: 5.2 }, good: true },
+    { t: 'Your turn', x: 'Choose how long the request waits in dispatch\'s queue and see whether it still does any work.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = { q: 2 }; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, m = model(s), h = '';
+    h += lane('Phone', 'sets the deadline', cell('deadline ' + DL + ' s', 'pend'));
+    h += lane('Gateway', 'passes the remaining time', cell(m.gw.toFixed(1) + ' s left', 'done'));
+    h += lane('Dispatch', 'after ' + s.q.toFixed(1) + ' s in its queue', cell(m.d1 <= 0 ? 'remaining below zero' : m.d1.toFixed(1) + ' s left', m.d1 <= 0 ? 'bad' : 'done'));
+    h += lane('Pricing', 'called only if time remains', m.work ? cell('called with ' + m.pr.toFixed(1) + ' s left', 'done') : cell('never called', 'pend'));
+    $('lanes').innerHTML = h;
+    var mm = $('msg'); mm.textContent = i === 0 && !st.free ? 'Durations, not timestamps, so no clock agreement is needed.' : m.msg; mm.className = 'msg ' + (m.ok ? 'ok' : 'bad');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = [0.1, 2, 4.5, 5.2].map(function (q) { return btn('q' + q, 'Queued ' + q + ' s', F.q === q); }).join('');
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; F.q = +t.getAttribute('data-a').slice(1); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s, m = model(s); return { i: ctl.index(), ok: m.ok, work: m.work, d1: m.d1, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>
