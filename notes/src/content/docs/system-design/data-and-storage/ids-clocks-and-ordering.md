@@ -37,7 +37,7 @@ Unique, at least a billion a day, highly available, 64-bit numeric, and ideally 
 **UUID (v4)**
 
 - 128 random bits generated locally; no coordination, no single point of failure.
-- Tiny collision probability; 128 bits breaks a 64-bit requirement; <mark>random values scatter B-tree inserts (poor locality)</mark>. UUIDv7 and ULID put a timestamp first to fix ordering.
+- Tiny collision probability; 128 bits breaks a 64-bit requirement; random values scatter B-tree inserts (poor locality). UUIDv7 and ULID put a timestamp first to fix ordering.
 
 <iframe class="viz" src="/notes/viz/ids-clocks-and-ordering/uuid-layout-diagram.html" title="The layout of a UUID version 4" loading="lazy"></iframe>
 
@@ -84,7 +84,7 @@ Snowflake depends on clocks. If a clock moves backwards, refuse to issue IDs unt
 > Machines never agree exactly on the time, so a timestamp from one machine cannot be trusted to order it against another.
 
 - **Time-of-day clocks** drift and are corrected by NTP, which can jump them backwards. Machines disagree by milliseconds or more.
-- **Monotonic clocks** only move forward; <mark>use them to measure durations and timeouts on one machine, never to compare across machines.</mark>
+- **Monotonic clocks** only move forward; use them to measure durations and timeouts on one machine, never to compare across machines.
 
 :::caution[Catch]
 Last-write-wins with timestamps can silently drop the later write if its clock was behind (DDIA ch. 8).
@@ -101,13 +101,13 @@ Last-write-wins with timestamps can silently drop the later write if its clock w
 **Lamport timestamps**
 
 - Each node keeps a counter; increment before each event and send it with messages; on receive, set counter = max(local, received) + 1.
-- <mark>If A → B then L(A) < L(B). The reverse does not hold: a smaller number does not prove causation.</mark>
+- If A → B then L(A) < L(B). The reverse does not hold: a smaller number does not prove causation.
 - Adding node ID as a tie-break gives a total order consistent with causality, useful for ordering, but you cannot tell concurrent events apart.
 
 **Vector clocks / version vectors**
 
 - Each node keeps a vector of counters, one per node; increment your own on each event; merge with element-wise max on receive.
-- <mark>Compare: if every entry of A ≤ B (and one is less), A happened before B; if neither dominates, they are concurrent.</mark>
+- Compare: if every entry of A ≤ B (and one is less), A happened before B; if neither dominates, they are concurrent.
 - Used to detect conflicting writes (Dynamo, Riak). Size grows with the number of nodes; truncate old entries.
 
 <iframe class="viz" src="/notes/viz/ids-clocks-and-ordering/lamport-vector-steps.html" title="Lamport and vector clocks, step by step" loading="lazy"></iframe>

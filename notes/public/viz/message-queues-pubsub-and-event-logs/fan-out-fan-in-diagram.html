@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fan-out splits a task into subtasks, fan-in aggregates the results</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+</head>
+<body>
+<svg viewBox="0 0 720 410" role="img" aria-label="Fan-out splits a task into subtasks, fan-in aggregates the results"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs><rect class="node" x="290" y="8" width="140" height="38" rx="19"/><text class="" x="360.0" y="31.0" text-anchor="middle" style="font-size:12px;">Start task</text><path class="edge" style="opacity:.8;" d="M360 46L360 70" marker-end="url(#ar)"/><rect class="node hot" x="260" y="70" width="200" height="42" rx="8"/><text class="" x="360.0" y="95.0" text-anchor="middle" style="font-size:12px;">Fan-out: split into subtasks</text><rect class="node" x="60" y="150" width="120" height="42" rx="8"/><text class="" x="120.0" y="175.0" text-anchor="middle" style="font-size:12px;">Subtask 1</text><path class="edge" style="opacity:.8;" d="M330 112L120 150" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M120 192L330 230" marker-end="url(#ar)"/><rect class="node" x="300" y="150" width="120" height="42" rx="8"/><text class="" x="360.0" y="175.0" text-anchor="middle" style="font-size:12px;">Subtask 2</text><path class="edge" style="opacity:.8;" d="M360 112L360 150" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M360 192L360 230" marker-end="url(#ar)"/><rect class="node" x="540" y="150" width="120" height="42" rx="8"/><text class="" x="600.0" y="175.0" text-anchor="middle" style="font-size:12px;">Subtask 3</text><path class="edge" style="opacity:.8;" d="M390 112L600 150" marker-end="url(#ar)"/><path class="edge" style="opacity:.8;" d="M600 192L390 230" marker-end="url(#ar)"/><rect class="node hot" x="260" y="230" width="200" height="42" rx="8"/><text class="" x="360.0" y="255.0" text-anchor="middle" style="font-size:12px;">Fan-in: wait for all (or a quorum)</text><path class="edge" style="opacity:.8;" d="M360 272L360 296" marker-end="url(#ar)"/><rect class="node" x="260" y="296" width="200" height="38" rx="8"/><text class="" x="360.0" y="319.0" text-anchor="middle" style="font-size:12px;">Aggregate results</text><path class="edge" style="opacity:.8;" d="M360 334L360 356" marker-end="url(#ar)"/><rect class="node" x="290" y="356" width="140" height="38" rx="19"/><text class="" x="360.0" y="379.0" text-anchor="middle" style="font-size:12px;">End task</text></svg>
+<script src="/notes/viz/shared/viz.js"></script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Retries with and without an idempotency key</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Balances are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+
+  function S(o) { return Object.assign({ a: 30, b: 0, key: false, store: [], attempts: [], msg: '', bad: false }, o); }
+  function T(l, c) { return { l: l, c: c }; }
+  var NO = [T('try: error', 'bad'), T('retry 1: executed, ack lost', 'warn'), T('retry 2: executed again', 'bad')];
+  var STEPS = [
+    { t: 'A sends 10 to B', x: 'A is moving 10 from its account to B. The network can fail at any point, so A cannot tell whether a request that errors or times out actually ran. The only safe move is to retry, which makes duplicate execution possible.', s: S({}) },
+    { t: 'The first try fails', x: 'The request errors before anything is applied. A retries. So far nothing has been executed.', s: S({ attempts: NO.slice(0, 1) }) },
+    { t: 'Retry 1 runs but the ack is lost', x: 'This time the server applies the transfer (A has 20, B has 10) but the acknowledgement never reaches A. From A\'s side it looks like another failure.', s: S({ a: 20, b: 10, attempts: NO.slice(0, 2), msg: 'Executed once, but A has not been told.' }) },
+    { t: 'Retry 2 executes the transfer again', x: 'A retries once more and the server has nothing to tell it this is a repeat. B has been paid twice: 20 instead of 10, and A has lost 20.', s: S({ a: 10, b: 20, attempts: NO, msg: 'Double transfer: A = 10 and B = 20, but the intent was one payment.', bad: true }) },
+    { t: 'The same retries with an idempotency key', x: 'A sends the same key (transfer-7) with every attempt. Retry 1 executes and records the key with its result. When the ack is lost and A retries, the server finds the key and returns the stored ack without executing again.', s: S({ a: 20, b: 10, key: true, store: ['transfer-7'], attempts: [T('try: error', 'bad'), T('retry 1: executed, key stored, ack lost', 'warn'), T('retry 2: key found, original ack returned', 'done')], msg: 'One transfer, however many retries: A = 20, B = 10.' }) },
+    { t: 'Your turn', x: 'Send attempts and choose whether the acknowledgement is lost. Compare the result with and without an idempotency key.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S({}); F.drop = false; }
+  function render(i, st) {
+    var s = st.free ? F : st.s;
+    var h = lane('Account A', 'sender', cell(s.a, 'hot')) + lane('Account B', 'receiver', cell(s.b, 'hot'));
+    h += lane('Key store', s.key ? 'server remembers keys' : 'no key sent', s.key ? (s.store.length ? cell(s.store[0], 'done') : '<span class="empty">empty</span>') : '<span class="empty">not used</span>');
+    h += lane('Attempts', 'what A sent', s.attempts.length ? s.attempts.map(function (a) { return cell(a.l, a.c); }).join('') : '<span class="empty">none yet</span>');
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = s.msg; m.className = 'msg ' + (s.bad ? 'bad' : (s.msg ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = '<button class="btn' + (F.key ? ' on' : '') + '" data-a="key">Idempotency key: ' + (F.key ? 'on' : 'off') + '</button><button class="btn' + (F.drop ? ' on' : '') + '" data-a="drop">Lose the ack: ' + (F.drop ? 'yes' : 'no') + '</button><button class="btn primary" data-a="send">Send attempt</button><button class="btn" data-a="reset">Reset</button>';
+  }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'), f = F;
+    if (a === 'key') { var k = !f.key; init(); F.key = k; }
+    else if (a === 'drop') f.drop = !f.drop;
+    else if (a === 'reset') { var kk = f.key; init(); F.key = kk; }
+    else {
+      var n = f.attempts.length + 1;
+      if (f.key && f.store.length) { f.attempts.push(T('attempt ' + n + ': key found, no re-execution', 'done')); f.msg = 'Server returned the stored result without executing.'; f.bad = false; }
+      else { f.a -= 10; f.b += 10; if (f.key) f.store = ['transfer-7']; f.attempts.push(T('attempt ' + n + ': executed' + (f.drop ? ', ack lost' : ', acked'), f.drop ? 'warn' : 'done')); var times = f.attempts.filter(function (x) { return /executed/.test(x.l); }).length; f.msg = times > 1 ? 'Transfer applied ' + times + ' times: duplicate!' : (f.drop ? 'Executed, but A never saw the ack.' : 'Executed and acked.'); f.bad = times > 1; }
+    }
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; return { i: ctl.index(), a: s.a, b: s.b, key: s.key, n: s.attempts.length, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

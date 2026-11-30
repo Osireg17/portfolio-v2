@@ -84,7 +84,7 @@ sidebar:
 - **Eventual consistency:** inventory is not updated the instant an order is placed. Design the UI and rules to tolerate it ("order received", then "confirmed").
 - **Ordering:** partition by entity ID so events for one order stay in order; handle out-of-order arrival with versions.
 - **Duplicates and loss:** at-least-once delivery, idempotent consumers deduping by event ID, outbox on the producer side, DLQs for poison events.
-- **Schema evolution:** <mark>events are a contract.</mark> Add fields, do not remove or rename; version types; use a schema registry (Avro, Protobuf) and keep backward and forward compatibility (DDIA ch. 4).
+- **Schema evolution:** events are a contract. Add fields, do not remove or rename; version types; use a schema registry (Avro, Protobuf) and keep backward and forward compatibility (DDIA ch. 4).
 - **Replay:** with a log-based broker a new consumer can start from the beginning, or you can reprocess after fixing a bug.
 
 ## 6. Events vs synchronous calls

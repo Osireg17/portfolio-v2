@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Partitions and consumer groups, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Offsets and counts are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function cl(a, c) { return a.length ? a.map(function (e) { return cell(e, c); }).join('') : '<span class="empty">none</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+
+  var NP = 4;
+  function assign(cons) { var a = []; for (var p = 0; p < NP; p++) a.push(cons.length ? cons[p % cons.length] : null); return a; }
+  function S(cons, o) { return Object.assign({ cons: cons, committed: [5, 5, 5, 5], processed: [5, 5, 5, 5], msg: '', bad: false, group2: false }, o || {}); }
+  var STEPS = [
+    { t: 'One consumer owns every partition', x: 'A topic has four partitions. With a single consumer in the group, it reads all four. Each partition has an offset recording how far the group has read.', s: S(['C1']) },
+    { t: 'Add a consumer: the group rebalances', x: 'C2 joins and the partitions are redistributed so that each one is owned by exactly one member of the group. Two partitions each: twice the parallelism.', s: S(['C1', 'C2'], { msg: 'Rebalance: P0, P2 to C1; P1, P3 to C2.' }) },
+    { t: 'Up to one consumer per partition', x: 'With four consumers each owns one partition. This is the maximum useful parallelism for this topic.', s: S(['C1', 'C2', 'C3', 'C4']) },
+    { t: 'A fifth consumer sits idle', x: 'Parallelism is capped by the partition count. C5 is a hot spare: it processes nothing until a member leaves. To scale further you need more partitions, which brings more coordination and rebalancing cost.', s: S(['C1', 'C2', 'C3', 'C4', 'C5']) },
+    { t: 'A consumer crashes', x: 'C2 dies mid-batch. The group notices (missed heartbeats), rebalances, and the idle C5 takes over P1. The stale owner must be fenced out so it cannot keep writing results.', s: S(['C1', 'C5', 'C3', 'C4'], { processed: [5, 7, 5, 5], committed: [5, 5, 5, 5], msg: 'C2 crashed: it had processed up to offset 7 on P1 but had only committed 5.', bad: true, crashed: 'C2' }) },
+    { t: 'The new owner resumes from the committed offset', x: 'C5 starts P1 at the last committed offset, 5, so it re-reads offsets 6 and 7. Commit after processing gives at-least-once delivery: nothing is lost, but some messages are processed twice. Handlers must be idempotent.', s: S(['C1', 'C5', 'C3', 'C4'], { processed: [5, 7, 5, 5], committed: [5, 5, 5, 5], resume: 1, msg: 'C5 replays offsets 6 and 7 on P1: duplicates are possible.' }) },
+    { t: 'Another group reads independently', x: 'A different consumer group (analytics) has its own offsets over the same partitions. Both groups see every message, and neither affects the other. Within a group each message goes to one member; across groups it goes to all.', s: S(['C1', 'C5', 'C3', 'C4'], { group2: true, committed: [5, 5, 5, 5] }) },
+    { t: 'Your turn', x: 'Add and remove consumers and watch the partitions move. Remember: a member can own at most the partitions the topic has.', free: true, s: null }
+  ];
+  var F, ctl, nextN;
+  function init() { F = S(['C1']); nextN = 2; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, a = assign(s.cons), h = '', p, idle = s.cons.slice(NP);
+    for (p = 0; p < NP; p++) {
+      var own = a[p], tag = own ? cell(own, 'hot') : '<span class="empty">no owner</span>';
+      var off = '<span class="h">committed ' + s.committed[p] + '</span>';
+      var extra = '';
+      if (s.processed && s.processed[p] > s.committed[p]) extra = cell('processed to ' + s.processed[p], 'warn');
+      if (s.resume === 1 && p === 1) extra = cell('replay 6, 7', 'bad');
+      h += lane('P' + p, 'partition', tag + off + extra);
+    }
+    if (idle.length) h += lane('Idle', 'no partition left', cl(idle, 'warn'));
+    if (s.group2) h += lane('Group B', 'analytics, own offsets', cl(['P0:5', 'P1:3', 'P2:8', 'P3:5'], 'pend'));
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = s.msg; m.className = 'msg ' + (s.bad ? 'bad' : (s.msg ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) {
+      var b = '<button class="btn primary" data-a="add">Add consumer</button>';
+      F.cons.forEach(function (c) { b += '<button class="btn" data-a="rm" data-c="' + c + '">Crash ' + c + '</button>'; });
+      f.innerHTML = b + '<button class="btn" data-a="reset">Reset</button>';
+    }
+  }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a');
+    if (a === 'add') { F.cons.push('C' + nextN++); F.msg = 'Rebalance: ' + (F.cons.length > NP ? 'the new consumer is idle, there are only ' + NP + ' partitions.' : 'partitions redistributed.'); F.bad = false; }
+    else if (a === 'rm') { var c = t.getAttribute('data-c'); F.cons.splice(F.cons.indexOf(c), 1); F.msg = c + ' crashed: its partitions are reassigned' + (F.cons.length ? '.' : '. Nothing is consuming now.'); F.bad = !F.cons.length; }
+    else if (a === 'reset') init();
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; return { i: ctl.index(), owners: assign(s.cons), idle: s.cons.slice(NP), msg: $('msg').textContent, lanes: $('lanes').children.length }; } };
+
+})();
+</script>
+</body>
+</html>

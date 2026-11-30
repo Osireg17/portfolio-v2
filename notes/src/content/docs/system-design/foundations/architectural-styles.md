@@ -29,7 +29,7 @@ sidebar:
 - Three families of style: **layered**, **service-oriented** and **publish-subscribe**.
 - **Vertical distribution:** different components on different machines (UI, processing, data).
 - **Horizontal distribution:** identical replicas each handling a share.
-- <mark>Scaled systems use both.</mark>
+- Scaled systems use both.
 
 ## 2. Centralised vs decentralised
 
@@ -116,7 +116,7 @@ A request-reply over an unreliable network cannot tell a lost request from a los
 **Pipe and filter**
 
 - Independent filters connected by pipes: ETL, image processing, Unix pipelines, stream processing.
-- <mark>Scale the slowest filter by running it in parallel behind a queue.</mark>
+- Scale the slowest filter by running it in parallel behind a queue.
 
 <iframe class="viz" src="/notes/viz/architectural-styles/compiler-pipe-filter-diagram.html" title="A compiler as pipe and filter" loading="lazy"></iframe>
 

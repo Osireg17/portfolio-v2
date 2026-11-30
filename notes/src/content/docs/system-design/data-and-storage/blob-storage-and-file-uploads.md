@@ -102,7 +102,7 @@ Split data into k pieces plus m parity pieces (e.g. 8+4); any k pieces rebuild i
 Checksums on every chunk and background scrubbing catch silent corruption that replication alone would copy.
 :::
 
-<mark>**Streaming:** read by byte range with an offset so playback starts before the whole file arrives.</mark>
+**Streaming:** read by byte range with an offset so playback starts before the whole file arrives.
 
 **Caching:** client caches metadata; front-ends cache the partition map; hot chunks cached; public blobs served via CDN.
 
@@ -126,7 +126,7 @@ They tie up threads and bandwidth.
 
 **Multipart and resumable uploads**
 
-- <mark>Split large files into parts (S3 parts are 5 MB to 5 GB, up to 10,000 parts), upload in parallel, retry only failed parts, then a "complete" call stitches them.</mark>
+- Split large files into parts (S3 parts are 5 MB to 5 GB, up to 10,000 parts), upload in parallel, retry only failed parts, then a "complete" call stitches them.
 - Resumable upload (SDI Google Drive): get an upload session URL, send data while tracking progress, resume from the last confirmed offset after a disconnect.
 - Clean up abandoned multipart uploads with lifecycle rules.
 

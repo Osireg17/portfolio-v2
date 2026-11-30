@@ -126,7 +126,7 @@ The **facade** (proxy, router, often a reverse proxy or Load Balancers, Reverse 
 **What it must do**
 
 - Route by **path or operation**, by **percentage**, by **user segment**, by **feature flag**, or by **API version**.
-- **Change routing without a deploy.** <mark>Rules live in configuration editable at runtime.</mark> If moving traffic back takes an hour of release, steps stop being low risk and teams stop taking them.
+- **Change routing without a deploy.** Rules live in configuration editable at runtime. If moving traffic back takes an hour of release, steps stop being low risk and teams stop taking them.
 - Be **highly available** (more than one copy), because everything passes through it.
 - **Stay thin.** No business rules or data reshaping, or it becomes a third system to migrate.
 
@@ -232,7 +232,7 @@ If the new model differs, records are transformed in flight (e.g. Kafka Connect 
 
 ## 11. Where it shows up in interviews
 
-- **"Would you use microservices here?"** <mark>Usually: "Not yet. One deployable, split into modules that own their tables.</mark> I'm assuming one team and no special scaling or compliance needs. If we start storing card data, I'd move payments to its own service and database to shrink PCI scope. That loses the single transaction across order and payment, so I'd add an outbox and a nightly reconciliation job."
+- **"Would you use microservices here?"** Usually: "Not yet. One deployable, split into modules that own their tables. I'm assuming one team and no special scaling or compliance needs. If we start storing card data, I'd move payments to its own service and database to shrink PCI scope. That loses the single transaction across order and payment, so I'd add an outbox and a nightly reconciliation job."
 - **"How would you get from today's monolith to your design?"** "Not a rewrite. A routing layer in front, then one piece at a time, starting with ticket delivery because its boundary is clear and its PDF work slows checkout. Shadow first, then small traffic shares that one routing change can reverse. Its data moves last, with an outbox."
 - Follow-ups: "Why not rebuild it properly?" (moving target, cancelled rewrite delivers nothing, one risky switch). "When would you split as the company grows?" (several teams blocked on one release). "What do you lose?" (the transaction, joins and foreign keys; add outbox and reconciliation).
 

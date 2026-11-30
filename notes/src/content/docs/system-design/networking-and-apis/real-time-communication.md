@@ -7,7 +7,7 @@ sidebar:
 
 :::note[Key points]
 - HTTP only lets the client ask. To push, climb the ladder and stop at the first rung that meets the requirement: **polling → long polling → SSE → WebSocket → WebRTC**.
-- <mark>**SSE** is one-way server to client over plain HTTP. Good for feeds, notifications, live prices, streaming tokens.</mark>
+- **SSE** is one-way server to client over plain HTTP. Good for feeds, notifications, live prices, streaming tokens.
 - **WebSocket** is two-way and persistent. Needed for chat, collaboration, games. The cost is stateful servers: you must know which server holds which user.
 - **WebRTC** is peer-to-peer over UDP, for audio and video calls only.
 - **Webhooks** are server-to-server push: the provider POSTs to your URL. Receivers must verify signatures, respond fast, and be idempotent.
@@ -33,7 +33,7 @@ sidebar:
 
 - Simple, stateless, works everywhere.
 - Most answers are "no", and lag is up to one interval.
-- <mark>Shortening the interval multiplies the waste.</mark>
+- Shortening the interval multiplies the waste.
 
 **Long polling:** the server holds the request open until something arrives or a timeout, then the client asks again. SDI vol 1 lists three drawbacks for chat:
 
@@ -47,7 +47,7 @@ SDI's file-sync design (Google Drive) uses long polling for change notifications
 
 ## 3. Server-Sent Events
 
-- <mark>A normal HTTP response that never finishes; the server writes one event at a time.</mark>
+- A normal HTTP response that never finishes; the server writes one event at a time.
 - The browser reconnects automatically and sends the last event ID it saw, so the server must be able to replay missed events.
 - Works with ordinary load balancers and auth.
 - Limits: one-way only; idle connections get cut by intermediaries; some proxies buffer the stream; HTTP/1.1 limits a browser to about six connections per domain.
@@ -81,7 +81,7 @@ Sign-up, login and profile stay stateless HTTP. Only chat and presence need stat
 ## 5. Presence: a worked example
 
 - Marking a user offline the moment the connection drops makes the indicator flicker (tunnels, network handovers).
-- Use a **heartbeat**: the client pings every few seconds; mark offline only after no heartbeat for a threshold. <mark>SDI uses 5 s pings and a 30 s cutoff.</mark>
+- Use a **heartbeat**: the client pings every few seconds; mark offline only after no heartbeat for a threshold. SDI uses 5 s pings and a 30 s cutoff.
 - Fan status changes out through pub/sub channels per friend pair. For huge groups (100k members) that is 100k events per change, so fetch status only when a user opens the group.
 
 ## 6. WebRTC

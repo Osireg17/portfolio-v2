@@ -48,7 +48,7 @@ What you can build with it:
 
 - **Roles:** leader, follower, candidate. Time is divided into numbered **terms**, with at most one leader per term.
 - **Election:** a follower that hears no heartbeat within its (randomised) election timeout becomes a candidate, increments the term and asks for votes. Each node votes once per term and refuses candidates whose log is behind its own. A majority wins. Random timeouts make split votes rare.
-- **Log replication:** clients send commands to the leader; it appends them and sends AppendEntries to followers. <mark>An entry is **committed** once a majority has stored it</mark>, then applied to each state machine in order.
+- **Log replication:** clients send commands to the leader; it appends them and sends AppendEntries to followers. An entry is **committed** once a majority has stored it, then applied to each state machine in order.
 - **Safety:** a leader that sees a higher term steps down. Only a node with all committed entries can win, so committed entries are never lost.
 - Used by etcd, Consul, CockroachDB, TiKV, Kafka KRaft.
 

@@ -37,7 +37,7 @@ DDIA frames every data system around three concerns:
 
 - Response time varies on every request, so treat it as a distribution.
 - **p50 (median):** half of requests are faster than this.
-- **p99:** 1 in 100 requests is slower. <mark>These **tail latencies** often hit the most valuable users, who have the most data.</mark>
+- **p99:** 1 in 100 requests is slower. These **tail latencies** often hit the most valuable users, who have the most data.
 - Amazon measures internal services at p99.9 because slow requests were costing sales.
 - **Tail latency amplification:** if one user request calls many back ends in parallel, the slowest call sets the response time, so even a small share of slow back-end calls makes many user requests slow.
 - Latency is time waiting to be handled; response time is what the client sees (network plus queueing plus service).
@@ -114,7 +114,7 @@ $$
 
 - An **SLA** is the promise to customers, usually with refunds if missed. Major cloud providers set 99.9% or higher.
 - Providers decide what counts: some exclude planned maintenance, partial outages or attacks.
-- **Components in series multiply:** if a request needs three services each at 99.9%, end-to-end availability is about 99.7%. <mark>Adding dependencies lowers availability.</mark>
+- **Components in series multiply:** if a request needs three services each at 99.9%, end-to-end availability is about 99.7%. Adding dependencies lowers availability.
 - **Redundant components in parallel** raise it: two independent 99% replicas give about 99.99%, provided they do not fail together.
 
 ## 7. Reliability, MTBF and MTTR
@@ -149,7 +149,7 @@ $$
 ## 8. Kinds of fault
 
 - **Hardware faults:** disks, RAM, power. Usually random and independent. Handled by redundancy (RAID, dual power, replicas).
-- **Software faults:** bugs, runaway processes, cascading failures. <mark>These are correlated across nodes, so they cause more outages.</mark> Handled by testing, isolation, monitoring, fast rollback.
+- **Software faults:** bugs, runaway processes, cascading failures. These are correlated across nodes, so they cause more outages. Handled by testing, isolation, monitoring, fast rollback.
 - **Human error:** the leading cause of outages in studies. Handled by good tooling, sandboxes, gradual rollouts, quick rollback and clear monitoring.
 
 ## 9. Fault tolerance techniques

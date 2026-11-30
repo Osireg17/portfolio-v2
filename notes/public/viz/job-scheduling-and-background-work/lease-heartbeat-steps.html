@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visibility timeouts, heartbeats and worker crashes</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The 30 s timeout and 15 s heartbeat are the values from the notes; backoff of 5, 25, 125 s likewise.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+
+  function S(o) { return Object.assign({ t: 0, status: 'visible', owner: '', lease: 0, last: '', msg: '', bad: false, dead: '' }, o); }
+  var STEPS = [
+    { t: 'A job waits in the queue', x: 'A job is visible and any worker may take it. Workers do not delete it when they receive it, only when they finish.', s: S({}) },
+    { t: 'A worker receives it and it is hidden', x: 'W1 receives the job. For the visibility timeout (30 seconds) it is hidden from other workers, so two workers do not run it at once.', s: S({ status: 'hidden', owner: 'W1', lease: 30, msg: 'Hidden until t=30 unless W1 deletes it or extends the lease.' }) },
+    { t: 'The worker heartbeats to extend the lease', x: 'A long job outlives 30 seconds, so W1 extends the timeout every 15 seconds while it is alive. A short timeout plus heartbeats means a dead worker is noticed quickly but long jobs still run.', s: S({ t: 30, status: 'hidden', owner: 'W1', lease: 60, last: 'heartbeats at t=15 and t=30', msg: 'Lease now runs to t=60.' }) },
+    { t: 'The worker crashes', x: 'W1 dies at t=40. Nothing extends the lease any more, and nothing was deleted. The job is still hidden, and the queue does not know W1 is dead.', s: S({ t: 40, status: 'hidden', owner: 'W1', lease: 60, dead: 'W1', msg: 'W1 crashed: the lease runs out at t=60.', bad: true }) },
+    { t: 'The timeout expires and the job reappears', x: 'At t=60 the lease expires and the job becomes visible again. W2 receives it and runs it. A crashed worker costs about one visibility timeout, with no extra infrastructure.', s: S({ t: 60, status: 'hidden', owner: 'W2', lease: 90, dead: 'W1', msg: 'W2 took over at t=60.' }) },
+    { t: 'The other kind of failure: a visible error', x: 'If the task code throws, the worker catches it, records RETRYING and re-enqueues the job with exponential backoff: 5, 25, then 125 seconds. After the last attempt it is marked FAILED and goes to the dead-letter queue.', s: S({ status: 'retrying', owner: '', msg: 'Attempts: 1 fail (wait 5s), 2 fail (wait 25s), 3 fail (wait 125s), then FAILED to DLQ.' }), backoff: true },
+    { t: 'Why jobs must be idempotent', x: 'If W2 finishes the work and crashes before deleting the message, the lease expires and a third worker runs it again. Delivery is at-least-once, so every job needs an idempotency key (the execution ID).', s: S({ t: 100, status: 'visible', owner: '', msg: 'Finished but not deleted: the job runs twice unless it is idempotent.', bad: true }) },
+    { t: 'Your turn', x: 'Take the job as W1 or W2, let time pass, heartbeat, crash a worker, or finish. Watch the lease.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S({}); F.runs = 0; F.done = false; F.crashed = {}; }
+  function cl(s) { return s; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, h = '';
+    h += lane('Clock', 'seconds', cell('t = ' + s.t, 'pend'));
+    h += lane('Job', 'in the queue', s.done ? cell('deleted: done', 'done') : (s.status === 'hidden' ? cell('hidden until t=' + s.lease, 'warn') + cell('owner ' + s.owner, 'hot') : (s.status === 'retrying' ? cell('RETRYING', 'warn') : cell('visible', 'pend'))));
+    h += lane('Workers', 'W1, W2', cell('W1' + ((s.dead === 'W1') || (F.crashed && F.crashed.W1 && st.free) ? ' (crashed)' : ''), ((s.dead === 'W1') || (st.free && F.crashed.W1)) ? 'bad' : (s.owner === 'W1' ? 'hot' : 'pend')) + cell('W2' + ((st.free && F.crashed.W2) ? ' (crashed)' : ''), (st.free && F.crashed.W2) ? 'bad' : (s.owner === 'W2' ? 'hot' : 'pend')) + (s.last ? '<span class="h">' + s.last + '</span>' : ''));
+    if (st.backoff) h += lane('Backoff', 'attempt delays', cell('5s', 'warn') + cell('25s', 'warn') + cell('125s', 'warn') + cell('then FAILED', 'bad') + cell('DLQ', 'bad'));
+    if (st.free) h += lane('Runs', 'times the work executed', cell(String(F.runs), F.runs > 1 ? 'bad' : (F.runs ? 'done' : 'pend')));
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = s.msg; m.className = 'msg ' + (s.bad ? 'bad' : (s.msg ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = '<button class="btn primary" data-a="r1">W1 receives</button><button class="btn primary" data-a="r2">W2 receives</button><button class="btn" data-a="hb">Heartbeat</button><button class="btn" data-a="adv">Advance 15s</button><button class="btn" data-a="crash">Crash owner</button><button class="btn" data-a="fin">Finish and delete</button><button class="btn" data-a="finc">Finish, crash before delete</button><button class="btn" data-a="reset">Reset</button>';
+  }
+  function expire() { if (F.status === 'hidden' && F.t >= F.lease) { F.status = 'visible'; F.msg = 'Lease expired at t=' + F.lease + ': the job is visible again.'; F.owner = ''; } }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'), f = F; f.msg = ''; f.bad = false;
+    if (a === 'r1' || a === 'r2') { var w = a === 'r1' ? 'W1' : 'W2'; if (f.done) f.msg = 'Job already deleted.'; else if (f.status !== 'visible') f.msg = 'Job is hidden: it cannot be received.'; else if (f.crashed[w]) f.msg = w + ' is dead.'; else { f.status = 'hidden'; f.owner = w; f.lease = f.t + 30; f.msg = w + ' received it; hidden until t=' + f.lease + '.'; } }
+    else if (a === 'hb') { if (f.status === 'hidden' && !f.crashed[f.owner]) { f.lease = f.t + 30; f.msg = f.owner + ' extended the lease to t=' + f.lease + '.'; } else f.msg = 'No live owner to heartbeat.'; }
+    else if (a === 'adv') { f.t += 15; if (f.status === 'hidden' && !f.crashed[f.owner]) { f.lease = f.t + 30; f.msg = 'Owner is alive and heartbeats on the way: lease t=' + f.lease + '.'; } expire(); }
+    else if (a === 'crash') { if (f.status === 'hidden' && f.owner) { f.crashed[f.owner] = true; f.msg = f.owner + ' crashed. The lease will run out at t=' + f.lease + '.'; f.bad = true; } else f.msg = 'No owner to crash.'; }
+    else if (a === 'fin' || a === 'finc') { if (f.status === 'hidden' && f.owner && !f.crashed[f.owner]) { f.runs++; if (a === 'fin') { f.done = true; f.status = 'gone'; f.msg = 'Done: message deleted. The work ran ' + f.runs + ' time(s).'; } else { f.crashed[f.owner] = true; f.msg = 'Work finished but ' + f.owner + ' crashed before deleting: the job will reappear and run again.'; f.bad = true; } } else f.msg = 'Only a live owner can finish.'; }
+    else init();
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; return { i: ctl.index(), status: s.status, owner: s.owner, lease: s.lease, t: s.t, runs: F.runs, done: F.done, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

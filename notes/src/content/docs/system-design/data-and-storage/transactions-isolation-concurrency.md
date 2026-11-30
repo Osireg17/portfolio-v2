@@ -137,7 +137,7 @@ T1 reads again (snapshot)     → still £500
 
 - Readers never block writers and writers never block readers. Writers still conflict with writers (locks or first-committer-wins).
 - Old versions are cleaned up later (Postgres VACUUM, InnoDB purge); long transactions delay cleanup.
-- <mark>MVCC is the mechanism; snapshot isolation is the guarantee.</mark>
+- MVCC is the mechanism; snapshot isolation is the guarantee.
 
 ### How serialisable isolation is implemented
 

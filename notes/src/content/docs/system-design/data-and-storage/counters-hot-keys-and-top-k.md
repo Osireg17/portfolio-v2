@@ -26,7 +26,7 @@ The sections below cover the problem with a single counter, sharded counters (ch
 
 > Likes on a celebrity's post, views on a viral video, retweets: thousands of increments per second on one counter.
 
-- <mark>One row means every increment takes the same lock, so writes queue up and latency spikes.</mark>
+- One row means every increment takes the same lock, so writes queue up and latency spikes.
 - Read and write load both concentrate on one node.
 - Counts must still be roughly right.
 
@@ -51,7 +51,7 @@ readCounter(counter_id)                 -- sum of all shards
 
 **Choosing the shard count**
 
-- <mark>Too few: write contention. Too many: reads must sum many shards.</mark>
+- Too few: write contention. Too many: reads must sum many shards.
 - Base it on expected popularity (follower count, post type) and adjust dynamically as traffic changes.
 
 **Choosing a shard on write**
@@ -93,7 +93,7 @@ A "like" must be counted once per user. Store (user, post) in a set or table wit
 
 - **Trending hashtags:** counters per hashtag per region per time window; promote to a global counter when a regional threshold is passed.
 - **Exact top K:** count per key, then keep a min-heap of size K (O(n log K)). Fine when the key space fits.
-- **At very high volume:** a **count-min sketch** estimates counts in fixed memory (<mark>may overcount, never undercounts</mark>), paired with a heap of the top K candidates. Merge per-partition results.
+- **At very high volume:** a **count-min sketch** estimates counts in fixed memory (may overcount, never undercounts), paired with a heap of the top K candidates. Merge per-partition results.
 - **Windows:** tumbling windows (every minute) or sliding windows; precompute 1 min, 1 h, 1 day rollups.
 
 <iframe class="viz" src="/notes/viz/counters-hot-keys-and-top-k/count-min-sketch-steps.html" title="A count-min sketch, step by step" loading="lazy"></iframe>

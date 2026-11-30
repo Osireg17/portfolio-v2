@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Retries and a dead-letter queue, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Retry counts and the limit of 3 are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function cl(a, c) { return a.length ? a.map(function (e) { return cell(e, c); }).join('') : '<span class="empty">none</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+
+  var MAXTRY = 3;
+  function S(o) { return Object.assign({ q: [], done: [], dlq: [], work: '', tries: 0, msg: '', bad: false }, o); }
+  var STEPS = [
+    { t: 'A queue with one bad message', x: 'Four messages are waiting. m7 is a poison message: it has a malformed payload, so every attempt to handle it throws.', s: S({ q: ['m5', 'm6', 'm7', 'm8'] }) },
+    { t: 'Healthy messages flow', x: 'The worker handles m5 and m6 and acknowledges each. They are deleted.', s: S({ q: ['m7', 'm8'], done: ['m5', 'm6'] }) },
+    { t: 'm7 fails and is retried', x: 'The handler throws. The message is not acked, so it becomes visible again after the visibility timeout (or is requeued) and a worker tries once more, ideally with exponential backoff.', s: S({ q: ['m8'], done: ['m5', 'm6'], work: 'm7', tries: 1, msg: 'Attempt 1 failed. m7 goes back for another try.', bad: true }) },
+    { t: 'Retries are bounded', x: 'Attempts 2 and 3 fail as well. Retrying a poison message forever would waste capacity and block the queue, so a maximum receive count (here 3) decides when to give up.', s: S({ q: ['m8'], done: ['m5', 'm6'], work: 'm7', tries: 3, msg: 'Attempt 3 failed: the limit of ' + MAXTRY + ' is reached.', bad: true }) },
+    { t: 'Move it to the dead-letter queue', x: 'After the limit, m7 is moved to the dead-letter queue (DLQ) along with its error and attempt count. The main queue is unblocked, and m8 is processed normally.', s: S({ done: ['m5', 'm6', 'm8'], dlq: ['m7'], msg: 'm7 parked in the DLQ with its error. m8 handled.' }) },
+    { t: 'Inspect, fix, redrive', x: 'Someone is alerted that the DLQ is not empty (alarm on its size). They fix the bug or the data, then redrive the messages from the DLQ back to the main queue, where m7 now succeeds. A DLQ nobody watches is just a slow way to lose messages.', s: S({ done: ['m5', 'm6', 'm8', 'm7'], msg: 'Bug fixed, m7 redriven and handled.' }) },
+    { t: 'Your turn', x: 'Choose how many attempts are allowed, publish good or poison messages, and process the queue. Fix the bug to redrive the DLQ.', free: true, s: null }
+  ];
+  var F, ctl, n;
+  function init() { F = { q: [], done: [], dlq: [], tries: {}, max: 3, fixed: false, msg: '' }; n = 1; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, h = '';
+    h += lane('Queue', 'waiting', cl(s.q.map(function (e) { return e.id || e; }), 'pend') + (s.work ? cell(s.work + ' (attempt ' + s.tries + ')', 'warn') : ''));
+    h += lane('Handled', 'acked, deleted', cl(s.done.map(function (e) { return e.id || e; }), 'done'));
+    h += lane('Dead-letter queue', 'parked after ' + (st.free ? F.max : MAXTRY) + ' failures', cl(s.dlq.map(function (e) { return e.id || e; }), 'bad'));
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = s.msg; m.className = 'msg ' + (s.bad || (st.free && s.dlq.length) ? 'bad' : (s.msg ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = '<button class="btn primary" data-a="good">Publish good</button><button class="btn" data-a="poison">Publish poison</button><button class="btn primary" data-a="proc">Process next attempt</button><button class="btn" data-a="max">Max attempts: ' + F.max + '</button><button class="btn" data-a="fix">Fix bug and redrive DLQ</button><button class="btn" data-a="reset">Reset</button>';
+  }
+  function act(a) {
+    var s = F; s.msg = '';
+    if (a === 'good' || a === 'poison') { var id = 'm' + n++; s.q.push({ id: id, bad: a === 'poison', toString: function () { return this.id; } }); s.msg = 'Published ' + id + (a === 'poison' ? ' (poison)' : '') + '.'; }
+    else if (a === 'max') { s.max = s.max % 5 + 1; s.msg = 'A message is parked after ' + s.max + ' failed attempt(s).'; }
+    else if (a === 'proc') {
+      if (!s.q.length) s.msg = 'Queue is empty.';
+      else { var e = s.q.shift(); if (e.bad && !s.fixed) { s.tries[e.id] = (s.tries[e.id] || 0) + 1; if (s.tries[e.id] >= s.max) { s.dlq.push(e); s.msg = e.id + ' failed ' + s.tries[e.id] + ' time(s): moved to the DLQ.'; } else { s.q.push(e); s.msg = e.id + ' failed (attempt ' + s.tries[e.id] + '); back in the queue.'; } } else { s.done.push(e); s.msg = e.id + ' handled and acked.'; } }
+    } else if (a === 'fix') { s.fixed = true; if (s.dlq.length) { s.q = s.q.concat(s.dlq); s.dlq = []; s.msg = 'Bug fixed. DLQ redriven into the queue.'; } else s.msg = 'Bug fixed. The DLQ is empty.'; }
+    ctl.render();
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'reset') { init(); ctl.render(); return; } act(a); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), q: F.q.map(String), done: F.done.map(String), dlq: F.dlq.map(String), msg: $('msg').textContent, max: F.max, lanes: $('lanes').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

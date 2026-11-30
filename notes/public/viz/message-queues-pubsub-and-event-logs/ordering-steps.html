@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ordering with a partition key, step by step</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div class="mode" id="mode"></div><div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Green = finished, red = finished out of order.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  var EV = ['42:Created', '42:Paid', '73:Created', '42:Shipped', '73:Cancelled'];
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function cl(a, c) { return a.length ? a.map(function (e) { return cell(e, c); }).join('') : '<span class="empty">none</span>'; }
+  function S(o) { return Object.assign({ mode: 'Shared queue, 3 competing workers', rows: [], msg: '', bad: false }, o); }
+  function row(n, sub, cells) { return { n: n, sub: sub, cells: cells }; }
+  var STEPS = [
+    { t: 'Events for two orders', x: 'An order moves through Created, Paid and Shipped. Order 73 is created then cancelled. All five events are published to one queue and several workers consume them.', s: S({ rows: [row('Queue', 'in publish order', cl(EV, 'pend'))] }) },
+    { t: 'Delivery order is not processing order', x: 'Three workers each grab a message. The worker with 42:Created is slow, and the worker with 42:Paid is fast. Paid finishes before Created: the payment is recorded against an order that does not exist yet.', bad: true,
+      s: S({ bad: true, rows: [row('W1', 'slow', cell('42:Created', 'warn') + '<span class="h">still running</span>'), row('W2', 'fast', cell('42:Paid', 'done')), row('W3', 'fast', cell('73:Created', 'done')), row('Finished order', 'what the system saw', cell('42:Paid', 'bad') + cell('73:Created', 'done') + cell('42:Created', 'warn'))], msg: 'Paid completed before Created: out of order.' }) },
+    { t: 'Use a partition key', x: 'Hash the order id to pick a partition. Every event for order 42 lands in partition A, in the order it was published. Order 73 goes to partition B. The key keeps related events together without ordering unrelated ones.',
+      s: S({ mode: 'Partitioned log, key = order_id', rows: [row('Partition A', 'hash(42)', cl(['42:Created', '42:Paid', '42:Shipped'], 'pend')), row('Partition B', 'hash(73)', cl(['73:Created', '73:Cancelled'], 'pend'))] }) },
+    { t: 'One worker per partition', x: 'Each partition is owned by a single consumer in the group, which handles its messages one at a time. Order 42 is processed Created, Paid, Shipped. Order 73 runs in parallel in the other partition. Per-entity order, with parallelism across entities.',
+      s: S({ mode: 'Partitioned log, key = order_id', rows: [row('W1 owns A', 'in order', cl(['42:Created', '42:Paid', '42:Shipped'], 'done')), row('W2 owns B', 'in order, in parallel', cl(['73:Created', '73:Cancelled'], 'done'))], msg: 'Every order saw its events in sequence.' }) },
+    { t: 'The cost: a stuck message blocks its key', x: 'If 42:Created keeps failing, 42:Paid and 42:Shipped must wait behind it, because processing them first would reorder. Order 73 is unaffected. Make handlers idempotent and use a retry limit with a dead-letter queue for poison messages.',
+      s: S({ mode: 'Partitioned log, key = order_id', bad: true, rows: [row('W1 owns A', 'blocked', cell('42:Created', 'bad') + cl(['42:Paid', '42:Shipped'], 'dead')), row('W2 owns B', 'unaffected', cl(['73:Created', '73:Cancelled'], 'done'))], msg: 'Order 42 is stalled; order 73 keeps flowing.' }) },
+    { t: 'Your turn: decide who finishes first', x: 'Hand out messages, then choose which in-flight message finishes. In the shared queue you can finish them in the wrong order. Switch to keyed partitions and try again.', free: true, s: null }
+  ];
+  var F, ctl;
+  function mk(mode) {
+    return { mode: mode, qs: mode === 'shared' ? [EV.slice()] : [['42:Created', '42:Paid', '42:Shipped'], ['73:Created', '73:Cancelled']], fly: [], done: [], flags: [], msg: '' };
+  }
+  function init() { F = mk('shared'); }
+  function key(e) { return e.split(':')[0]; }
+  function seqOf(e) { var k = key(e); return EV.filter(function (x) { return key(x) === k; }).indexOf(e); }
+  function render(i, st) {
+    var s, h = '';
+    if (st.free) {
+      $('mode').textContent = F.mode === 'shared' ? 'Shared queue, up to 3 workers' : 'Keyed partitions, one worker each';
+      F.qs.forEach(function (q, k) { h += '<div class="lane"><span class="nm">' + (F.mode === 'shared' ? 'Queue' : 'Partition ' + 'AB'[k]) + '<span class="sub">waiting</span></span><div class="cells">' + cl(q, 'pend') + '</div></div>'; });
+      h += '<div class="lane"><span class="nm">In flight<span class="sub">being processed</span></span><div class="cells">' + cl(F.fly, 'warn') + '</div></div>';
+      h += '<div class="lane"><span class="nm">Finished<span class="sub">in this order</span></span><div class="cells">' + (F.done.length ? F.done.map(function (e) { return cell(e, F.flags.indexOf(e) >= 0 ? 'bad' : 'done'); }).join('') : '<span class="empty">none</span>') + '</div></div>';
+      $('lanes').innerHTML = h;
+      var m = $('msg'); m.textContent = F.msg; m.className = 'msg ' + (F.flags.length ? 'bad' : (F.msg ? 'ok' : ''));
+      var b = '<button class="btn' + (F.mode === 'shared' ? ' on' : '') + '" data-m="shared">Shared queue</button><button class="btn' + (F.mode === 'keyed' ? ' on' : '') + '" data-m="keyed">Keyed partitions</button><button class="btn primary" data-a="hand">Hand out next</button>';
+      F.fly.forEach(function (e) { b += '<button class="btn" data-a="fin" data-e="' + e + '">Finish ' + e + '</button>'; });
+      b += '<button class="btn" data-a="reset">Reset</button>';
+      $('free').innerHTML = b; $('free').style.display = 'inline-flex';
+      return;
+    }
+    s = st.s; $('free').style.display = 'none';
+    $('mode').textContent = s.mode;
+    s.rows.forEach(function (r) { h += '<div class="lane"><span class="nm">' + r.n + '<span class="sub">' + r.sub + '</span></span><div class="cells">' + r.cells + '</div></div>'; });
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = s.msg; m.className = 'msg ' + (s.bad ? 'bad' : (s.msg ? 'ok' : ''));
+  }
+  function act(a, e) {
+    var f = F; f.msg = '';
+    if (a === 'hand') {
+      var did = 0;
+      if (f.mode === 'shared') { while (f.fly.length < 3 && f.qs[0].length) { f.fly.push(f.qs[0].shift()); did++; } }
+      else f.qs.forEach(function (q) { if (q.length && !f.fly.some(function (x) { return key(x) === key(q[0]); })) { f.fly.push(q.shift()); did++; } });
+      f.msg = did ? 'Handed out ' + did + ' message(s). Now choose which finishes.' : 'Nothing to hand out right now.';
+    } else if (a === 'fin') {
+      f.fly.splice(f.fly.indexOf(e), 1); f.done.push(e);
+      var before = EV.filter(function (x) { return key(x) === key(e) && seqOf(x) < seqOf(e); });
+      var late = before.some(function (x) { return f.done.indexOf(x) < 0; });
+      if (late) { f.flags.push(e); f.msg = e + ' finished before an earlier event for order ' + key(e) + ': out of order.'; }
+      else f.msg = e + ' finished in order.';
+    }
+    ctl.render();
+  }
+  $('free').addEventListener('click', function (ev) {
+    var t = ev.target.closest('button'); if (!t) return;
+    if (t.getAttribute('data-m')) { F = mk(t.getAttribute('data-m')); ctl.render(); return; }
+    var a = t.getAttribute('data-a');
+    if (a === 'reset') { F = mk(F.mode); ctl.render(); return; }
+    act(a, t.getAttribute('data-e'));
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), msg: $('msg').textContent, flags: F.flags.slice(), done: F.done.slice(), fly: F.fly.slice(), q: F.qs.map(function (q) { return q.length; }), mode: F.mode, rows: ctl.index() < STEPS.length - 1 ? STEPS[ctl.index()].s.rows.length : 0 }; } };
+
+})();
+</script>
+</body>
+</html>
