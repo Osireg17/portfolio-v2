@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why latency explodes near capacity</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 260" style="margin-top:8px" role="img" aria-label="Response time against utilisation: flat, then nearly vertical">
+  <g id="grid"></g>
+  <path id="curve" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+  <line id="vl" y1="36" y2="220" stroke="var(--muted)" stroke-dasharray="4 4"/>
+  <circle id="dot" r="6" fill="var(--bad)"/>
+  <text id="lab" font-size="12" fill="var(--text)" font-weight="600"></text>
+</svg>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. R = S / (1 - U) is the single-queue model from the notes; the 100 ms service time is illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+  var X0 = 50, X1 = 690, Y0 = 220, Y1 = 36, MAXR = 30, SVC = 100;
+  function px(u) { return X0 + u * (X1 - X0); }
+  function py(r) { return Y0 - (Math.min(r, MAXR) - 1) / (MAXR - 1) * (Y0 - Y1); }
+  function R(u) { return 1 / (1 - u); }
+  (function drawStatic() {
+    var g = '', t, k;
+    [1, 5, 10, 20, 30].forEach(function (r) { g += '<line x1="' + X0 + '" x2="' + X1 + '" y1="' + py(r) + '" y2="' + py(r) + '" stroke="var(--border)"/><text x="' + (X0 - 6) + '" y="' + (py(r) + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)">' + r + 'x</text>'; });
+    [0, 25, 50, 75, 100].forEach(function (u) { g += '<text x="' + px(u / 100) + '" y="240" text-anchor="middle" font-size="11" fill="var(--muted)">' + u + '%</text>'; });
+    g += '<text x="' + ((X0 + X1) / 2) + '" y="256" text-anchor="middle" font-size="11" fill="var(--muted)">utilisation U</text><text x="10" y="12" font-size="11" fill="var(--muted)">response time / service time</text>';
+    $('grid').innerHTML = g;
+    var d = ''; for (k = 0; k <= 97; k++) { var u = k / 100; d += (k ? 'L' : 'M') + px(u).toFixed(1) + ' ' + py(R(u)).toFixed(1); }
+    $('curve').setAttribute('d', d);
+  })();
+  function S(u, msg) { return { u: u, msg: msg || '' }; }
+  var STEPS = [
+    { t: 'Half busy: double the service time', x: 'At 50% utilisation a request waits on average as long as it is served: response time is 2 x S. For a service that takes 100 ms alone, that is 200 ms, and the curve is still flat.', s: S(0.5) },
+    { t: '80%: five times', x: 'At 80% the same request takes 5 x S, so 500 ms. The slope is picking up. Nothing is broken: the system is just busy.', s: S(0.8) },
+    { t: '90%: ten times', x: 'Ten percent more load than at 80% doubles the response time again, to 10 x S.', s: S(0.9) },
+    { t: '95% and 99%: the knee', x: 'At 95% it is 20 x S and at 99% it is 100 x S. The curve is nearly vertical, so a small traffic increase near the limit turns into a latency collapse.', s: S(0.99), bad: true },
+    { t: 'Headroom is not waste', x: 'Autoscaling must trigger well before the knee. Scaling out at 70% utilisation keeps response time near 3.3 x S, and leaves room for a spike while new capacity starts.', s: S(0.7) },
+    { t: 'Your turn', x: 'Drag the slider to choose a utilisation and read off the response time.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S(0.5); }
+  function render(i, st) {
+    var s = st.free ? F : st.s, r = R(s.u);
+    $('vl').setAttribute('x1', px(s.u)); $('vl').setAttribute('x2', px(s.u));
+    $('dot').setAttribute('cx', px(s.u)); $('dot').setAttribute('cy', py(r));
+    var lab = $('lab'); lab.textContent = (r > MAXR ? '>' + MAXR : r.toFixed(r < 10 ? 1 : 0)) + 'x'; lab.setAttribute('x', Math.min(px(s.u) + 10, 650)); lab.setAttribute('y', Math.max(py(r) + 4, 30));
+    var h = lane('Utilisation', 'share of capacity in use', cell(Math.round(s.u * 100) + '%', s.u >= 0.9 ? 'bad' : (s.u > 0.7 ? 'warn' : 'done')));
+    h += lane('Response time', 'R = S / (1 - U)', cell(fmt(r) + ' x S', r >= 10 ? 'bad' : (r > 3.5 ? 'warn' : 'done')) + cell('if S = ' + SVC + ' ms: ' + fmt(r * SVC) + ' ms', 'pend'));
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = s.u >= 0.9 ? 'Past the knee: small load changes now cause big latency changes.' : (s.u > 0.7 ? 'Getting close: time to scale out.' : 'Comfortable headroom.'); m.className = 'msg ' + (s.u >= 0.9 ? 'bad' : 'ok');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free && !$('u')) f.innerHTML = '<label class="ctl">Utilisation <input id="u" type="range" min="10" max="99" step="1" value="' + Math.round(F.u * 100) + '"><b id="uv">' + Math.round(F.u * 100) + '%</b></label>';
+  }
+  document.addEventListener('input', function (e) { if (e.target.id === 'u') { F.u = +e.target.value / 100; $('uv').textContent = e.target.value + '%'; ctl.render(); } });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { init(); var u = $('u'); if (u) { u.value = 50; $('uv').textContent = '50%'; } } });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; return { i: ctl.index(), u: s.u, r: R(s.u), msg: $('msg').textContent }; }, setU: function (v) { var e = $('u'); e.value = v; e.dispatchEvent(new window.Event('input', { bubbles: true })); } };
+
+})();
+</script>
+</body>
+</html>

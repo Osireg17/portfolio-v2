@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Circuit breaker: closed, open and half-open</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<svg id="svg" viewBox="0 0 720 200" style="margin-top:8px" role="img" aria-label="Circuit breaker states: closed, open and half-open">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="context-stroke"/></marker></defs>
+  <path class="edge" d="M200 55H500" marker-end="url(#ar)"/>
+  <text class="m" x="350" y="46" text-anchor="middle" style="font-size:11px">failures pass the threshold</text>
+  <path class="edge" d="M575 80L450 142" marker-end="url(#ar)"/>
+  <text class="m" x="552" y="124" text-anchor="start" style="font-size:11px">cool-down elapsed</text>
+  <path class="edge" d="M270 142L150 80" marker-end="url(#ar)"/>
+  <text class="m" x="130" y="124" text-anchor="start" style="font-size:11px">trial succeeds</text>
+  <path class="edge" d="M430 168H560Q690 168 690 54H642" marker-end="url(#ar)" fill="none"/>
+  <text class="m" x="620" y="190" text-anchor="middle" style="font-size:11px">trial fails</text>
+  <g id="n-closed"><rect class="node" x="60" y="28" width="140" height="52" rx="8"/><text x="130" y="58" text-anchor="middle">Closed</text></g>
+  <g id="n-open"><rect class="node" x="500" y="28" width="140" height="52" rx="8"/><text x="570" y="58" text-anchor="middle">Open</text></g>
+  <g id="n-half"><rect class="node" x="270" y="142" width="160" height="52" rx="8"/><text x="350" y="172" text-anchor="middle">Half-open</text></g>
+</svg>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Thresholds are the example in the notes: open when half the calls in 10 s fail, half-open after 30 s.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  var svg = $('svg');
+  function S(o) { return Object.assign({ st: 'closed', win: [], note: '', fb: false, dep: 'healthy', reach: 0, msg: '', bad: false }, o); }
+  var MIX = [1, 1, 0, 0, 1, 0, 0, 0];
+  var STEPS = [
+    { t: 'Closed: calls pass through', x: 'In the normal state calls go straight to the dependency and the breaker counts how they turn out. Errors and timeouts both count as failures.', s: S({ win: [1, 1, 1, 1, 1, 1, 1, 1], msg: 'All calls succeed; the breaker stays closed.' }) },
+    { t: 'Failures build up', x: 'Promotions starts failing. The breaker keeps a rolling window of recent calls, and the threshold here is half the calls in 10 seconds failing.', s: S({ win: MIX, msg: '5 of the last 8 calls failed: past the threshold.', bad: true }) },
+    { t: 'Open: fail fast with a fallback', x: 'The breaker trips. Calls no longer touch promotions. Pricing returns the full price at once and checkout carries on. The dependency gets quiet time to recover, and the caller\'s threads stay free.', s: S({ st: 'open', win: MIX, fb: true, msg: 'Calls fail instantly and the fallback serves the full price. Nothing is sent to promotions.' }) },
+    { t: 'Half-open: a few trial calls', x: 'After the cool-down (30 s here) the breaker lets a handful of trial calls through to see whether the dependency has recovered. Everything else still gets the fallback.', s: S({ st: 'half', win: MIX, fb: true, msg: 'A trickle of trial calls goes to promotions.' }) },
+    { t: 'Trial succeeds: closed again', x: 'If the trial calls succeed, the breaker closes and normal traffic resumes, with the count reset.', s: S({ st: 'closed', win: [], msg: 'Recovered: closed with an empty window.' }) },
+    { t: 'Trial fails: open again', x: 'If a trial call fails, the breaker goes straight back to open for another cool-down. Recovery is tested with a trickle, never a flood.', s: S({ st: 'open', win: MIX, fb: true, msg: 'Trial failed: open for another 30 s.', bad: true }) },
+    { t: 'A breaker buys resources, not correctness', x: 'The customer with a discount code still does not get the discount. What the breaker bought is a fast answer and threads kept free for every other order. Without a fallback it just delivers a faster error, and the fallback must not call the dependency that failed.', s: S({ st: 'open', win: MIX, fb: true, msg: 'Fast answer, free threads. Not the discount.' }) },
+    { t: 'Your turn', x: 'Make the dependency healthy or down, send calls, and wait out the cool-down to see every transition.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S({}); }
+  function render(i, st) {
+    var s = st.free ? F : st.s, h = '';
+    [['closed', 'n-closed'], ['open', 'n-open'], ['half', 'n-half']].forEach(function (p) {
+      var r = svg.querySelector('#' + p[1] + ' .node'), on = s.st === p[0];
+      r.style.stroke = on ? (p[0] === 'open' ? 'var(--bad)' : (p[0] === 'half' ? 'var(--warn)' : 'var(--ok)')) : ''; r.style.strokeWidth = on ? '3' : ''; });
+    var fails = s.win.filter(function (x) { return x === 0; }).length;
+    h += lane('Breaker state', 'what it does now', cell(s.st === 'closed' ? 'closed: calls pass' : (s.st === 'open' ? 'open: fail fast' : 'half-open: trial calls'), s.st === 'closed' ? 'done' : (s.st === 'open' ? 'bad' : 'warn')));
+    h += lane('Recent calls', 'rolling window', s.win.length ? s.win.map(function (x) { return cell(x ? 'ok' : 'fail', x ? 'done' : 'bad'); }).join('') + '<span class="h">' + fails + ' of ' + s.win.length + ' failed</span>' : '<span class="empty">empty</span>');
+    if (st.free) h += lane('Dependency', 'promotions', cell(F.dep, F.dep === 'healthy' ? 'done' : 'bad')) + lane('Calls that reached it', 'versus calls made', cell(String(F.reach), 'pend'));
+    if (s.fb) h += lane('Fallback', 'served instead', cell('full price, no discount', 'warn'));
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = s.msg; m.className = 'msg ' + (s.bad ? 'bad' : (s.msg ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = '<button class="btn' + (F.dep === 'healthy' ? ' on' : '') + '" data-a="dep">Dependency: ' + F.dep + '</button><button class="btn primary" data-a="call">Send a call</button><button class="btn" data-a="wait">Wait 30 s</button><button class="btn" data-a="reset">Reset</button>';
+  }
+  $('free').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'), f = F; f.msg = ''; f.bad = false; f.fb = false;
+    if (a === 'dep') f.dep = f.dep === 'healthy' ? 'down' : 'healthy';
+    else if (a === 'reset') { var d = f.dep; init(); F.dep = d; }
+    else if (a === 'wait') { if (f.st === 'open') { f.st = 'half'; f.msg = 'Cool-down elapsed: half-open, the next call is a trial.'; } else f.msg = 'Nothing to wait for: the breaker is ' + f.st + '.'; }
+    else {
+      if (f.st === 'open') { f.fb = true; f.msg = 'Open: failed instantly, fallback served, dependency not called.'; }
+      else if (f.st === 'half') { f.reach++; if (f.dep === 'healthy') { f.st = 'closed'; f.win = []; f.msg = 'Trial call succeeded: closed again.'; } else { f.st = 'open'; f.fb = true; f.msg = 'Trial call failed: open again.'; f.bad = true; } }
+      else { f.reach++; f.win.push(f.dep === 'healthy' ? 1 : 0); if (f.win.length > 10) f.win.shift(); var fl = f.win.filter(function (x) { return x === 0; }).length; if (f.win.length >= 6 && fl * 2 >= f.win.length) { f.st = 'open'; f.fb = true; f.msg = 'Half the recent calls failed: the breaker tripped open.'; f.bad = true; } else f.msg = f.dep === 'healthy' ? 'Call succeeded.' : 'Call failed (' + fl + ' of ' + f.win.length + ').'; }
+    }
+    ctl.render();
+  });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; return { i: ctl.index(), st: s.st, n: s.win.length, reach: F.reach, fb: s.fb, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

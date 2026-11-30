@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Active-passive and active-active when a region fails</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Write counts and the 40% / 60% loads are illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+  function S(o) { return Object.assign({ mode: 'ap', load: 40, failed: false, lag: 2, msg: '', bad: false }, o); }
+  var STEPS = [
+    { t: 'Active-passive: one region serves', x: 'Region A serves all traffic. Region B stands by with a copy of the data, kept up to date by asynchronous replication. This is the simpler design.', s: S({}) },
+    { t: 'Replication always lags a little', x: 'Writes are acknowledged by A before they reach B. At any moment the last few writes exist only in A. Here B is two writes behind.', s: S({ lag: 2 }) },
+    { t: 'Region A fails', x: 'DNS or a global load balancer shifts traffic to B once the failure is detected, which takes time, and B is promoted. The two writes that never reached B are missing until A returns.', s: S({ failed: true, lag: 2, msg: 'Failover is not instant, and 2 recent writes are not in B.', bad: true }), bad: true },
+    { t: 'Active-active: every region serves', x: 'Both regions serve traffic for the users nearest to them. Latency is lowest and availability best, but writes can conflict, so you need a home region per user, multi-leader replication with CRDTs, or a database like Spanner.', s: S({ mode: 'aa', lag: 0 }) },
+    { t: 'A region fails: the survivor absorbs the load', x: 'Traffic from the failed region moves to the other. If each region ran at 40% of its capacity, the survivor goes to 80% and copes. If each ran at 60%, it would need 120% and falls over too.', s: S({ mode: 'aa', failed: true, load: 40, lag: 0 }) },
+    { t: 'Capacity headroom is part of the design', x: 'At 60% each, a region failure overloads the survivor. Netflix runs active-active and practises evacuating a region precisely to prove that the headroom and the routing really work.', s: S({ mode: 'aa', failed: true, load: 60, lag: 0, bad: true }), bad: true },
+    { t: 'Your turn', x: 'Switch between active-passive and active-active, set how busy each region is, fail region A, and see what is lost or overloaded.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S({ mode: 'aa', failed: false, load: 40, lag: 2 }); }
+  function render(i, st) {
+    var s = st.free ? F : st.s, h = '', a, b, total, over = false, lost = 0;
+    if (s.mode === 'ap') {
+      a = s.failed ? ['down', 'bad'] : ['serving all traffic', 'done'];
+      b = s.failed ? ['promoted: serving after failover', 'warn'] : ['standby, replicating', 'pend'];
+      lost = s.failed ? s.lag : 0;
+      h += lane('Region A', 'primary', cell(a[0], a[1])) + lane('Region B', 'standby', cell(b[0], b[1]));
+      h += lane('Writes', 'A has w1..w5', cell('A: w1 w2 w3 w4 w5', s.failed ? 'bad' : 'done') + cell('B: ' + ['w1', 'w2', 'w3', 'w4', 'w5'].slice(0, 5 - s.lag).join(' '), 'pend'));
+      if (s.failed) h += lane('Lost until A returns', 'async replication lag', cell(lost + ' write' + (lost === 1 ? '' : 's'), lost ? 'bad' : 'done'));
+    } else {
+      total = s.failed ? s.load * 2 : s.load; over = total > 100;
+      a = s.failed ? ['down', 'bad'] : ['serving, ' + s.load + '% busy', 'done'];
+      b = ['serving, ' + total + '% busy' + (over ? ' (overloaded)' : ''), over ? 'bad' : (s.failed ? 'warn' : 'done')];
+      h += lane('Region A', 'active', cell(a[0], a[1])) + lane('Region B', 'active', cell(b[0], b[1]));
+      h += lane('Traffic', 'routing', cell(s.failed ? 'all users now go to B' : 'each region serves its nearest users', s.failed ? 'warn' : 'done'));
+    }
+    $('lanes').innerHTML = h;
+    var m = $('msg'); var txt = s.msg;
+    if (st.free) txt = s.mode === 'ap' ? (s.failed ? 'Failover takes time, and ' + lost + ' recent write(s) are missing.' : 'Region A serves; B stands by.') : (s.failed ? (over ? 'The survivor needs ' + total + '% capacity: it overloads too.' : 'The survivor absorbs the traffic at ' + total + '%.') : 'Both regions serve at ' + s.load + '%.');
+    m.textContent = txt; m.className = 'msg ' + (over || (s.mode === 'ap' && s.failed) || s.bad ? 'bad' : (txt ? 'ok' : ''));
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = '<button class="btn' + (F.mode === 'ap' ? ' on' : '') + '" data-a="ap">Active-passive</button><button class="btn' + (F.mode === 'aa' ? ' on' : '') + '" data-a="aa">Active-active</button><button class="btn' + (F.load === 40 ? ' on' : '') + '" data-a="l40">40% busy each</button><button class="btn' + (F.load === 60 ? ' on' : '') + '" data-a="l60">60% busy each</button><button class="btn' + (F.failed ? ' on' : '') + '" data-a="fail">Region A: ' + (F.failed ? 'failed' : 'healthy') + '</button>';
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'ap' || a === 'aa') F.mode = a; else if (a === 'fail') F.failed = !F.failed; else F.load = +a.slice(1); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; return { i: ctl.index(), mode: s.mode, failed: s.failed, load: s.load, over: s.mode === 'aa' && s.failed && s.load * 2 > 100, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

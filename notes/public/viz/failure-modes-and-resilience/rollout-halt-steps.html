@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Progressive rollout with an automatic halt</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Stage sizes and durations are the ones in the notes; 2% is one server of 60.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function btn(id, label, on) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + id + '">' + label + '</button>'; }
+
+  var ST = { pend: ['not started', 'pend'], run: ['running', 'warn'], bad: ['error rate up', 'bad'], rev: ['halted and reversed', 'done'], ok: ['passed', 'done'] };
+  function model(f) {
+    if (f.roll === 'all') return { mode: 'all', st: f.bad ? ['bad'] : ['ok'], aff: f.bad ? 100 : 0, msg: f.bad ? 'All 60 servers got the same bad value within a minute: almost every payment fails, every order stops. Redundancy did nothing.' : 'The good change reached everyone at once, and that was fine this time.' };
+    if (!f.bad) return { mode: 'st', st: ['ok', 'ok', 'ok'], aff: 0, msg: 'Healthy at every stage, so the rollout completes.' };
+    if (f.halt) return { mode: 'st', st: ['rev', 'pend', 'pend'], aff: 2, msg: 'Stage 1 sees the error rate rise and the rollout halts and reverses automatically. About 2% of orders for a few minutes; stage 2 never happens.' };
+    return { mode: 'st', st: ['bad', 'bad', 'bad'], aff: 100, msg: 'Nothing stops it: each stage looks bad but the rollout carries on, so it only delays the outage.' };
+  }
+  var STEPS = [
+    { t: 'All at once: the incident', x: 'Someone changes the payment provider timeout from 2000 ms to 200 ms. The config system pushes it to all 60 servers across three zones within a minute. Almost every payment fails and every order stops for 40 minutes. The service was sized to survive any server or zone failing, but every copy received the same bad change.', s: { roll: 'all', bad: true, halt: true } },
+    { t: 'Progressive rollout', x: 'Roll the same change out in stages: one server for ten minutes, then one cell (about a quarter of orders) for an hour, then the remaining cells one at a time, each waiting until the previous looks healthy.', s: { roll: 'st', bad: false, halt: true }, over: { st: ['run', 'pend', 'pend'], aff: 0, msg: 'Stage 1 is running on a single server.' } },
+    { t: 'The bad value reaches one server', x: 'The 200 ms timeout reaches one server first. Its payments start failing, so about 2% of orders see errors, and the rollout is watching the error rate.', s: { roll: 'st', bad: true, halt: true }, over: { st: ['bad', 'pend', 'pend'], aff: 2, msg: 'Error rate up on the stage 1 server: about 2% of orders affected.' } },
+    { t: 'The automatic halt', x: 'At every stage the rollout watches the error rate and halts and reverses on its own when it rises. The bad config is undone within minutes and stage 2 never happens. The same timeout change, staged, is a small incident instead of an outage.', s: { roll: 'st', bad: true, halt: true } },
+    { t: 'Without the halt it only delays the outage', x: 'If nobody or nothing stops the rollout, it still reaches every server, just more slowly. The automatic halt is what turns a slow rollout into a boundary.', s: { roll: 'st', bad: true, halt: false }, bad: true },
+    { t: 'Your turn', x: 'Choose how the change is rolled out, whether it halts automatically, and whether the change is bad.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = { roll: 'all', bad: true, halt: true }; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, m = st.free || !STEPS[i].over ? model(s) : STEPS[i].over, mode = st.free || !STEPS[i].over ? model(s).mode : 'st', h = '';
+    if (!st.free && !STEPS[i].over) mode = model(s).mode;
+    if (mode === 'all') h += lane('All 60 servers', 'pushed within a minute', cell(m.st[0] === 'bad' ? 'every server has the change' : 'every server has the change', m.st[0] === 'bad' ? 'bad' : 'done'));
+    else ['Stage 1: one server', 'Stage 2: one cell, about 25% of orders', 'Stage 3: remaining cells, one at a time'].forEach(function (n, k) { h += lane(n, ['ten minutes', 'one hour', 'each waits for the last'][k], cell(ST[m.st[k]][0], ST[m.st[k]][1])); });
+    h += lane('Orders affected', 'share of customers', cell(m.aff + '%', m.aff >= 50 ? 'bad' : (m.aff ? 'warn' : 'done')));
+    $('lanes').innerHTML = h;
+    var mm = $('msg'); mm.textContent = m.msg; mm.className = 'msg ' + (m.aff >= 50 ? 'bad' : 'ok');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = btn('all', 'All at once', F.roll === 'all') + btn('st', 'Staged', F.roll === 'st') + btn('halt', 'Auto halt: ' + (F.halt ? 'on' : 'off'), F.halt) + btn('bad', 'Change is: ' + (F.bad ? 'bad' : 'good'), F.bad);
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'halt' || a === 'bad') F[a] = !F[a]; else F.roll = a; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var k = ctl.index(), last = k === STEPS.length - 1, s = last ? F : STEPS[k].s, m = last || !STEPS[k].over ? model(s) : STEPS[k].over; return { i: k, aff: m.aff, st: m.st.slice(), msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

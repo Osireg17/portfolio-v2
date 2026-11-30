@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Overload: an unbounded queue versus shedding</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. 2,500 arrivals, 2,000 capacity, a 5 s timeout and 600 refused per second are the numbers from the ride-hailing example in the notes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function btn(id, label, on) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + id + '">' + label + '</button>'; }
+
+  var ARR = 2500, CAP = 2000, TMO = 5;
+  function model(f) {
+    var t = f.t, arr = ARR, queue = 0, wait = 0, good = 0, refused = 0, note = '';
+    if (f.mode === 'none') { queue = (ARR - CAP) * t; wait = queue / CAP; good = wait < TMO ? CAP : 0; note = wait >= TMO ? 'Every new request waits past the 5 s timeout, so servers finish work for users who already left.' : 'The queue is growing by 500 requests every second.'; }
+    else if (f.mode === 'retry') { arr = ARR + 600 * t; refused = arr - 1900; good = 1900; note = 'Refusals look like failures, so clients retry at once and the arrivals keep growing.'; }
+    else { arr = ARR; refused = 600; good = 1900; note = 'About 600/s are refused fast with 503 and Retry-After; the rest are served in a fraction of a second.'; }
+    return { arr: arr, queue: queue, wait: wait, good: good, refused: refused, note: note };
+  }
+  var STEPS = [
+    { t: 'The game ends in heavy rain', x: 'At 10 p.m. 2,500 ride requests per second arrive. The servers can finish about 2,000 per second. That is 500 per second too many.', s: { mode: 'none', t: 0 } },
+    { t: 'Nobody decides, so the queue grows', x: 'The unbounded queue gains 500 requests every second. After 20 seconds 10,000 are waiting, and a new request waits about 5 seconds before work even starts.', s: { mode: 'none', t: 20 } },
+    { t: 'Goodput falls to nearly zero', x: 'The app times out at 5 seconds. Servers keep finishing requests for users who have already left, so almost nothing completes while someone is still waiting. A system that does not choose what to drop drops everything, slowly.', s: { mode: 'none', t: 30 }, bad: true },
+    { t: 'Designed: refuse a quarter immediately', x: 'Refuse about 600 per second at once with a clear message (more than the 500 excess, because a server held at 100% builds long waits). The other 1,900 per second are served normally in a fraction of a second.', s: { mode: 'shed', t: 30 }, good: true },
+    { t: 'A refusal that looks like a failure comes straight back', x: 'If the 600 refused requests are retried immediately, arrivals jump to 3,100 per second, so 1,200 must be refused, and those come back too. Shedding creates the load it was meant to remove.', s: { mode: 'retry', t: 5 }, bad: true },
+    { t: '503 with Retry-After', x: 'Return 503 (or 429) with Retry-After. Clients wait at least that long and add jitter so they do not return in the same second. The refusal itself must be fast and cheap, issued at the load balancer or as the server\'s first check.', s: { mode: 'shed', t: 5 }, good: true },
+    { t: 'Your turn', x: 'Pick a policy and drag the time to see the queue, the wait and the goodput.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = { mode: 'none', t: 20 }; }
+  function render(i, st) {
+    var s = st.free ? F : st.s, m = model(s), h = '';
+    h += lane('Arrivals', 'requests per second', cell(fmt(m.arr) + '/s', m.arr > CAP ? 'warn' : 'done') + cell('capacity ' + fmt(CAP) + '/s', 'pend'));
+    if (s.mode === 'none') h += lane('Queue', 'after ' + s.t + ' s', cell(fmt(m.queue) + ' waiting', m.queue ? 'warn' : 'done') + cell('wait ' + m.wait.toFixed(1) + ' s', m.wait >= TMO ? 'bad' : 'pend'));
+    else h += lane('Refused', 'fast, with 503', cell(fmt(m.refused) + '/s', 'warn') + (s.mode === 'retry' ? cell(Math.round(m.refused / m.arr * 100) + '% of arrivals', 'bad') : cell('Retry-After: clients back off', 'done')));
+    h += lane('Goodput', 'finished while the user is waiting', cell(fmt(m.good) + '/s', m.good < 500 ? 'bad' : 'done'));
+    $('lanes').innerHTML = h;
+    var mm = $('msg'); mm.textContent = m.note; mm.className = 'msg ' + (m.good < 500 || s.mode === 'retry' ? 'bad' : 'ok');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free && !$('tt')) f.innerHTML = '<span id="modes"></span><label class="ctl">Seconds since the game ended <input id="tt" type="range" min="0" max="30" step="1" value="' + F.t + '"><b id="tv">' + F.t + '</b></label>';
+    if (st.free) $('modes').innerHTML = btn('none', 'No shedding', F.mode === 'none') + btn('retry', 'Shed, clients retry at once', F.mode === 'retry') + btn('shed', 'Shed + Retry-After', F.mode === 'shed');
+  }
+  document.addEventListener('input', function (e) { if (e.target.id === 'tt') { F.t = +e.target.value; $('tv').textContent = F.t; ctl.render(); } });
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; F.mode = t.getAttribute('data-a'); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: function () { init(); var e = $('tt'); if (e) { e.value = 20; $('tv').textContent = 20; } } });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s, m = model(s); return { i: ctl.index(), arr: m.arr, queue: m.queue, wait: m.wait, good: m.good, refused: m.refused, msg: $('msg').textContent }; }, setT: function (v) { var e = $('tt'); e.value = v; e.dispatchEvent(new window.Event('input', { bubbles: true })); } };
+
+})();
+</script>
+</body>
+</html>

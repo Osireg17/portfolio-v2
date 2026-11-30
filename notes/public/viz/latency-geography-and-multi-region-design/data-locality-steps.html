@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Data locality: app and database in the same region</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Round-trip times are the rough figures from the notes (under 1 ms, 1 to 2 ms, 60 to 80 ms, 80 to 150 ms); 20 queries per request is illustrative.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+  var HOPS = { same: ['Same datacenter', 0.5], zone: ['Another zone', 1.5], cont: ['Across a continent (NY to LA)', 60], ocean: ['Across an ocean', 100] };
+  function S(hop, q, o) { return Object.assign({ hop: hop, q: q }, o || {}); }
+  var STEPS = [
+    { t: 'Co-located: app and database together', x: 'The app servers and their database sit in the same region. A request that runs 20 queries pays under a millisecond for each round trip, about 10 ms of network in total.', s: S('same', 20) },
+    { t: 'Another zone: a small tax', x: 'Zones in the same region are 1 to 2 ms apart. Spreading replicas across zones is worth it for availability, and 20 queries now cost about 30 ms.', s: S('zone', 20) },
+    { t: 'App in New York, database in Los Angeles', x: 'Every query now crosses the country, roughly 60 ms. The same 20 queries add 1,200 ms of pure waiting, and the request is slow no matter how fast either machine is.', s: S('cont', 20), bad: true },
+    { t: 'The cost multiplies with chattiness', x: 'Round trips add up one after another. Cutting the number of queries (a join, a batch, one aggregate call) helps even when the distance stays: 1 query instead of 20 turns 1,200 ms into 60 ms.', s: S('cont', 1) },
+    { t: 'The fix is locality', x: 'Keep data close to the code that uses it, and both close to the user: put the database in the same region as the app, use a CDN for cacheable content, and route users to the nearest region with geographic DNS.', s: S('same', 20), good: true },
+    { t: 'Your turn', x: 'Choose how far apart the app and database are, and how many queries one request runs.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S('cont', 20); }
+  function render(i, st) {
+    var s = st.free ? F : st.s, rtt = HOPS[s.hop][1], total = rtt * s.q, w = Math.min(100, total / 1300 * 100), h = '';
+    h += lane('Distance', 'app to database', cell(HOPS[s.hop][0], s.hop === 'cont' || s.hop === 'ocean' ? 'warn' : 'done') + cell(rtt + ' ms per round trip', 'pend'));
+    h += lane('Queries per request', 'one after another', cell(String(s.q), 'pend'));
+    h += lane('Network wait', 'queries x round trip', '<div style="flex:1;min-width:120px;height:20px;background:var(--border);border-radius:4px;overflow:hidden"><div style="height:100%;width:' + w + '%;background:' + (total > 200 ? 'var(--bad)' : 'var(--ok)') + '"></div></div>' + cell(fmt(total) + ' ms', total > 200 ? 'bad' : 'done'));
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = total > 200 ? 'Mistake: application servers in one region, database in another.' : 'Network wait is small compared with a typical 100 to 200 ms budget.'; m.className = 'msg ' + (total > 200 ? 'bad' : 'ok');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = Object.keys(HOPS).map(function (k) { return '<button class="btn' + (F.hop === k ? ' on' : '') + '" data-a="h' + k + '">' + HOPS[k][0] + '</button>'; }).join('') + [1, 5, 20].map(function (q) { return '<button class="btn' + (F.q === q ? ' on' : '') + '" data-a="q' + q + '">' + q + ' queries</button>'; }).join('');
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a[0] === 'h') F.hop = a.slice(1); else F.q = +a.slice(1); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s; return { i: ctl.index(), hop: s.hop, q: s.q, total: HOPS[s.hop][1] * s.q, msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

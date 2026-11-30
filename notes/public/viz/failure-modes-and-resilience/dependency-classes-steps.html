@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Critical, degradable and optional dependencies</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The pool split (40 / 25 / 15 / 20 free) is the example in the notes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function btn(id, label, on) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + id + '">' + label + '</button>'; }
+
+  var DEPS = [['payment', 'Payment', 'critical', 40], ['estimate', 'Delivery time estimate', 'degradable', 25], ['analytics', 'Order analytics', 'optional', 0]];
+  function S(o) { return Object.assign({ fail: '', sync: false }, o); }
+  var STEPS = [
+    { t: 'Classify every dependency in advance', x: 'Critical: the request means nothing without it, so fail fast with a clear error. Degradable: the request is worse without it but still useful, so use a short timeout and a defined fallback. Optional: nobody would notice during the request, so it must run asynchronously, outside the request.', s: S({}) },
+    { t: 'Critical: payment fails', x: 'An order cannot exist without payment, so checkout fails fast with a clear message instead of hanging. There is no useful fallback, so the goal is a fast, honest error and threads kept free.', s: S({ fail: 'payment' }) },
+    { t: 'Degradable: the estimate fails', x: 'The delivery time estimate times out quickly and checkout falls back to the city\'s typical delivery time. The order goes through. The fallback must not depend on what failed: the typical time must not come from the estimate service.', s: S({ fail: 'estimate' }) },
+    { t: 'Optional: analytics fails', x: 'Order analytics goes through a queue, outside the request. When it fails, no customer notices and the events are processed later.', s: S({ fail: 'analytics' }) },
+    { t: 'The mistake: "optional" in the request path', x: 'If checkout waits for analytics synchronously and analytics hangs, checkout hangs too. Analytics became critical by accident. Many outages come from something optional sitting in the request path.', s: S({ fail: 'analytics', sync: true }), bad: true },
+    { t: 'Bulkheads protect the server', x: 'The server has 100 threads, split as payment 40, estimate 25, menu 15, leaving 20 free. If payment slows it fills only its own 40. The limits sum to 80, not 100, so health checks and other work still get threads.', s: S({ fail: 'payment', pool: true }) },
+    { t: 'Your turn', x: 'Fail one dependency and choose whether analytics is called asynchronously or inside the request.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S({}); }
+  function outcome(s) {
+    if (s.fail === 'payment') return ['Fails fast with a clear error: no order without payment.', 'warn'];
+    if (s.fail === 'estimate') return ['Order succeeds with the city\'s typical delivery time.', 'done'];
+    if (s.fail === 'analytics') return s.sync ? ['Checkout hangs: analytics became critical by accident.', 'bad'] : ['No customer notices: the event is queued and processed later.', 'done'];
+    return ['Everything healthy.', 'done'];
+  }
+  function render(i, st) {
+    var s = st.free ? F : st.s, o = outcome(s), h = '';
+    DEPS.forEach(function (d) {
+      var down = s.fail === d[0], c = down ? 'bad' : 'done';
+      var how = d[2] === 'critical' ? 'fail fast' : (d[2] === 'degradable' ? 'timeout then fallback' : (s.sync ? 'IN the request path' : 'async, via a queue'));
+      h += lane(d[1], d[2] + ': ' + how, cell(down ? 'failing' : 'healthy', c) + (d[0] === 'analytics' && s.sync ? cell('synchronous call', 'bad') : ''));
+    });
+    h += lane('Checkout', 'the customer sees', cell(o[0], o[1]));
+    if (s.pool) h += lane('Thread pool (100)', 'bulkheads', cell('payment 40: full', 'bad') + cell('estimate 25', 'done') + cell('menu 15', 'done') + cell('20 free', 'done'));
+    $('lanes').innerHTML = h;
+    var m = $('msg'); m.textContent = ''; m.className = 'msg';
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = btn('none', 'All healthy', F.fail === '') + btn('payment', 'Fail payment', F.fail === 'payment') + btn('estimate', 'Fail estimate', F.fail === 'estimate') + btn('analytics', 'Fail analytics', F.fail === 'analytics') + btn('sync', 'Analytics: ' + (F.sync ? 'in the request' : 'asynchronous'), F.sync);
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'sync') F.sync = !F.sync; else F.fail = a === 'none' ? '' : a; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s, o = outcome(s); return { i: ctl.index(), fail: s.fail, sync: s.sync, out: o[0], cls: o[1] }; } };
+
+})();
+</script>
+</body>
+</html>

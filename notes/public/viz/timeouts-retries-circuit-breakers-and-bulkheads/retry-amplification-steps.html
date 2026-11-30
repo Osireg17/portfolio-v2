@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Retries multiply across layers</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. Three attempts per layer and five layers are the numbers from the incident in the notes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  var NAMES = ['Checkout (the user request)', 'Layer 1', 'Layer 2', 'Layer 3', 'Layer 4', 'Promotions database'];
+  var STEPS = [
+    { t: 'One request, five layers', x: 'A single checkout passes through five layers before it reaches the promotions database. When nothing fails, each layer makes one call to the next.', s: { n: 5, mode: 'all', fail: false } },
+    { t: 'The database starts failing', x: 'Now every call to the database fails. Each layer was written sensibly: retry up to three times.', s: { n: 5, mode: 'all', fail: true, only: 1 } },
+    { t: 'Attempts multiply, they do not add', x: 'The last layer tries 3 times. The layer above it also retries 3 times, and each of its attempts triggers 3 more, and so on. One checkout turns into 3, 9, 27, 81 and finally 243 queries on the database (3 to the 5th). Nobody designed that total.', s: { n: 5, mode: 'all', fail: true }, bad: true },
+    { t: 'One layer owns the retries', x: 'Let a single layer retry each call path, and have the others fail straight through. The database now sees 3 calls for the request, not 243.', s: { n: 5, mode: 'one', fail: true }, good: true },
+    { t: 'Add a retry budget', x: 'Cap total retries at about 10% of recent requests per client. Even in a full outage the database sees roughly 1.1 times its normal load, instead of a multiple that grows with depth.', s: { n: 5, mode: 'budget', fail: true }, good: true },
+    { t: 'Your turn', x: 'Change the number of layers and who retries, and read off the load on the database.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = { n: 5, mode: 'all', fail: true }; }
+  function calls(s) {
+    var out = [];
+    for (var i = 0; i <= s.n; i++) {
+      if (!s.fail) out.push(1);
+      else if (s.only) out.push(i < s.n ? 1 : 3);
+      else if (s.mode === 'all') out.push(Math.pow(3, i));
+      else if (s.mode === 'one') out.push(i < s.n ? 1 : 3);
+      else out.push(i < s.n ? 1 : 1.1);
+    }
+    return out;
+  }
+  function render(i, st) {
+    var s = st.free ? F : st.s, c = calls(s), h = '';
+    for (var k = 0; k <= s.n; k++) {
+      var nm = k === 0 ? 'Checkout' : (k === s.n ? 'Promotions database' : 'Layer ' + k);
+      var cls = c[k] > 20 ? 'bad' : (c[k] > 1 ? 'warn' : 'pend');
+      h += lane(nm, k === 0 ? 'the user request' : 'calls arriving here', cell(c[k] + (k === 0 ? ' request' : ' call' + (c[k] === 1 ? '' : 's')), cls));
+    }
+    $('lanes').innerHTML = h;
+    var bot = c[s.n], m = $('msg');
+    m.textContent = 'The database receives ' + bot + (bot === 1 ? ' call' : ' calls') + ' for one user request' + (bot > 20 ? ': retry amplification.' : '.'); m.className = 'msg ' + (bot > 20 ? 'bad' : 'ok');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = [2, 3, 4, 5].map(function (n) { return '<button class="btn' + (F.n === n ? ' on' : '') + '" data-a="n' + n + '">' + n + ' layers</button>'; }).join('') + [['all', 'Every layer retries'], ['one', 'One layer retries'], ['budget', 'Retry budget']].map(function (x) { return '<button class="btn' + (F.mode === x[0] ? ' on' : '') + '" data-a="' + x[0] + '">' + x[1] + '</button>'; }).join('');
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (/^n/.test(a)) F.n = +a.slice(1); else F.mode = a; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s, c = calls(s); return { i: ctl.index(), calls: c, bottom: c[s.n], msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

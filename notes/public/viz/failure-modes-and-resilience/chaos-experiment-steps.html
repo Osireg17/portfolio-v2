@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A chaos experiment with a written hypothesis</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The checkout example, 40 requests/s, 200 threads and the 2.4 s result are from the notes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+  function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function btn(id, label, on) { return '<button class="btn' + (on ? ' on' : '') + '" data-a="' + id + '">' + label + '</button>'; }
+
+  function model(f) {
+    var base = 0.4, succ, p99, list, thr, note;
+    if (f.fault === 'refused') { succ = 99.9; p99 = base + (f.dep ? 0.05 : 0); list = f.dep ? false : true; thr = 0; note = 'A refused connection fails in milliseconds and frees the thread.'; }
+    else if (f.timeout) { succ = 99.7; p99 = base + 1 + (f.dep ? 1 : 0); list = !f.dep; thr = 0; note = f.dep ? 'The fallback calls the recommendation service, which is also slow: 0.4 s + 1 s timeout + 1 s fallback timeout.' : 'The 1 s timeout fires and checkout shows its own fixed list.'; }
+    else { succ = 0; p99 = 30; list = false; thr = 200; note = 'No working timeout: at 40 requests/s, all 200 worker threads are busy within 5 s (40 x 5), and payments that never call recommendations stop too.'; }
+    var miss = []; if (succ < 99.5) miss.push('success'); if (p99 > 1.5) miss.push('p99'); if (!list) miss.push('list');
+    return { succ: succ, p99: p99, list: list, thr: thr, miss: miss, note: note };
+  }
+  function S(o) { return Object.assign({ fault: 'slow', timeout: true, dep: true }, o); }
+  var STEPS = [
+    { t: 'Checklist done, never tested for real', x: 'The checkout passes the review: timeouts, a breaker and fallbacks. One line is unticked: tested against a real failure. Failure-handling code only runs when something fails, so its bugs hide until then.', s: S({}), pre: true },
+    { t: 'Write the hypothesis first', x: 'An experiment has a prediction that can be proved wrong. Fault: recommendation responses delayed 30 s. Expected: the 1 s timeout fires and checkout shows a fixed bestseller list. Steady state: success above 99.5%, p99 under 1.5 s, list shown. It is wrong if any of those fail.', s: S({}), hyp: true },
+    { t: 'Inject slowness before unavailability', x: 'A refused connection fails in milliseconds and most systems cope. A 30 s delay with no working timeout holds threads: at 40 requests/s all 200 worker threads are busy within 5 seconds, and payment confirmations stop even though they never call recommendations.', s: S({ timeout: false }), bad: true },
+    { t: 'Run it small, with a stop rule', x: 'Staging first, then 1% of production checkouts at a quiet hour. A stop rule (stop if success in the experiment group falls below 99% for two minutes), and a named engineer who can revert with one command. Measure only the experiment group, because the other 99% would hide the effect.', s: S({}), run: true },
+    { t: 'Compare with the prediction', x: 'Success was 99.7%, as predicted. But p99 was 2.4 s instead of under 1.5 s, and the bestseller slot was empty. Two wrong predictions, which is exactly what the experiment is for.', s: S({}), bad: true },
+    { t: 'The fallback that was never run', x: 'Both misses have one cause: the fallback fetched the bestseller list from the recommendation service, the same service that had failed. 0.4 s normal work + 1 s timeout + 1 s fallback timeout = 2.4 s, and nothing to show.', s: S({ dep: true }), bad: true },
+    { t: 'Fix it and rerun', x: 'Keep the list in checkout\'s own memory, refreshed daily. On rerun every prediction held. List everything a fallback calls: if it includes the failed dependency, it is not a fallback.', s: S({ dep: false }), good: true },
+    { t: 'Your turn', x: 'Choose the fault, whether the timeout works, and whether the fallback depends on the failed service, then compare with the prediction.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S({}); }
+  function render(i, st) {
+    var s = st.free ? F : st.s, m = model(s), h = '';
+    if (!st.free && STEPS[i].pre) h += lane('Checklist', 'before the experiment', cell('timeouts: yes', 'done') + cell('circuit breaker: yes', 'done') + cell('fallbacks: yes', 'done') + cell('tested against a real failure: no', 'bad'));
+    else if (!st.free && STEPS[i].hyp) h += lane('The fault', 'what we inject', cell('recommendation responses delayed 30 s', 'warn')) + lane('Expected behaviour', 'the prediction', cell('1 s timeout fires; fixed bestseller list shown', 'pend')) + lane('Steady state', 'checkable numbers', cell('success > 99.5%', 'pend') + cell('p99 < 1.5 s', 'pend') + cell('list shown', 'pend')) + lane('Proved wrong if', 'any of these fail', cell('success < 99.5%, p99 > 1.5 s, or no list', 'bad'));
+    else {
+      h += lane('Fault', s.fault === 'slow' ? '30 s delay' : 'connection refused', cell(s.fault === 'slow' ? 'recommendations slow' : 'recommendations refuse', 'warn') + cell(s.timeout ? 'timeout 1 s works' : 'no working timeout', s.timeout ? 'done' : 'bad') + cell(s.dep ? 'fallback calls recommendations' : 'fallback in checkout memory', s.dep ? 'bad' : 'done'));
+      if (m.thr) h += lane('Worker threads (200)', '40 requests/s x 5 s', rep(24, '', 'bad') + '<span class="h">' + m.thr + ' of 200 busy</span>');
+      h += lane('Checkout success', 'predicted above 99.5%', cell(m.succ + '%', m.succ >= 99.5 ? 'done' : 'bad'));
+      h += lane('p99 latency', 'predicted under 1.5 s', cell(m.p99.toFixed(1) + ' s', m.p99 <= 1.5 ? 'done' : 'bad'));
+      h += lane('Bestseller list', 'predicted shown', cell(m.list ? 'shown' : 'empty slot', m.list ? 'done' : 'bad'));
+    }
+    $('lanes').innerHTML = h;
+    var mm = $('msg'); var showRes = st.free || (!STEPS[i].pre && !STEPS[i].hyp);
+    mm.textContent = showRes ? (m.miss.length ? 'Prediction wrong: ' + m.miss.join(', ') + '. ' + m.note : 'Every prediction held. ' + m.note) : ''; mm.className = 'msg ' + (showRes ? (m.miss.length ? 'bad' : 'ok') : '');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = btn('slow', 'Inject slowness', F.fault === 'slow') + btn('refused', 'Refuse connections', F.fault === 'refused') + btn('timeout', 'Timeout works: ' + (F.timeout ? 'yes' : 'no'), F.timeout) + btn('dep', 'Fallback calls the failed service: ' + (F.dep ? 'yes' : 'no'), F.dep);
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'timeout' || a === 'dep') F[a] = !F[a]; else F.fault = a; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s, m = model(s); return { i: ctl.index(), succ: m.succ, p99: m.p99, list: m.list, thr: m.thr, miss: m.miss.slice(), msg: $('msg').textContent }; } };
+
+})();
+</script>
+</body>
+</html>

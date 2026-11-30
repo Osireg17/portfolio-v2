@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Retries with exponential backoff and jitter</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. The 100 ms base and 1,000 clients are illustrative; the 3 attempts, 10% budget and 1.1x figure are from the Google SRE book as quoted in the notes.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  function S(o) { return Object.assign({ att: [], win: [], herd: false, rules: false }, o); }
+  function A(l, c) { return { l: l, c: c }; }
+  var STEPS = [
+    { t: 'The first call fails', x: 'The service answers 503, a transient fault such as a deploy or a failover. Retrying is a bet that it will clear by itself.', s: S({ att: [A('try 1: 503', 'bad')] }) },
+    { t: 'Wait, with randomness', x: 'Do not retry at once. Wait a random time up to a cap that doubles each attempt: delay = random(0, min(max, base x 2^attempt)). The first window is 0 to 100 ms.', s: S({ att: [A('try 1: 503', 'bad')], win: [A('wait up to 100 ms', 'warn')] }) },
+    { t: 'The window doubles', x: 'Retry 1 also fails (a timeout), so the window doubles to 200 ms, then 400 ms. Waiting longer after each failure gives a struggling service room to recover.', s: S({ att: [A('try 1: 503', 'bad'), A('retry 1: 503', 'bad'), A('retry 2: timeout', 'bad')], win: [A('up to 100 ms', 'warn'), A('up to 200 ms', 'warn'), A('up to 400 ms', 'warn')] }) },
+    { t: 'The fault clears', x: 'Retry 3 succeeds. Retries fix transient and intermittent faults. They do nothing for a permanent fault or a 4xx error, which should never be retried.', s: S({ att: [A('try 1: 503', 'bad'), A('retry 1: 503', 'bad'), A('retry 2: timeout', 'bad'), A('retry 3: 200 OK', 'done')], win: [A('up to 100 ms', 'warn'), A('up to 200 ms', 'warn'), A('up to 400 ms', 'warn')] }) },
+    { t: 'Why the randomness matters', x: 'A thousand clients that failed together and use the same fixed backoff retry together, in waves, hitting the recovering service all at once. Jitter spreads the same thousand retries across the window.', s: S({ herd: true }) },
+    { t: 'Cap the attempts and the total', x: 'Cap attempts (three), and add a retry budget so total extra load stays bounded: retries at most about 10% of recent requests per client. Retrying until it works has no limit on the load it adds.', s: S({ rules: true }) },
+    { t: 'Your turn', x: 'Pick the attempt number and turn jitter on or off, and see how 1,000 clients spread their next retry across four time slices of the window.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = { n: 1, jitter: false }; }
+  function buckets(n, jitter) { return jitter ? [250, 250, 250, 250] : [0, 0, 0, 1000]; }
+  function win(n) { return 100 * Math.pow(2, n - 1); }
+  function herdLanes(w, j) {
+    var q = w / 4, lab = [0, 1, 2, 3].map(function (k) { return Math.round(k * q) + '-' + Math.round((k + 1) * q) + ' ms'; });
+    var b = buckets(0, j);
+    return lane(j ? 'With jitter' : 'Fixed backoff', '1,000 clients retrying', b.map(function (c, k) { return cell(lab[k] + ': ' + c, c > 300 ? 'bad' : (c ? 'done' : 'pend')); }).join(''));
+  }
+  function render(i, st) {
+    var h = '', s = st.free ? null : st.s;
+    if (st.free) {
+      var w = win(F.n);
+      h += lane('Attempt ' + F.n, 'backoff window 0 to ' + w + ' ms', cell('0 - ' + w + ' ms', 'warn'));
+      h += herdLanes(w, F.jitter);
+      var mm = F.jitter ? 'Spread evenly: about 250 clients per slice, no wave.' : 'All 1,000 retry at the same moment: a thundering herd.';
+      $('msg').textContent = mm; $('msg').className = 'msg ' + (F.jitter ? 'ok' : 'bad');
+    } else {
+      if (s.att.length) h += lane('Calls', 'what the client sends', s.att.map(function (a) { return cell(a.l, a.c); }).join(''));
+      if (s.win.length) h += lane('Wait before the next call', 'random, capped, doubling', s.win.map(function (a) { return cell(a.l, a.c); }).join(''));
+      if (s.herd) h += herdLanes(100, false) + herdLanes(100, true);
+      if (s.rules) h += lane('Per request', 'attempts', cell('at most 3 attempts', 'warn')) + lane('Per client', 'retry budget', cell('retries under 10% of requests', 'warn')) + lane('Load on the dependency in a full outage', 'Google SRE book', cell('retry until it works: unbounded', 'bad') + cell('3 attempts: 3x', 'warn') + cell('3 attempts + 10% budget: about 1.1x', 'done'));
+      $('msg').textContent = ''; $('msg').className = 'msg';
+    }
+    $('lanes').innerHTML = h;
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = [1, 2, 3].map(function (n) { return '<button class="btn' + (F.n === n ? ' on' : '') + '" data-a="n' + n + '">Attempt ' + n + '</button>'; }).join('') + '<button class="btn' + (F.jitter ? ' on' : '') + '" data-a="j">Jitter: ' + (F.jitter ? 'on' : 'off') + '</button>';
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'j') F.jitter = !F.jitter; else F.n = +a.slice(1); ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { return { i: ctl.index(), n: F.n, jitter: F.jitter, win: win(F.n), b: buckets(0, F.jitter), msg: $('msg').textContent, chips: $('lanes').querySelectorAll('.cl').length }; } };
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bulkheads: capped pools per dependency</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+.mode{font-weight:700;color:var(--accent);margin:8px 0 4px}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);margin-top:6px}
+.lane .nm{font-weight:600}.lane .sub{font-size:11px;color:var(--muted);display:block;font-weight:400}
+.cells{display:flex;gap:4px;flex-wrap:wrap;min-height:26px;align-items:center}
+.cells .h{font-size:11px;color:var(--muted);margin-right:2px}
+.cl{min-width:30px;height:24px;padding:0 6px;border-radius:5px;border:1px solid var(--border);font-size:12px;display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;white-space:nowrap}
+.cl.pend{border-color:var(--accent);color:var(--accent)}.cl.done{background:var(--ok);border-color:var(--ok);color:#fff}
+.cl.bad{background:var(--bad);border-color:var(--bad);color:#fff}.cl.warn{border-color:var(--warn);color:var(--warn)}
+.cl.nxt{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}.cl.dead{opacity:.45;text-decoration:line-through}
+.cl.hot{border-color:var(--accent);background:var(--accent);color:#fff}
+.empty{color:var(--muted);font-size:12px}
+@media(max-width:560px){.lane{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="dots" id="dots"></div>
+<div class="card story" aria-live="polite"><h3 id="title"></h3><p id="text"></p></div>
+<div id="lanes"></div>
+<div class="msg" id="msg" style="min-height:1.6em;margin-top:6px"></div>
+<div class="nav">
+  <button class="btn" id="back">&larr; Back</button>
+  <button class="btn primary" id="next">Next &rarr;</button>
+  <button class="btn" id="restart">Restart</button>
+  <span class="free" id="free"></span>
+</div>
+<div class="hint">Use the arrow keys or the buttons. 60 threads, limits of 15 and 25, and the 30 + 30 counter-example are the numbers from the notes. P = a promotions call, T = a tax call.</div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/steps.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+
+  function cell(e, c) { return '<span class="cl ' + (c || '') + '">' + e + '</span>'; }
+  function lane(n, sub, cells) { return '<div class="lane"><span class="nm">' + n + '<span class="sub">' + sub + '</span></span><div class="cells">' + cells + '</div></div>'; }
+  function rep(n, ch, c) { var o = ''; for (var i = 0; i < n; i++) o += cell(ch, c); return o; }
+
+  function S(o) { return Object.assign({ promo: false, tax: false, caps: null, to: false, note: '' }, o); }
+  var STEPS = [
+    { t: 'One shared pool of 60 threads', x: 'A pricing instance has 60 worker threads. Calls to promotions, calls to the tax service and everything else draw from the same pool. While everything is quick, there is plenty to spare.', s: S({}) },
+    { t: 'Promotions slows down', x: 'With no isolation, a slow promotions service takes whatever threads it can, and because its calls hang it takes all 60. Orders that never needed a discount cannot get a thread either. The failure has spread to work that never touched it.', s: S({ promo: true }), bad: true },
+    { t: 'Give each dependency a capped pool', x: 'Cap promotions at 15 threads and the tax service at 25. A promotions call over its limit fails at once and the fallback answers. When promotions slows, the other 45 threads keep pricing orders, with no extra code.', s: S({ promo: true, caps: [15, 25] }), good: true },
+    { t: 'The catch: limits must sum to less than the pool', x: 'If the limits summed to 60 (30 + 30), every thread would be busy whenever both dependencies are busy. Nothing is left for health checks or work that calls no dependency, the load balancer marks the server dead, and the failure spreads anyway. The spare threads are what make the limits mean something.', s: S({ promo: true, tax: true, caps: [30, 30] }), bad: true },
+    { t: 'Pair every bulkhead with timeouts', x: 'A bulkhead without timeouts fills with stuck calls and stays full. With a 200 ms timeout each promotions thread is released quickly, so the 15 threads keep turning over instead of being held for seconds.', s: S({ promo: true, caps: [15, 25], to: true }), good: true },
+    { t: 'Your turn', x: 'Slow down promotions or the tax service, turn bulkheads on, choose limits that leave headroom or not, and add timeouts.', free: true, s: null }
+  ];
+  var F, ctl;
+  function init() { F = S({ promo: true }); }
+  function model(s) {
+    var p = 0, t = 0, base = 0;
+    if (!s.caps) { if (s.promo || s.tax) { p = s.promo ? (s.tax ? 30 : 60) : 0; t = s.tax ? (s.promo ? 30 : 60) : 0; } }
+    else { p = s.promo ? s.caps[0] : 0; t = s.tax ? s.caps[1] : 0; }
+    if (s.to) { p = Math.min(p, 3); t = Math.min(t, 3); }
+    var left = 60 - p - t;
+    return { p: p, t: t, left: left };
+  }
+  function render(i, st) {
+    var s = st.free ? F : st.s, m = model(s), h = '', c = '';
+    for (var k = 0; k < 60; k++) c += k < m.p ? cell('P', 'bad') : (k < m.p + m.t ? cell('T', 'warn') : cell('', 'pend'));
+    var caps = s.caps ? 'promotions max ' + s.caps[0] + ', tax max ' + s.caps[1] + ' (sum ' + (s.caps[0] + s.caps[1]) + ' of 60)' : 'no limits: shared pool';
+    h += lane('Pricing instance', '60 worker threads', c);
+    h += lane('Limits', 'bulkheads', cell(caps, s.caps ? (s.caps[0] + s.caps[1] >= 60 ? 'warn' : 'done') : 'pend') + cell(s.to ? 'timeouts: 200 ms' : 'timeouts: none', s.to ? 'done' : 'pend'));
+    h += lane('Dependencies', 'what is slow', cell('promotions ' + (s.promo ? 'slow' : 'ok'), s.promo ? 'bad' : 'done') + cell('tax ' + (s.tax ? 'slow' : 'ok'), s.tax ? 'bad' : 'done'));
+    h += lane('Threads left', 'other work and health checks', cell(String(m.left), m.left === 0 ? 'bad' : (m.left < 20 ? 'warn' : 'done')));
+    $('lanes').innerHTML = h;
+    var msg = m.left === 0 ? 'No thread left: health checks fail and the server looks dead.' : (m.p + m.t === 0 ? 'Everything is quick: plenty of threads to spare.' : m.left + ' threads keep serving work that never touches the slow dependency.');
+    var mm = $('msg'); mm.textContent = msg; mm.className = 'msg ' + (m.left === 0 ? 'bad' : 'ok');
+    var f = $('free'); f.style.display = st.free ? 'inline-flex' : 'none';
+    if (st.free) f.innerHTML = '<button class="btn' + (F.promo ? ' on' : '') + '" data-a="promo">Promotions slow: ' + (F.promo ? 'yes' : 'no') + '</button><button class="btn' + (F.tax ? ' on' : '') + '" data-a="tax">Tax slow: ' + (F.tax ? 'yes' : 'no') + '</button><button class="btn' + (!F.caps ? ' on' : '') + '" data-a="none">No bulkheads</button><button class="btn' + (F.caps && F.caps[0] === 15 ? ' on' : '') + '" data-a="c15">15 + 25 of 60</button><button class="btn' + (F.caps && F.caps[0] === 30 ? ' on' : '') + '" data-a="c30">30 + 30 of 60</button><button class="btn' + (F.to ? ' on' : '') + '" data-a="to">Timeouts: ' + (F.to ? 'on' : 'off') + '</button>';
+  }
+  $('free').addEventListener('click', function (e) { var t = e.target.closest('button'); if (!t) return; var a = t.getAttribute('data-a'); if (a === 'promo' || a === 'tax' || a === 'to') F[a] = !F[a]; else if (a === 'none') F.caps = null; else F.caps = a === 'c15' ? [15, 25] : [30, 30]; ctl.render(); });
+  init();
+  ctl = VizSteps.mount({ steps: STEPS, render: render, onRestart: init });
+  window.__viz = { go: ctl.go, state: function () { var s = ctl.index() === STEPS.length - 1 ? F : STEPS[ctl.index()].s, m = model(s); return { i: ctl.index(), p: m.p, t: m.t, left: m.left, msg: $('msg').textContent, chips: $('lanes').querySelectorAll('.cl').length }; } };
+
+})();
+</script>
+</body>
+</html>
