@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shortest paths walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var DJ_JAVA = [
+    'static long[] dijkstra(List<List<Edge>> g, int s, int[] parent) {',
+    '    int n = g.size();',
+    '    long[] dist = new long[n];',
+    '    Arrays.fill(dist, INF);',
+    '    Arrays.fill(parent, -1);',
+    '    PriorityQueue<long[]> pq = new PriorityQueue<>((a, b) -> Long.compare(a[0], b[0]));',
+    '    dist[s] = 0;',
+    '    pq.offer(new long[]{0, s});',
+    '    while (!pq.isEmpty()) {',
+    '        long[] top = pq.poll();',
+    '        int u = (int) top[1];',
+    '        if (top[0] > dist[u]) continue;',
+    '        for (Edge e : g.get(u)) {',
+    '            long nd = dist[u] + e.w();',
+    '            if (nd < dist[e.to()]) {',
+    '                dist[e.to()] = nd;',
+    '                parent[e.to()] = u;',
+    '                pq.offer(new long[]{nd, e.to()});',
+    '            }',
+    '        }',
+    '    }',
+    '    return dist;',
+    '}'
+  ];
+  var DJ_PY = [
+    'def dijkstra(g, s):',
+    '    n = len(g)',
+    '    dist = [INF] * n',
+    '    parent = [-1] * n',
+    '    dist[s] = 0',
+    '    heap = [(0, s)]',
+    '    while heap:',
+    '        d, u = heapq.heappop(heap)',
+    '        if d > dist[u]:',
+    '            continue',
+    '        for v, w in g[u]:',
+    '            nd = d + w',
+    '            if nd < dist[v]:',
+    '                dist[v] = nd',
+    '                parent[v] = u',
+    '                heapq.heappush(heap, (nd, v))',
+    '    return dist, parent'
+  ];
+  var DJ_MAP = {
+    java: { INIT: [1, 2, 3, 4, 5, 6, 7], POP: [8, 9, 10], STALE: 11, EDGE: [12, 13, 14], UPDATE: [15, 16, 17], RET: 21 },
+    python: { INIT: [1, 2, 3, 4, 5], POP: [6, 7], STALE: [8, 9], EDGE: [10, 11, 12], UPDATE: [13, 14, 15], RET: 16 }
+  };
+  var BF_JAVA = [
+    'static long[] bellmanFord(int n, int[][] edges, int s) {',
+    '    long[] dist = new long[n];',
+    '    Arrays.fill(dist, INF);',
+    '    dist[s] = 0;',
+    '    for (int round = 1; round < n; round++) {',
+    '        boolean changed = false;',
+    '        for (int[] e : edges) {',
+    '            if (dist[e[0]] != INF && dist[e[0]] + e[2] < dist[e[1]]) {',
+    '                dist[e[1]] = dist[e[0]] + e[2];',
+    '                changed = true;',
+    '            }',
+    '        }',
+    '        if (!changed) return dist;',
+    '    }',
+    '    for (int[] e : edges)',
+    '        if (dist[e[0]] != INF && dist[e[0]] + e[2] < dist[e[1]]) return null;',
+    '    return dist;',
+    '}'
+  ];
+  var BF_PY = [
+    'def bellman_ford(n, edges, s):',
+    '    dist = [INF] * n',
+    '    dist[s] = 0',
+    '    for _ in range(n - 1):',
+    '        changed = False',
+    '        for a, b, w in edges:',
+    '            if dist[a] + w < dist[b]:',
+    '                dist[b] = dist[a] + w',
+    '                changed = True',
+    '        if not changed:',
+    '            return dist',
+    '    for a, b, w in edges:',
+    '        if dist[a] + w < dist[b]:',
+    '            return None',
+    '    return dist'
+  ];
+  var BF_MAP = {
+    java: { INIT: [1, 2, 3], ROUND: [4, 5], EDGE: [6, 7], RELAX: [8, 9], EARLY: 12, CHECK: [14, 15], NEG: 15, RET: 16 },
+    python: { INIT: [1, 2], ROUND: [3, 4], EDGE: [5, 6], RELAX: [7, 8], EARLY: [9, 10], CHECK: [11, 12], NEG: 13, RET: 14 }
+  };
+  var INF = Infinity;
+  function fmt(x) { return x === INF ? '∞' : String(x); }
+  function adj(n, edges) { var g = []; for (var i = 0; i < n; i++) g.push([]); edges.forEach(function (e) { g[e[0]].push([e[1], e[2]]); }); return g; }
+
+  function dijkstra(n, edges, s) {
+    var g = adj(n, edges), F = [], dist = [], done = [], parent = [], heap = [[0, s]], i;
+    for (i = 0; i < n; i++) { dist.push(INF); done.push(false); parent.push(-1); }
+    dist[s] = 0;
+    function push(o) { o.mode = 'dijkstra'; o.dist = dist.slice(); o.done = done.slice(); o.parent = parent.slice(); o.heap = heap.map(function (h) { return h.slice(); }); F.push(o); }
+    push({ lines: ['INIT'], u: null, cap: 'Every distance starts at infinity except the source, which is 0. The heap holds (distance, vertex) pairs, closest first.' });
+    while (heap.length) {
+      heap.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+      var top = heap.shift(), d = top[0], u = top[1];
+      if (d > dist[u]) { push({ lines: ['POP', 'STALE'], u: u, stale: true, cap: 'Take (' + d + ', ' + u + ') off the heap. Vertex ' + u + ' already has a shorter distance, ' + dist[u] + ', so this entry is stale. Skip it.' }); continue; }
+      done[u] = true;
+      push({ lines: ['POP'], u: u, cap: 'Take the closest entry, (' + d + ', ' + u + '). Vertex ' + u + ' is final at distance ' + d + ', because every other path is at least as long and no edge is negative.' });
+      g[u].forEach(function (e) {
+        var v = e[0], w = e[1], nd = dist[u] + w;
+        push({ lines: ['EDGE'], u: u, v: v, w: w, cap: 'Edge ' + u + ' → ' + v + ' costs ' + w + ': ' + dist[u] + ' + ' + w + ' = ' + nd + ' against ' + fmt(dist[v]) + (nd < dist[v] ? ', which is shorter.' : ', which is no better.') });
+        if (nd < dist[v]) {
+          dist[v] = nd; parent[v] = u; heap.push([nd, v]);
+          push({ lines: ['UPDATE'], u: u, v: v, w: w, upd: true, cap: 'Record distance ' + nd + ' for ' + v + ', remember ' + u + ' as its parent, and push (' + nd + ', ' + v + ') onto the heap.' });
+        }
+      });
+    }
+    var res = dist.map(function (x) { return x === INF ? 'inf' : x; });
+    push({ lines: ['RET'], u: null, finished: true, result: res, cap: 'The heap is empty. Final distances: [' + dist.map(fmt).join(', ') + ']. Bold arrows are the shortest-path tree.' });
+    return F;
+  }
+
+  function bellman(n, edges, s) {
+    var F = [], dist = [], i, round = 0, k;
+    for (i = 0; i < n; i++) dist.push(INF);
+    dist[s] = 0;
+    function push(o) { o.mode = 'bf'; o.dist = dist.slice(); o.round = round; F.push(o); }
+    function can(e) { return dist[e[0]] !== INF && dist[e[0]] + e[2] < dist[e[1]]; }
+    push({ lines: ['INIT'], cur: null, cap: 'Every distance starts at infinity except the source. Bellman-Ford does not use a heap: it just scans every edge, round after round.' });
+    for (round = 1; round < n; round++) {
+      var changed = false;
+      push({ lines: ['ROUND'], cur: null, cap: 'Round ' + round + ' of at most ' + (n - 1) + '. After this round every shortest path with up to ' + round + ' edges is correct.' });
+      for (k = 0; k < edges.length; k++) {
+        var e = edges[k];
+        push({ lines: ['EDGE'], cur: k, cap: 'Edge ' + e[0] + ' → ' + e[1] + ' (' + e[2] + '): ' + (dist[e[0]] === INF ? fmt(INF) + ' is unreached, so nothing to relax.' : dist[e[0]] + ' + ' + e[2] + ' = ' + (dist[e[0]] + e[2]) + ' against ' + fmt(dist[e[1]]) + (can(e) ? ', which is shorter.' : ', which is no better.')) });
+        if (can(e)) { dist[e[1]] = dist[e[0]] + e[2]; changed = true; push({ lines: ['RELAX'], cur: k, upd: true, cap: 'Update ' + e[1] + ' to ' + dist[e[1]] + '.' }); }
+      }
+      if (!changed) { push({ lines: ['EARLY'], cur: null, finished: true, result: dist.map(function (x) { return x === INF ? 'inf' : x; }), cap: 'Round ' + round + ' changed nothing, so the distances are final. Stop early.' }); return F; }
+    }
+    round = n - 1;
+    for (k = 0; k < edges.length; k++) {
+      var e2 = edges[k];
+      push({ lines: ['CHECK'], cur: k, checking: true, cap: 'Extra pass ' + (k + 1) + ': can edge ' + e2[0] + ' → ' + e2[1] + ' still improve something? ' + (can(e2) ? 'Yes.' : 'No.') });
+      if (can(e2)) { push({ lines: ['NEG'], cur: k, bad: true, finished: true, result: 'neg-cycle', cap: 'After ' + (n - 1) + ' rounds an edge still improves a distance, so a negative cycle is reachable. No shortest path exists.' }); return F; }
+    }
+    push({ lines: ['RET'], cur: null, finished: true, result: dist.map(function (x) { return x === INF ? 'inf' : x; }), cap: 'No edge improves anything in the extra pass, so there is no negative cycle. Final distances: [' + dist.map(fmt).join(', ') + '].' });
+    return F;
+  }
+
+  var svg, built = null, G, hb, dr, tx = {}, pts, wl = [], W = 760;
+  function build(n, edges, mode) {
+    var key = n + JSON.stringify(edges) + mode; if (built === key) return; built = key;
+    D.reset(svg, W, 520);
+    var cx = 230, cy = 175, R = 115, i; pts = [];
+    for (i = 0; i < n; i++) { var ang = -Math.PI / 2 + i * 2 * Math.PI / n; pts.push({ x: cx + R * Math.cos(ang) * 1.25, y: cy + R * Math.sin(ang) }); }
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    G = D.graph(svg, { pts: pts, edges: edges.map(function (e) { return { a: e[0], b: e[1] }; }), r: 20, directed: true });
+    wl = edges.map(function (e) {
+      var a = pts[e[0]], b = pts[e[1]], mx = a.x + (b.x - a.x) * 0.3, my = a.y + (b.y - a.y) * 0.3, dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      var t = D.text(svg, mx - dy / d * 14, my + dx / d * 14 + 5, e[2], 'm', 'middle'); t.style.fontWeight = 600; return t;
+    });
+    hb = D.boxes(svg, { x: 24, y: 385, dir: 'h', w: mode === 'bf' ? 74 : 62, h: 34, gap: 6, title: mode === 'bf' ? 'Edges (from → to : weight)' : 'Heap (distance, vertex), smallest first', titleY: 371, empty: '(empty)' });
+    D.text(svg, 24, 444, 'Distance from the source', 'm', 'start');
+    var vals = []; for (i = 0; i < n; i++) vals.push('∞');
+    dr = D.row(svg, { vals: vals, y: 454, W: W, idx: true, cw: 54, h: 36, x0: 24 });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var inp = ctx.input, bf = ctx.mode === 'bf', n = inp.n; build(n, inp.edges, ctx.mode);
+    var i;
+    for (i = 0; i < n; i++) {
+      var st = 'base', fin = f.dist[i] !== INF;
+      if (bf) { if (fin) st = 'win'; if (f.cur != null && inp.edges[f.cur][1] === i) st = f.bad ? 'bad' : (f.upd ? 'found' : 'on'); }
+      else { if (fin) st = 'win'; if (f.done[i]) st = 'found'; if (f.u === i) st = 'on'; }
+      G.node(i, st, '');
+      dr.set(i, fin ? (st === 'base' ? 'win' : st) : 'base', fmt(f.dist[i]));
+    }
+    inp.edges.forEach(function (e) { G.edge(e[0], e[1], ''); });
+    if (!bf) {
+      for (i = 0; i < n; i++) if (f.parent[i] >= 0) G.edge(f.parent[i], i, 'tree');
+      if (f.v != null && !f.upd) G.edge(f.u, f.v, 'look');
+      hb.set(f.heap.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (h) { return { t: h[0] + ', ' + h[1], cls: f.u != null && f.stale && h[1] === f.u ? 'bad' : '' }; }));
+      tx.a.textContent = 'Dijkstra from vertex ' + inp.s; tx.b.textContent = 'edge weights are shown beside each arrow';
+    } else {
+      if (f.cur != null) G.edge(inp.edges[f.cur][0], inp.edges[f.cur][1], f.bad ? 'bad' : 'look');
+      hb.set(inp.edges.map(function (e, k) { return { t: e[0] + '→' + e[1] + ' : ' + e[2], cls: k === f.cur ? (f.bad ? 'bad' : (f.upd ? 'found' : 'on')) : '' }; }));
+      tx.a.textContent = 'Bellman-Ford from vertex ' + inp.s + (f.round ? ' · round ' + f.round : '');
+      tx.b.textContent = f.checking ? 'checking for a negative cycle' : 'at most ' + (n - 1) + ' rounds';
+    }
+  }
+  function parse(v, mode) {
+    var n = Number(v.n), s = Number(v.s);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 2 || n > 7) return { ok: false, error: 'Use 2 to 7 vertices.' };
+    if (!isFinite(s) || s !== Math.floor(s) || s < 0 || s >= n) return { ok: false, error: 'The source must be a vertex from 0 to ' + (n - 1) + '.' };
+    var edges = [], seen = {}, parts = v.edges.split(/[,;]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    for (var i = 0; i < parts.length; i++) {
+      var m = /^(\d+)\s*-\s*(\d+)\s*:\s*(-?\d+)$/.exec(parts[i]);
+      if (!m) return { ok: false, error: 'Write edges like "0-1:4, 1-2:3" (from-to:weight).' };
+      var a = Number(m[1]), b = Number(m[2]), w = Number(m[3]);
+      if (a >= n || b >= n || a === b) return { ok: false, error: 'Edges need two different vertices from 0 to ' + (n - 1) + '.' };
+      if (Math.abs(w) > 9) return { ok: false, error: 'Use weights from -9 to 9.' };
+      if (w < 0 && mode === 'dijkstra') return { ok: false, error: 'Dijkstra needs non-negative weights. Switch to Bellman-Ford to use a negative edge.' };
+      var k = Math.min(a, b) + '-' + Math.max(a, b); if (seen[k]) return { ok: false, error: 'Use each pair of vertices once, in one direction.' }; seen[k] = 1;
+      edges.push([a, b, w]);
+    }
+    if (edges.length > 8) return { ok: false, error: 'Use at most 8 edges.' };
+    return { ok: true, input: { n: n, s: s, edges: edges } };
+  }
+  function inputFor(neg) {
+    return { fields: [{ id: 'n', label: 'Vertices', value: '6', width: '4em' }, { id: 'edges', label: 'Edges (from-to:weight)', value: '0-1:4, 0-2:1, 2-1:2, 1-3:1, 2-3:5, 3-4:3, 4-5:1', width: '24em' }, { id: 's', label: 'Source', value: '0', width: '4em' }],
+      presets: neg ? [{ label: 'Negative edge', values: { n: '5', edges: '0-1:4, 0-2:5, 1-3:-3, 2-1:-2, 3-4:2', s: '0' } }, { label: 'Negative cycle', values: { n: '4', edges: '0-1:1, 1-2:-3, 2-1:1, 2-3:2', s: '0' } }, { label: 'Unreachable', values: { n: '5', edges: '0-1:2, 1-2:3, 3-4:1', s: '0' } }]
+        : [{ label: 'Shortcut via 2', values: { n: '6', edges: '0-1:4, 0-2:1, 2-1:2, 1-3:1, 2-3:5, 3-4:3, 4-5:1', s: '0' } }, { label: 'Stale entry', values: { n: '4', edges: '0-1:6, 0-2:1, 2-1:2, 1-3:1', s: '0' } }, { label: 'Unreachable', values: { n: '5', edges: '0-1:2, 1-2:3, 3-4:1', s: '0' } }],
+      parse: function (v) { return parse(v, neg ? 'bf' : 'dijkstra'); } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'dijkstra', label: 'Dijkstra', code: { java: DJ_JAVA, python: DJ_PY }, lineMap: DJ_MAP, frames: function (i) { return dijkstra(i.n, i.edges, i.s); }, input: inputFor(false),
+        summary: function () { return 'Dijkstra finalises vertices in order of distance: O((V + E) log V) with a binary heap. It needs non-negative weights.'; } },
+      { id: 'bf', label: 'Bellman-Ford', code: { java: BF_JAVA, python: BF_PY }, lineMap: BF_MAP, frames: function (i) { return bellman(i.n, i.edges, i.s); }, input: inputFor(true),
+        summary: function () { return 'Bellman-Ford relaxes every edge up to V - 1 times: O(V · E). It handles negative weights and detects a negative cycle.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Weighted directed graph with a distance table'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { dijkstra: dijkstra, bf: bellman }, code: { dijkstra: { java: DJ_JAVA, python: DJ_PY }, bf: { java: BF_JAVA, python: BF_PY } } };
+
+})();
+</script>
+</body>
+</html>

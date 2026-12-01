@@ -1,11 +1,11 @@
 ---
 title: LeetCode Patterns
-description: The recurring problem-solving patterns behind most coding interview questions, each with an invariant, tested Java and an interactive trace.
+description: The recurring problem-solving patterns behind most coding interview questions, each with an invariant, Java and Python, an interactive trace and graded LeetCode problems.
 sidebar:
   order: 0
 ---
 
-One page per pattern. Each page states the invariant that makes the pattern correct, how to recognise it, a worked example, an interactive trace where one exists, Java that has been compiled and tested, edge cases and matching LeetCode problems.
+One page per pattern. Each page states the invariant that makes the pattern correct, how to recognise it, a worked example, an interactive trace where one exists, Java and Python, edge cases and LeetCode problems graded from fundamentals to advanced.
 
 This section is separate from [Data Structures & Algorithms](/notes/dsa/), which covers the structures and algorithms the patterns are built from.
 
@@ -25,9 +25,16 @@ This section is separate from [Data Structures & Algorithms](/notes/dsa/), which
 | [Fast and Slow Pointers](/notes/leetcode-patterns/fast-and-slow-pointers/) | Linked-list cycles, middle node, fixed gaps |
 | [Linked List Reversal](/notes/leetcode-patterns/linked-list-reversal/) | Reverse a list or sublist in place |
 | [Tree DFS and Subtree Recursion](/notes/leetcode-patterns/tree-dfs-and-subtree-recursion/) | Heights, paths, subtree aggregation, BST checks |
-| [Graph BFS and DFS](/notes/leetcode-patterns/graph-bfs-and-dfs/) | Reachability, components, unweighted shortest paths, grids |
-| [Topological Sort](/notes/leetcode-patterns/topological-sort/) | Directed dependencies and prerequisite ordering |
-| [Union-Find (Disjoint Sets)](/notes/leetcode-patterns/union-find/) | Incremental connectivity, redundant edges, merging components |
+| [Graph Fundamentals](/notes/leetcode-patterns/graph-fundamentals/) | Modelling a problem as a graph, adjacency lists and matrices, directed and weighted |
+| [Graph BFS and DFS](/notes/leetcode-patterns/graph-bfs-and-dfs/) | Reachability, components, cycles, grids, multi-source and state-space search |
+| [Topological Sort](/notes/leetcode-patterns/topological-sort/) | Directed dependencies, prerequisite ordering, rounds, DAG dynamic programming |
+| [Shortest Paths](/notes/leetcode-patterns/graph-shortest-paths/) | BFS, 0-1 BFS, Dijkstra, Bellman-Ford, Floyd-Warshall, DAG paths |
+| [Union-Find (Disjoint Sets)](/notes/leetcode-patterns/union-find/) | Incremental connectivity, redundant edges, grids, weighted ratios |
+| [Minimum Spanning Trees](/notes/leetcode-patterns/minimum-spanning-trees/) | Kruskal, Prim, connecting everything at minimum cost |
+| [Bipartite Graphs](/notes/leetcode-patterns/bipartite-graphs/) | Two-colouring, conflict detection, odd cycles |
+| [Strongly Connected Components](/notes/leetcode-patterns/strongly-connected-components/) | Kosaraju, Tarjan, the condensation DAG |
+| [Bridges and Articulation Points](/notes/leetcode-patterns/bridges-and-articulation-points/) | Single points of failure, critical connections |
+| [Choosing a Graph Algorithm](/notes/leetcode-patterns/graph-algorithm-comparison/) | A decision guide comparing every graph algorithm above |
 | [Backtracking](/notes/leetcode-patterns/backtracking/) | Enumerating subsets, permutations, paths, assignments |
 | [Dynamic Programming Patterns](/notes/leetcode-patterns/dynamic-programming-patterns/) | Repeated subproblems, counting, optimal values |
 | [Greedy Patterns](/notes/leetcode-patterns/greedy-patterns/) | Safe local choices, reachability, scheduling |

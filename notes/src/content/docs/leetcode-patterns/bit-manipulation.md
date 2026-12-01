@@ -2,7 +2,7 @@
 title: Bit Manipulation
 description: XOR cancellation, masks, parity and binary state, with an interactive trace and Java.
 sidebar:
-  order: 20
+  order: 27
 ---
 
 Work directly on the binary representation of integers. It gives O(1) space tricks and compact state for small sets.

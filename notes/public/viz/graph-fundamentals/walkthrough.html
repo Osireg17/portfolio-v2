@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Graph representations walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JU = [
+    'static List<List<Integer>> buildUndirected(int n, int[][] edges) {',
+    '    List<List<Integer>> g = new ArrayList<>();',
+    '    for (int i = 0; i < n; i++) g.add(new ArrayList<>());',
+    '    for (int[] e : edges) {',
+    '        g.get(e[0]).add(e[1]);',
+    '        g.get(e[1]).add(e[0]);',
+    '    }',
+    '    return g;',
+    '}'
+  ];
+  var JD = [
+    'static List<List<Integer>> buildDirected(int n, int[][] edges) {',
+    '    List<List<Integer>> g = new ArrayList<>();',
+    '    for (int i = 0; i < n; i++) g.add(new ArrayList<>());',
+    '    for (int[] e : edges) {',
+    '        g.get(e[0]).add(e[1]);',
+    '    }',
+    '    return g;',
+    '}'
+  ];
+  var PU = [
+    'def build_undirected(n, edges):',
+    '    g = [[] for _ in range(n)]',
+    '    for a, b in edges:',
+    '        g[a].append(b)',
+    '        g[b].append(a)',
+    '    return g'
+  ];
+  var PD = [
+    'def build_directed(n, edges):',
+    '    g = [[] for _ in range(n)]',
+    '    for a, b in edges:',
+    '        g[a].append(b)',
+    '    return g'
+  ];
+  var MU = { java: { INIT: [1, 2], LOOP: 3, FWD: 4, REV: 5, RET: 7 }, python: { INIT: 1, LOOP: 2, FWD: 3, REV: 4, RET: 5 } };
+  var MD = { java: { INIT: [1, 2], LOOP: 3, FWD: 4, RET: 6 }, python: { INIT: 1, LOOP: 2, FWD: 3, RET: 4 } };
+
+  function frames(n, edges, directed) {
+    var F = [], g = [], m = [], i, j, shown = 0;
+    for (i = 0; i < n; i++) { g.push([]); m.push([]); for (j = 0; j < n; j++) m[i].push(0); }
+    function push(o) { o.g = g.map(function (l) { return l.slice(); }); o.m = m.map(function (r) { return r.slice(); }); o.shown = shown; F.push(o); }
+    push({ lines: ['INIT'], cur: null, cap: 'Create ' + n + ' empty neighbour lists, one per vertex, even for vertices that will never get an edge.' });
+    edges.forEach(function (e, k) {
+      var a = e[0], b = e[1]; shown = k + 1;
+      push({ lines: ['LOOP'], cur: k, cap: 'Take the edge ' + a + (directed ? ' → ' : ' - ') + b + '.' });
+      g[a].push(b); m[a][b] = 1;
+      push({ lines: ['FWD'], cur: k, add: [a, b], cap: directed ? 'Append ' + b + ' to the list of ' + a + '. A directed edge is stored once, from ' + a + ' to ' + b + '.' : 'Append ' + b + ' to the list of ' + a + '.' });
+      if (!directed) {
+        g[b].push(a); m[b][a] = 1;
+        push({ lines: ['REV'], cur: k, add: [b, a], cap: 'Append ' + a + ' to the list of ' + b + '. An undirected edge must be stored in both directions, or a search from ' + b + ' will never find ' + a + '.' });
+      }
+    });
+    var res = g.map(function (l) { return l.slice(); });
+    var deg = 0; g.forEach(function (l) { deg += l.length; });
+    push({ lines: ['RET'], cur: null, done: true, result: res, cap: 'Done: ' + edges.length + (edges.length === 1 ? ' edge' : ' edges') + ' became ' + deg + ' list entries. The matrix needs ' + (n * n) + ' cells whatever the edge count.' });
+    return F;
+  }
+
+  var svg, built = null, G, rowsB = [], mat = [], eb, tx = {}, pts, W = 760;
+  function build(n, edges, directed) {
+    var key = n + JSON.stringify(edges) + directed; if (built === key) return; built = key;
+    D.reset(svg, W, 430);
+    var cx = 160, cy = 190, R = 112, i, j; pts = [];
+    for (i = 0; i < n; i++) { var ang = -Math.PI / 2 + i * 2 * Math.PI / n; pts.push({ x: cx + R * Math.cos(ang), y: cy + R * Math.sin(ang) }); }
+    D.text(svg, 24, 26, 'Graph', 'big', 'start');
+    G = D.graph(svg, { pts: pts, edges: edges.map(function (e) { return { a: e[0], b: e[1] }; }), r: 20, directed: directed });
+    D.text(svg, 330, 26, 'Adjacency list', 'big', 'start');
+    rowsB = [];
+    for (i = 0; i < n; i++) {
+      D.text(svg, 336, 70 + i * 46 + 21, i + ' →', 'm', 'start');
+      rowsB.push(D.boxes(svg, { x: 380, y: 70 + i * 46, dir: 'h', w: 34, h: 32, gap: 6 }));
+    }
+    D.text(svg, 560, 26, 'Matrix', 'big', 'start');
+    mat = []; var c0 = 580, r0 = 70, cs = 28;
+    for (j = 0; j < n; j++) D.text(svg, c0 + j * cs + cs / 2, r0 - 8, j, 'ix', 'middle');
+    for (i = 0; i < n; i++) {
+      D.text(svg, c0 - 10, r0 + i * cs + cs / 2 + 5, i, 'ix', 'end');
+      mat.push([]);
+      for (j = 0; j < n; j++) {
+        var g2 = D.mk('g', { 'class': 'cell' }, svg), r = D.mk('rect', { x: c0 + j * cs, y: r0 + i * cs, width: cs - 2, height: cs - 2, rx: 3 }, g2);
+        r.style.fill = 'var(--w-cell)';
+        var t = D.mk('text', { x: c0 + j * cs + (cs - 2) / 2, y: r0 + i * cs + (cs - 2) / 2 + 1 }, g2); t.textContent = 0;
+        mat[i].push({ g: g2, rect: r, text: t });
+      }
+    }
+    eb = D.boxes(svg, { x: 24, y: 372, dir: 'h', w: 62, h: 34, gap: 6, title: 'Edge list (input order)', titleY: 358, empty: '(no edges yet)' });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var inp = ctx.input, directed = ctx.mode === 'directed', n = inp.n; build(n, inp.edges, directed);
+    var i, j;
+    for (i = 0; i < n; i++) G.node(i, f.cur != null && (inp.edges[f.cur][0] === i || inp.edges[f.cur][1] === i) ? 'on' : 'base', '');
+    inp.edges.forEach(function (e, k) { G.edge(e[0], e[1], k < f.shown - 1 ? 'tree' : ''); });
+    if (f.cur != null) G.edge(inp.edges[f.cur][0], inp.edges[f.cur][1], 'look');
+    for (i = 0; i < n; i++) {
+      rowsB[i].set(f.g[i].map(function (v, p) { var fresh = f.add && f.add[0] === i && p === f.g[i].length - 1; return { t: v, cls: fresh ? 'on' : 'win' }; }));
+      for (j = 0; j < n; j++) {
+        var hot = f.add && f.add[0] === i && f.add[1] === j;
+        D.setCell(mat[i][j], hot ? 'on' : (f.m[i][j] ? 'win' : 'base'), f.m[i][j]);
+      }
+    }
+    eb.set(inp.edges.slice(0, f.shown).map(function (e, k) { return { t: e[0] + (directed ? '→' : '-') + e[1], cls: k === f.cur ? 'on' : 'win' }; }));
+  }
+  function parse(v, mode) {
+    var n = Number(v.n);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 2 || n > 6) return { ok: false, error: 'Use 2 to 6 vertices.' };
+    var edges = [], seen = {}, parts = v.edges.split(/[,;]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    for (var i = 0; i < parts.length; i++) {
+      var q = parts[i].split(/\s*-\s*/).map(Number);
+      if (q.length !== 2 || q.some(function (x) { return !isFinite(x) || x !== Math.floor(x) || x < 0 || x >= n; }) || q[0] === q[1]) return { ok: false, error: 'Write edges like "0-1, 1-2" using vertices 0 to ' + (n - 1) + ', with no self-loops.' };
+      var k = (mode === 'directed' ? q[0] + '>' + q[1] : Math.min(q[0], q[1]) + '-' + Math.max(q[0], q[1])); if (!seen[k]) { seen[k] = 1; edges.push(q); }
+    }
+    if (edges.length > 8) return { ok: false, error: 'Use at most 8 edges.' };
+    return { ok: true, input: { n: n, edges: edges } };
+  }
+  var INPUT = { fields: [{ id: 'n', label: 'Vertices', value: '5', width: '4em' }, { id: 'edges', label: 'Edges (a-b, ...)', value: '0-1, 0-2, 1-2, 2-3', width: '17em' }],
+    presets: [{ label: 'Triangle + tail', values: { n: '5', edges: '0-1, 0-2, 1-2, 2-3' } }, { label: 'Path', values: { n: '4', edges: '0-1, 1-2, 2-3' } }, { label: 'Star', values: { n: '5', edges: '0-1, 0-2, 0-3, 0-4' } }], parse: parse };
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'undirected', label: 'Undirected', code: { java: JU, python: PU }, lineMap: MU, frames: function (i) { return frames(i.n, i.edges, false); }, input: INPUT,
+        summary: function () { return 'Every undirected edge is written twice, so the lists hold 2E entries. Building takes O(V + E) time and space; the matrix beside it always takes V² cells.'; } },
+      { id: 'directed', label: 'Directed', code: { java: JD, python: PD }, lineMap: MD, frames: function (i) { return frames(i.n, i.edges, true); }, input: INPUT,
+        summary: function () { return 'A directed edge is written once, so the lists hold E entries. Rows of the matrix are "from", columns are "to".'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'A graph beside its adjacency list, adjacency matrix and edge list'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { undirected: function (n, e) { return frames(n, e, false); }, directed: function (n, e) { return frames(n, e, true); } }, code: { undirected: { java: JU, python: PU }, directed: { java: JD, python: PD } } };
+
+})();
+</script>
+</body>
+</html>

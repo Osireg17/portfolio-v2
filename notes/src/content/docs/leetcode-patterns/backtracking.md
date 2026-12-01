@@ -2,7 +2,7 @@
 title: Backtracking
 description: Enumerating subsets, permutations, paths and assignments by choosing, exploring and undoing, with an interactive trace and Java.
 sidebar:
-  order: 16
+  order: 23
 ---
 
 Build a candidate one choice at a time. Explore each choice recursively, then undo it before trying the next. It is a depth-first search over a tree of decisions.

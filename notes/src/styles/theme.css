@@ -137,3 +137,37 @@ iframe.viz {
     display: none;
   }
 }
+
+/* Java / Python switch for adjacent code blocks (see public/lang-tabs.js) */
+.lang-tabs {
+  margin-block: 1rem;
+}
+.lang-tabs-bar {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: -1px;
+}
+.lang-tabs-bar button {
+  font: inherit;
+  font-size: var(--sl-text-sm);
+  padding: 0.3rem 0.9rem;
+  cursor: pointer;
+  color: var(--sl-color-gray-2);
+  background: transparent;
+  border: 1px solid var(--sl-color-hairline);
+  border-bottom: 0;
+  border-radius: 0.4rem 0.4rem 0 0;
+  margin: 0; /* Starlight adds margin-top to every sibling after the first, which shrank the second tab */
+}
+.lang-tabs-bar button[aria-selected='true'] {
+  color: var(--sl-color-accent-high);
+  background: var(--sl-color-accent-low);
+  border-color: var(--sl-color-accent);
+  font-weight: 600;
+}
+.lang-tabs .expressive-code {
+  margin-top: 0;
+}
+.lang-tabs .expressive-code[hidden] {
+  display: none;
+}
