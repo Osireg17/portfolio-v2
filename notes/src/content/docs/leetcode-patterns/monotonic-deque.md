@@ -1,11 +1,23 @@
 ---
 title: Monotonic Deque
-description: Maximum or minimum over a fixed-length moving window in O(n), with an interactive trace and Java.
+description: Maximum or minimum over a fixed-length moving window in O(n), with an interactive trace and Java and Python.
 sidebar:
   order: 8
 ---
 
 A deque of indices kept in decreasing value order. The front is always the maximum of the current window, so you read it in O(1) instead of rescanning the window.
+
+## Revision
+
+| Recall | Check |
+|--------|-------|
+| Recognise | Extreme value over every fixed-length window |
+| Avoid when | You need a sum, which a running total handles more simply, or an arbitrary static range query. |
+| Template | Expire front; prune back; append; report front. |
+| Cost | O(n) / O(k) |
+| Pitfall | Store indices to test expiry. |
+
+## Learning
 
 :::note[Correctness invariant]
 The deque holds only valid indices, in increasing index order and decreasing value order. A newer value that is equal or larger dominates an older smaller-or-equal value, which can never be the maximum again.
@@ -15,6 +27,10 @@ The deque holds only valid indices, in increasing index order and decreasing val
 
 - Maximum or minimum over every fixed-length window.
 - A sliding window where a plain running sum is not enough because you need an extreme value.
+
+### Why the algorithm follows
+
+Expire indices outside the window at the front. Remove dominated values at the back, append the new index, then read the front after the first full window.
 
 ## Worked example
 
@@ -47,6 +63,27 @@ public static int[] maxWindow(int[] a, int k) {
 }
 ```
 
+### Python equivalent
+
+```python
+from collections import deque
+
+def max_window(values, k):
+    if not 1 <= k <= len(values):
+        raise ValueError('invalid k')
+    answer = []
+    q = deque()
+    for i, value in enumerate(values):
+        while q and q[0] <= i - k:
+            q.popleft()
+        while q and values[q[-1]] <= value:
+            q.pop()
+        q.append(i)
+        if i >= k - 1:
+            answer.append(values[q[0]])
+    return answer
+```
+
 ## Complexity
 
 O(n) time and O(k) auxiliary space, excluding the output.
@@ -58,5 +95,16 @@ O(n) time and O(k) auxiliary space, excluding the output.
 
 ## LeetCode connections
 
+These stages describe a learning progression, not LeetCode’s official difficulty.
+
+### Fundamentals
+
 - Sliding Window Maximum (239)
+
+### Intermediate
+
+- Jump Game VI (1696)
+
+### Advanced
+
 - Shortest Subarray with Sum at Least K (862), a prefix-sum deque variant
