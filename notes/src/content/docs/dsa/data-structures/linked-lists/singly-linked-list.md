@@ -104,7 +104,7 @@ Two details are worth stopping on.
 
 ## A complete Java implementation
 
-The walkthrough writes each method out directly. The class below factors the same logic into the two primitives from the predecessor rule, `linkAfter` and `unlinkAfter`. All maintenance of `head`, `tail` and `size` lives in those two methods, so it is written and tested once. It was compiled with `javac --release 17` and checked against `ArrayList` on 3,000 random operation sequences, including `reverse` followed by `addLast` to confirm `tail` stays correct.
+The walkthrough writes each method out directly. The class below factors the same logic into the two primitives from the predecessor rule, `linkAfter` and `unlinkAfter`. All maintenance of `head`, `tail` and `size` lives in those two methods, so it is written once.
 
 ```java
 import java.util.Iterator;

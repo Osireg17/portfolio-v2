@@ -40,8 +40,6 @@ The "Grow while wrapped" preset fills the ring, wraps it, and then forces a grow
 
 ## A complete Java implementation
 
-Compiled with `javac --release 17` and compared with `java.util.ArrayDeque` on 3,000 random sequences of all four end operations plus both peeks, including the empty cases.
-
 ```java
 import java.util.NoSuchElementException;
 

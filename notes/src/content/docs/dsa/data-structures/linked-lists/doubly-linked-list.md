@@ -98,7 +98,7 @@ public E removeLast()     { return unlink(nil.prev); }
 
 ## A complete Java implementation
 
-This is the `head` and `tail` version, built on `linkBefore` and `unlink`. It was compiled with `javac --release 17` and checked against `ArrayList` on 3,000 random operation sequences, comparing both the forward and the backward iteration after every step. The sentinel code above was checked the same way.
+This is the `head` and `tail` version, built on `linkBefore` and `unlink`.
 
 ```java
 import java.util.Iterator;

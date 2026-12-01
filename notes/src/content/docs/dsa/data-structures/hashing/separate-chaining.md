@@ -58,7 +58,7 @@ That one resize costs `O(n + m)`, but doubling makes them rare. The argument is 
 
 ## A complete Java implementation
 
-Compiled with `javac --release 17 -Xlint:all` and compared with `java.util.HashMap` on 3,000 random sequences of `put`, `get`, `remove` and `containsKey`, over small and large key ranges including `Integer.MIN_VALUE` and `Integer.MAX_VALUE`, plus string keys.
+A chained map of `int` keys to `int` values that doubles its table when the load factor passes 0.75.
 
 ```java
 /** A hash map using separate chaining. Expected O(1) get, put and remove. */
@@ -153,7 +153,7 @@ Notes on the choices:
 
 ## The same in Python
 
-Python programmers use the built-in `dict`, so this class exists to show the mechanism. It was checked against `dict` on 3,000 random sequences with integer, string and tuple keys.
+Python programmers use the built-in `dict`, so this class exists to show the mechanism.
 
 ```python
 class ChainedHashMap:

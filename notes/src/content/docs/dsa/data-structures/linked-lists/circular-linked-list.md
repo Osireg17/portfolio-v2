@@ -70,8 +70,6 @@ The loop condition `pred.next != pred` is the one-node test from invariant 3. Ea
 
 ## A complete Java implementation
 
-It was compiled with `javac --release 17` and checked against `ArrayDeque` on 3,000 random sequences of `addFirst`, `addLast`, `removeFirst`, `peekFirst` and `rotate`, comparing the full contents after every step.
-
 ```java
 import java.util.Iterator;
 import java.util.NoSuchElementException;

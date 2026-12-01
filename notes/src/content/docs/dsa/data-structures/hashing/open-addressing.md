@@ -87,7 +87,7 @@ By the probe-count measure alone, double hashing beats linear probing. But probe
 
 ## A complete Java implementation
 
-Compiled with `javac --release 17 -Xlint:all` and compared with `java.util.HashMap` on 3,000 random sequences of `put`, `get`, `remove` and `containsKey`, including `Integer.MIN_VALUE` and `Integer.MAX_VALUE` as keys and a mix of small and large key ranges, plus string keys.
+A linear-probing map of `int` keys to `int` values, with the shift-back deletion described above.
 
 ```java
 /** A hash map using linear probing. Expected O(1) get, put and remove while at most half full. */
@@ -185,7 +185,7 @@ Notes on the choices:
 
 ## The same in Python
 
-Checked against `dict` on 3,000 random sequences, with integer, string, tuple and `None` keys, which works because the empty marker is a private sentinel object.
+The empty marker is a private sentinel object, so `None` is still usable as a key.
 
 ```python
 _EMPTY = object()                                  # marks a slot that holds no key

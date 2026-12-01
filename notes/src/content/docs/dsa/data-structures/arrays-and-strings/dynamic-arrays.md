@@ -56,7 +56,7 @@ If you only ever grow, a collection that once held a million items keeps a milli
 
 ## A complete Java implementation
 
-This `ArrayList`-style class starts at capacity 1, doubles when full and halves at a quarter. It was compiled with `javac --release 17` and compared with `java.util.ArrayList` on 3,000 random sequences of appends, inserts, removals and sets. After every operation the test also checks that `size <= capacity` and that, when the list is not empty, `capacity <= 4 × size`.
+This `ArrayList`-style class starts at capacity 1, doubles when full and halves at a quarter.
 
 ```java
 import java.util.Arrays;

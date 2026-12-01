@@ -56,8 +56,6 @@ The linked queue has worst-case `O(1)` operations and never copies, but, as with
 
 ## A complete Java implementation
 
-Both classes were compiled with `javac --release 17` and compared with `java.util.ArrayDeque` on 3,000 random operation sequences, including empty-queue errors.
-
 ```java
 import java.util.NoSuchElementException;
 

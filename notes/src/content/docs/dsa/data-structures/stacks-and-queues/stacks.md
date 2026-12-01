@@ -48,8 +48,6 @@ Use a linked stack when you need a hard worst case per operation or when pushes 
 
 ## A complete Java implementation
 
-Both classes were compiled with `javac --release 17` and compared with `java.util.ArrayDeque` on 3,000 random operation sequences, including empty-stack errors.
-
 ```java
 import java.util.Arrays;
 import java.util.EmptyStackException;

@@ -58,7 +58,7 @@ static boolean hasPairSum(int[] a, int target) {
 }
 ```
 
-`binarySearch` needs a sorted array. Compiled with `javac` and checked against the trace on 180 random cases for each language.
+`binarySearch` needs a sorted array.
 
 ## Growth rates you will meet
 
