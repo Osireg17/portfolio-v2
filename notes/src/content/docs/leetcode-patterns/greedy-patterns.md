@@ -2,7 +2,7 @@
 title: Greedy Patterns
 description: Safe local choices for reachability, intervals and scheduling, shown with Jump Game, with an interactive trace and Java.
 sidebar:
-  order: 18
+  order: 25
 ---
 
 Make the locally best choice at each step and never reconsider it. It only works when you can argue that no better global answer is lost by that choice.

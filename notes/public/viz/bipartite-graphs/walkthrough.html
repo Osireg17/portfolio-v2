@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two-colouring walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static int[] twoColor(List<List<Integer>> g) {',
+    '    int n = g.size();',
+    '    int[] color = new int[n];',
+    '    Arrays.fill(color, -1);',
+    '    for (int s = 0; s < n; s++) {',
+    '        if (color[s] != -1) continue;',
+    '        Deque<Integer> q = new ArrayDeque<>();',
+    '        color[s] = 0;',
+    '        q.offer(s);',
+    '        while (!q.isEmpty()) {',
+    '            int u = q.poll();',
+    '            for (int v : g.get(u)) {',
+    '                if (color[v] == -1) {',
+    '                    color[v] = 1 - color[u];',
+    '                    q.offer(v);',
+    '                } else if (color[v] == color[u]) {',
+    '                    return null;',
+    '                }',
+    '            }',
+    '        }',
+    '    }',
+    '    return color;',
+    '}'
+  ];
+  var PY = [
+    'def two_color(g):',
+    '    n = len(g)',
+    '    color = [-1] * n',
+    '    for s in range(n):',
+    '        if color[s] != -1:',
+    '            continue',
+    '        color[s] = 0',
+    '        q = deque([s])',
+    '        while q:',
+    '            u = q.popleft()',
+    '            for v in g[u]:',
+    '                if color[v] == -1:',
+    '                    color[v] = 1 - color[u]',
+    '                    q.append(v)',
+    '                elif color[v] == color[u]:',
+    '                    return None',
+    '    return color'
+  ];
+  var MAP = {
+    java: { INIT: [1, 2, 3], START: [4, 5, 6, 7, 8], SKIP: [4, 5], POP: [9, 10], EDGE: [11, 12], PAINT: [13, 14], CONFLICT: [15, 16], RET: 21 },
+    python: { INIT: [1, 2], START: [3, 4, 5, 6, 7], SKIP: [3, 4, 5], POP: [8, 9], EDGE: [10, 11], PAINT: [12, 13], CONFLICT: [14, 15], RET: 16 }
+  };
+  function adj(n, edges) { var g = []; for (var i = 0; i < n; i++) g.push([]); edges.forEach(function (e) { g[e[0]].push(e[1]); g[e[1]].push(e[0]); }); g.forEach(function (l) { l.sort(function (a, b) { return a - b; }); }); return g; }
+  var NAME = ['A', 'B'];
+  function frames(n, edges) {
+    var g = adj(n, edges), F = [], color = [], q = [], i;
+    for (i = 0; i < n; i++) color.push(-1);
+    function push(o) { o.color = color.slice(); o.q = q.slice(); F.push(o); }
+    push({ lines: ['INIT'], u: null, cap: 'Every vertex starts uncoloured (-1). The aim is to colour each vertex A or B so that every edge joins an A to a B.' });
+    for (var s = 0; s < n; s++) {
+      if (color[s] !== -1) { push({ lines: ['SKIP'], u: null, s: s, cap: 'Vertex ' + s + ' already has a colour from an earlier search, so it does not start a new one.' }); continue; }
+      color[s] = 0; q = [s];
+      push({ lines: ['START'], u: s, cap: (s === 0 ? '' : 'A new component. ') + 'Start at ' + s + ', colour it A, and put it in the queue.' });
+      while (q.length) {
+        var u = q.shift();
+        push({ lines: ['POP'], u: u, cap: 'Take ' + u + ' (colour ' + NAME[color[u]] + ') off the queue.' });
+        for (var k = 0; k < g[u].length; k++) {
+          var v = g[u][k];
+          push({ lines: ['EDGE'], u: u, v: v, cap: 'Look at the edge ' + u + ' - ' + v + ': ' + (color[v] === -1 ? v + ' has no colour yet.' : v + ' is already ' + NAME[color[v]] + (color[v] === color[u] ? ', the same as ' + u + '.' : ', which differs from ' + u + '. Fine.')) });
+          if (color[v] === -1) { color[v] = 1 - color[u]; q.push(v); push({ lines: ['PAINT'], u: u, v: v, cap: 'Give ' + v + ' the opposite colour, ' + NAME[color[v]] + ', and queue it.' }); }
+          else if (color[v] === color[u]) { push({ lines: ['CONFLICT'], u: u, v: v, bad: true, finished: true, result: 'odd-cycle', cap: 'Both ends of the edge ' + u + ' - ' + v + ' are ' + NAME[color[u]] + '. The graph contains an odd cycle, so it cannot be two-coloured.' }); return F; }
+        }
+      }
+    }
+    push({ lines: ['RET'], u: null, finished: true, result: color.slice(), cap: 'Every edge joins an A to a B, so the graph is bipartite. A = {' + color.map(function (c, i) { return c === 0 ? i : null; }).filter(function (x) { return x !== null; }).join(', ') + '}, B = {' + color.map(function (c, i) { return c === 1 ? i : null; }).filter(function (x) { return x !== null; }).join(', ') + '}.' });
+    return F;
+  }
+  var svg, built = null, G, bx, rw, tx = {}, pts, W = 760;
+  function build(n, edges) {
+    var key = n + JSON.stringify(edges); if (built === key) return; built = key;
+    D.reset(svg, W, 470);
+    var cx = 230, cy = 165, R = 115, i; pts = [];
+    for (i = 0; i < n; i++) { var ang = -Math.PI / 2 + i * 2 * Math.PI / n; pts.push({ x: cx + R * Math.cos(ang) * 1.25, y: cy + R * Math.sin(ang) }); }
+    tx.a = D.text(svg, 24, 28, 'Two-colouring with BFS', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, 'A = green, B = blue', 'm', 'end');
+    G = D.graph(svg, { pts: pts, edges: edges.map(function (e) { return { a: e[0], b: e[1] }; }), r: 20 });
+    bx = D.boxes(svg, { x: 24, y: 342, dir: 'h', w: 46, h: 34, gap: 6, title: 'Queue (front on the left)', titleY: 328, empty: '(empty)' });
+    D.text(svg, 24, 404, 'Colour of each vertex', 'm', 'start');
+    var vals = []; for (i = 0; i < n; i++) vals.push('');
+    rw = D.row(svg, { vals: vals, y: 414, W: W, idx: true, cw: 46, h: 34, x0: 24 });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var inp = ctx.input, n = inp.n; build(n, inp.edges);
+    for (var i = 0; i < n; i++) {
+      var c = f.color[i], st = c === 0 ? 'found' : (c === 1 ? 'on' : 'base');
+      if (f.bad && (f.u === i || f.v === i)) st = 'bad';
+      G.node(i, st, ''); rw.set(i, c === -1 ? 'base' : (c === 0 ? 'found' : 'win'), c === -1 ? '·' : NAME[c]);
+    }
+    inp.edges.forEach(function (e) { G.edge(e[0], e[1], ''); });
+    if (f.v != null) G.edge(f.u, f.v, f.bad ? 'bad' : 'look');
+    bx.set(f.q.map(function (v) { return { t: v, cls: f.u === v ? 'on' : '' }; }));
+  }
+  function parse(v) {
+    var n = Number(v.n);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 2 || n > 8) return { ok: false, error: 'Use 2 to 8 vertices.' };
+    var edges = [], seen = {}, parts = v.edges.split(/[,;]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    for (var i = 0; i < parts.length; i++) {
+      var q = parts[i].split(/\s*-\s*/).map(Number);
+      if (q.length !== 2 || q.some(function (x) { return !isFinite(x) || x !== Math.floor(x) || x < 0 || x >= n; }) || q[0] === q[1]) return { ok: false, error: 'Write edges like "0-1, 1-2" using vertices 0 to ' + (n - 1) + ', with no self-loops.' };
+      var k = Math.min(q[0], q[1]) + '-' + Math.max(q[0], q[1]); if (!seen[k]) { seen[k] = 1; edges.push(q); }
+    }
+    if (edges.length > 12) return { ok: false, error: 'Use at most 12 edges.' };
+    return { ok: true, input: { n: n, edges: edges } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'color', label: 'Two-colour', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.n, i.edges); },
+      input: { fields: [{ id: 'n', label: 'Vertices', value: '6', width: '4em' }, { id: 'edges', label: 'Edges (a-b, ...)', value: '0-1, 1-2, 2-3, 3-0, 3-4, 4-5', width: '22em' }],
+        presets: [{ label: 'Bipartite', values: { n: '6', edges: '0-1, 1-2, 2-3, 3-0, 3-4, 4-5' } }, { label: 'Odd cycle', values: { n: '5', edges: '0-1, 1-2, 2-0, 2-3, 3-4' } }, { label: 'Two components', values: { n: '6', edges: '0-1, 1-2, 3-4, 4-5' } }], parse: parse },
+      summary: function () { return 'A graph is bipartite exactly when it has no odd cycle. Colouring with BFS or DFS takes O(V + E).'; } }],
+    stage: { init: function (el) { svg = D.svg(el, 'Graph being two-coloured with a queue'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { color: frames }, code: { color: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>

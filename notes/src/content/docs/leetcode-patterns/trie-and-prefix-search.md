@@ -2,7 +2,7 @@
 title: Trie and Prefix Search
 description: Shared prefixes, dictionary lookup and autocomplete with a prefix tree, with an interactive trace and Java.
 sidebar:
-  order: 19
+  order: 26
 ---
 
 A trie stores words as paths in a tree, one character per edge. Words that share a prefix share the start of their path, so prefix queries cost the length of the prefix, not the size of the dictionary.

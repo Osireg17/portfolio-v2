@@ -2,7 +2,7 @@
 title: Dynamic Programming Patterns
 description: Repeated subproblems, counting and optimal values, shown with the house robber recurrence, with an interactive trace and Java.
 sidebar:
-  order: 17
+  order: 24
 ---
 
 Solve a problem by defining a state, writing how a state depends on smaller states, and computing each state once. Brute-force recursion repeats subproblems, and DP removes the repetition.

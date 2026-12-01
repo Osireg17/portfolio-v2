@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strongly connected components walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static final class Tarjan {',
+    '    private final List<List<Integer>> g;',
+    '    private final int[] idx, low, comp;',
+    '    private final boolean[] onStack;',
+    '    private final Deque<Integer> stack = new ArrayDeque<>();',
+    '    private int counter = 0, count = 0;',
+    '',
+    '    Tarjan(List<List<Integer>> g) {',
+    '        this.g = g;',
+    '        int n = g.size();',
+    '        idx = new int[n]; low = new int[n]; comp = new int[n]; onStack = new boolean[n];',
+    '        Arrays.fill(idx, -1);',
+    '        Arrays.fill(comp, -1);',
+    '    }',
+    '',
+    '    int[] run() {',
+    '        for (int s = 0; s < g.size(); s++) if (idx[s] == -1) strong(s);',
+    '        return comp;',
+    '    }',
+    '',
+    '    private void strong(int u) {',
+    '        idx[u] = low[u] = counter++;',
+    '        stack.push(u);',
+    '        onStack[u] = true;',
+    '        for (int v : g.get(u)) {',
+    '            if (idx[v] == -1) {',
+    '                strong(v);',
+    '                low[u] = Math.min(low[u], low[v]);',
+    '            } else if (onStack[v]) {',
+    '                low[u] = Math.min(low[u], idx[v]);',
+    '            }',
+    '        }',
+    '        if (low[u] == idx[u]) {',
+    '            int v;',
+    '            do {',
+    '                v = stack.pop();',
+    '                onStack[v] = false;',
+    '                comp[v] = count;',
+    '            } while (v != u);',
+    '            count++;',
+    '        }',
+    '    }',
+    '}'
+  ];
+  var PY = [
+    'def tarjan(g):',
+    '    n = len(g)',
+    '    idx = [-1] * n',
+    '    low = [0] * n',
+    '    comp = [-1] * n',
+    '    on_stack = [False] * n',
+    '    stack = []',
+    '    counter = [0, 0]',
+    '',
+    '    def strong(u):',
+    '        idx[u] = low[u] = counter[0]',
+    '        counter[0] += 1',
+    '        stack.append(u)',
+    '        on_stack[u] = True',
+    '        for v in g[u]:',
+    '            if idx[v] == -1:',
+    '                strong(v)',
+    '                low[u] = min(low[u], low[v])',
+    '            elif on_stack[v]:',
+    '                low[u] = min(low[u], idx[v])',
+    '        if low[u] == idx[u]:',
+    '            while True:',
+    '                v = stack.pop()',
+    '                on_stack[v] = False',
+    '                comp[v] = counter[1]',
+    '                if v == u:',
+    '                    break',
+    '            counter[1] += 1',
+    '',
+    '    for s in range(n):',
+    '        if idx[s] == -1:',
+    '            strong(s)',
+    '    return comp'
+  ];
+  var MAP = {
+    java: { START: 16, ENTER: [21, 22, 23], EDGE: 24, DOWN: [25, 26], UP: 27, BACK: [28, 29], SKIP: 28, ROOTQ: 32, NOTROOT: 32, POP: [33, 34, 35, 36, 37, 38, 39], RET: 17 },
+    python: { START: [29, 30, 31], ENTER: [10, 11, 12, 13], EDGE: 14, DOWN: [15, 16], UP: 17, BACK: [18, 19], SKIP: 18, ROOTQ: 20, NOTROOT: 20, POP: [21, 22, 23, 24, 25, 26, 27], RET: 32 }
+  };
+  function adj(n, edges) { var g = []; for (var i = 0; i < n; i++) g.push([]); edges.forEach(function (e) { g[e[0]].push(e[1]); }); g.forEach(function (l) { l.sort(function (a, b) { return a - b; }); }); return g; }
+  function frames(n, edges) {
+    var g = adj(n, edges), F = [], idx = [], low = [], comp = [], on = [], stack = [], counter = 0, count = 0, cur = null, i;
+    for (i = 0; i < n; i++) { idx.push(-1); low.push(-1); comp.push(-1); on.push(false); }
+    function push(o) { o.idx = idx.slice(); o.low = low.slice(); o.comp = comp.slice(); o.stack = stack.slice(); o.on = on.slice(); o.u = o.u == null ? null : o.u; F.push(o); }
+    function strong(u) {
+      idx[u] = low[u] = counter++; stack.push(u); on[u] = true;
+      push({ lines: ['ENTER'], u: u, cap: 'Discover ' + u + ': index ' + idx[u] + ', low ' + low[u] + '. Push it on the stack.' });
+      for (var k = 0; k < g[u].length; k++) {
+        var v = g[u][k];
+        if (idx[v] === -1) {
+          push({ lines: ['EDGE', 'DOWN'], u: u, v: v, cap: 'Edge ' + u + ' → ' + v + ': ' + v + ' is new, so search from it.' });
+          strong(v);
+          var before = low[u]; low[u] = Math.min(low[u], low[v]);
+          push({ lines: ['UP'], u: u, v: v, cap: 'Back from ' + v + '. low[' + u + '] = min(' + before + ', low[' + v + '] = ' + low[v] + ') = ' + low[u] + '.' });
+        } else if (on[v]) {
+          var b2 = low[u]; low[u] = Math.min(low[u], idx[v]);
+          push({ lines: ['EDGE', 'BACK'], u: u, v: v, cap: 'Edge ' + u + ' → ' + v + ': ' + v + ' is still on the stack, so it is in the same component as ' + u + ' or an ancestor of it. low[' + u + '] = min(' + b2 + ', idx[' + v + '] = ' + idx[v] + ') = ' + low[u] + '.' });
+        } else {
+          push({ lines: ['EDGE', 'SKIP'], u: u, v: v, cap: 'Edge ' + u + ' → ' + v + ': ' + v + ' belongs to a component that is already complete, so ignore it.' });
+        }
+      }
+      if (low[u] === idx[u]) {
+        push({ lines: ['ROOTQ'], u: u, root: true, cap: 'low[' + u + '] equals idx[' + u + '] (' + idx[u] + '): nothing below ' + u + ' reaches an earlier vertex, so ' + u + ' is the root of a component.' });
+        var members = [], v2;
+        do { v2 = stack.pop(); on[v2] = false; comp[v2] = count; members.push(v2); } while (v2 !== u);
+        push({ lines: ['POP'], u: u, cap: 'Pop the stack down to ' + u + '. Component ' + count + ' = {' + members.slice().reverse().join(', ') + '}.' });
+        count++;
+      } else {
+        push({ lines: ['NOTROOT'], u: u, cap: 'low[' + u + '] = ' + low[u] + ' is below idx[' + u + '] = ' + idx[u] + ', so ' + u + ' can reach an earlier vertex. It stays on the stack for its component\'s root to collect.' });
+      }
+    }
+    for (var s = 0; s < n; s++) if (idx[s] === -1) { push({ lines: ['START'], u: s, cap: 'Vertex ' + s + ' is not discovered yet. Start a new search from it.' }); strong(s); }
+    push({ lines: ['RET'], u: null, finished: true, result: comp.slice(), cap: 'Done: ' + count + ' strongly connected component' + (count === 1 ? '' : 's') + '. Components are numbered in the order they complete, which is reverse topological order.' });
+    return F;
+  }
+  var svg, built = null, G, bx, rI, rL, rC, tx = {}, pts, W = 760;
+  function build(n, edges) {
+    var key = n + JSON.stringify(edges); if (built === key) return; built = key;
+    D.reset(svg, W, 640);
+    var cx = 230, cy = 170, R = 112, i; pts = [];
+    for (i = 0; i < n; i++) { var ang = -Math.PI / 2 + i * 2 * Math.PI / n; pts.push({ x: cx + R * Math.cos(ang) * 1.25, y: cy + R * Math.sin(ang) }); }
+    tx.a = D.text(svg, 24, 28, 'Tarjan\'s algorithm', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    G = D.graph(svg, { pts: pts, edges: edges.map(function (e) { return { a: e[0], b: e[1] }; }), r: 20, directed: true });
+    bx = D.boxes(svg, { x: 24, y: 372, dir: 'h', w: 46, h: 34, gap: 6, title: 'Stack (bottom on the left)', titleY: 358, empty: '(empty)' });
+    var blank = []; for (i = 0; i < n; i++) blank.push('');
+    D.text(svg, 24, 436, 'idx (discovery index)', 'm', 'start'); rI = D.row(svg, { vals: blank, y: 444, W: W, idx: true, cw: 46, h: 32, x0: 24 });
+    D.text(svg, 24, 516, 'low (lowest index reachable)', 'm', 'start'); rL = D.row(svg, { vals: blank, y: 524, W: W, cw: 46, h: 32, x0: 24 });
+    D.text(svg, 24, 590, 'component', 'm', 'start'); rC = D.row(svg, { vals: blank, y: 598, W: W, cw: 46, h: 32, x0: 24 });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var inp = ctx.input, n = inp.n; build(n, inp.edges);
+    var PAL = ['found', 'win', 'bad', 'on'];
+    for (var i = 0; i < n; i++) {
+      var st = 'base';
+      if (f.idx[i] !== -1) st = f.on[i] ? 'win' : 'found';
+      if (f.u === i) st = f.root ? 'found' : 'on';
+      G.node(i, st, '');
+      rI.set(i, f.idx[i] === -1 ? 'base' : 'win', f.idx[i] === -1 ? '·' : f.idx[i]);
+      rL.set(i, f.idx[i] === -1 ? 'base' : (f.low[i] < f.idx[i] ? 'on' : 'win'), f.idx[i] === -1 ? '·' : f.low[i]);
+      rC.set(i, f.comp[i] === -1 ? 'base' : (f.comp[i] % 2 ? 'win' : 'found'), f.comp[i] === -1 ? '·' : f.comp[i]);
+    }
+    inp.edges.forEach(function (e) { G.edge(e[0], e[1], ''); });
+    if (f.v != null) G.edge(f.u, f.v, 'look');
+    bx.set(f.stack.map(function (v) { return { t: v, cls: f.u === v ? 'on' : '' }; }));
+    tx.b.textContent = 'a vertex is a root when low = idx';
+  }
+  function parse(v) {
+    var n = Number(v.n);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 2 || n > 7) return { ok: false, error: 'Use 2 to 7 vertices.' };
+    var edges = [], seen = {}, parts = v.edges.split(/[,;]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    for (var i = 0; i < parts.length; i++) {
+      var q = parts[i].split(/\s*-\s*/).map(Number);
+      if (q.length !== 2 || q.some(function (x) { return !isFinite(x) || x !== Math.floor(x) || x < 0 || x >= n; }) || q[0] === q[1]) return { ok: false, error: 'Write directed edges like "0-1, 1-2" (from-to) using vertices 0 to ' + (n - 1) + '.' };
+      var k = Math.min(q[0], q[1]) + '-' + Math.max(q[0], q[1]); if (seen[k]) return { ok: false, error: 'Use each pair of vertices once, in one direction.' }; seen[k] = 1;
+      edges.push(q);
+    }
+    if (edges.length > 10) return { ok: false, error: 'Use at most 10 edges.' };
+    return { ok: true, input: { n: n, edges: edges } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'tarjan', label: 'Tarjan', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.n, i.edges); },
+      input: { fields: [{ id: 'n', label: 'Vertices', value: '6', width: '4em' }, { id: 'edges', label: 'Directed edges (from-to)', value: '0-1, 1-2, 2-0, 2-3, 3-4, 4-5, 5-3', width: '24em' }],
+        presets: [{ label: 'Two cycles', values: { n: '6', edges: '0-1, 1-2, 2-0, 2-3, 3-4, 4-5, 5-3' } }, { label: 'A DAG', values: { n: '4', edges: '0-1, 0-2, 1-3, 2-3' } }, { label: 'One big cycle', values: { n: '4', edges: '0-1, 1-2, 2-3, 3-0' } }], parse: parse },
+      summary: function () { return 'Tarjan finds every strongly connected component in one depth-first pass: O(V + E).'; } }],
+    stage: { init: function (el) { svg = D.svg(el, 'Directed graph with Tarjan low-link values and a stack'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { tarjan: frames }, code: { tarjan: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>

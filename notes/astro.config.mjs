@@ -19,6 +19,7 @@ export default defineConfig({
       description: 'System design, data structures, algorithms and LeetCode patterns.',
       // Auto-size interactive visualisation iframes from the height they report.
       head: [
+        { tag: 'script', attrs: { src: '/notes/lang-tabs.js', defer: true } },
         {
           tag: 'script',
           content:
