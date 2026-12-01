@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>union find walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static final class DSU {',
+    '    private final int[] parent, size;',
+    '',
+    '    DSU(int n) {',
+    '        parent = new int[n];',
+    '        size = new int[n];',
+    '        for (int i = 0; i < n; i++) { parent[i] = i; size[i] = 1; }',
+    '    }',
+    '',
+    '    int find(int x) {',
+    '        while (x != parent[x]) {',
+    '            parent[x] = parent[parent[x]];',
+    '            x = parent[x];',
+    '        }',
+    '        return x;',
+    '    }',
+    '',
+    '    boolean union(int a, int b) {',
+    '        a = find(a);',
+    '        b = find(b);',
+    '        if (a == b) return false;',
+    '        if (size[a] < size[b]) { int t = a; a = b; b = t; }',
+    '        parent[b] = a;',
+    '        size[a] += size[b];',
+    '        return true;',
+    '    }',
+    '}'
+  ];
+  var PY = [
+    'class DSU:',
+    '    def __init__(self, n):',
+    '        self.parent = list(range(n))',
+    '        self.size = [1] * n',
+    '',
+    '    def find(self, x):',
+    '        while x != self.parent[x]:',
+    '            self.parent[x] = self.parent[self.parent[x]]',
+    '            x = self.parent[x]',
+    '        return x',
+    '',
+    '    def union(self, a, b):',
+    '        a, b = self.find(a), self.find(b)',
+    '        if a == b:',
+    '            return False',
+    '        if self.size[a] < self.size[b]:',
+    '            a, b = b, a',
+    '        self.parent[b] = a',
+    '        self.size[a] += self.size[b]',
+    '        return True'
+  ];
+  var MAP = { java: { UNION: 17, FINDS: [18, 19], LOOP: 10, HALVE: [11, 12], FOUND: 14, SAME: 20, SWAP: 21, LINK: [22, 23, 24] },
+              python: { UNION: 11, FINDS: 12, LOOP: 6, HALVE: [7, 8], FOUND: 9, SAME: [13, 14], SWAP: [15, 16], LINK: [17, 18, 19] } };
+
+  function frames(n, ops) {
+    var F = [], parent = [], size = [], results = [];
+    for (var i = 0; i < n; i++) { parent.push(i); size.push(1); }
+    function push(o) { o.n = n; o.parent = parent.slice(); o.size = size.slice(); o.results = results.slice(); o.ops = ops; F.push(o); }
+    push({ lines: [], op: null, cap: 'Every node starts as its own set: parent[i] = i and size[i] = 1.' });
+    ops.forEach(function (op, k) {
+      var a = op[0], b = op[1];
+      push({ lines: ['UNION'], op: k, a: a, b: b, cap: 'union(' + a + ', ' + b + '): find the root of each, then join the two sets if they differ.' });
+      function find(x, name) {
+        push({ lines: ['FINDS'], op: k, x: x, cap: 'find(' + x + '): follow parent pointers up to the root.' });
+        while (x !== parent[x]) {
+          var gp = parent[parent[x]], old = parent[x];
+          parent[x] = gp;
+          push({ lines: ['LOOP', 'HALVE'], op: k, x: x, changed: x, cap: x + ' is not a root. Path halving: point ' + x + ' at its grandparent ' + gp + (gp === old ? ' (already there)' : ' instead of ' + old) + ', then move up.' });
+          x = parent[x];
+        }
+        push({ lines: ['FOUND'], op: k, x: x, root: x, cap: 'Node ' + x + ' is its own parent, so it is the root of ' + name + "'s set." });
+        return x;
+      }
+      var ra = find(a, a), rb = find(b, b);
+      if (ra === rb) {
+        results.push(false);
+        push({ lines: ['SAME'], op: k, ra: ra, rb: rb, cap: a + ' and ' + b + ' already share the root ' + ra + ', so union returns false. This edge would close a cycle (it is redundant).' });
+        return;
+      }
+      var big = ra, small = rb;
+      if (size[ra] < size[rb]) { big = rb; small = ra; push({ lines: ['SWAP'], op: k, ra: ra, rb: rb, cap: 'Tree ' + ra + ' (size ' + size[ra] + ') is smaller than ' + rb + ' (size ' + size[rb] + '), so swap them: the bigger tree stays on top.' }); }
+      parent[small] = big; size[big] += size[small]; results.push(true);
+      push({ lines: ['LINK'], op: k, linked: small, root: big, cap: 'Attach root ' + small + ' under root ' + big + '. The set now has size ' + size[big] + '. union returns true.' });
+    });
+    push({ lines: [], op: null, done: true, result: results.slice(), cap: 'Done. Results: [' + results.map(String).join(', ') + '].' });
+    return F;
+  }
+
+  var svg, built = null, W = 760;
+  function layout(parent, n) {
+    var kids = []; for (var i = 0; i < n; i++) kids.push([]);
+    var roots = []; for (i = 0; i < n; i++) { if (parent[i] === i) roots.push(i); else kids[parent[i]].push(i); }
+    var pos = {}, slot = 0;
+    function place(v, d) { if (!kids[v].length) { pos[v] = { x: slot++, d: d }; return; } kids[v].forEach(function (c) { place(c, d + 1); }); var xs = kids[v].map(function (c) { return pos[c].x; }); pos[v] = { x: (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2, d: d }; }
+    roots.forEach(function (r) { place(r, 0); });
+    return { pos: pos, slots: Math.max(1, slot) };
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var n = ctx.input.n;
+    D.reset(svg, W, 420);
+    D.text(svg, 24, 26, f.op != null ? 'union(' + f.ops[f.op][0] + ', ' + f.ops[f.op][1] + ')   [operation ' + (f.op + 1) + ' of ' + f.ops.length + ']' : (f.done ? 'finished' : 'start'), 'big', 'start');
+    var L = layout(f.parent, n), unit = Math.min(80, (W - 280) / Math.max(1, L.slots)), x0 = 60;
+    function P(v) { return [x0 + L.pos[v].x * unit + unit / 2, 90 + L.pos[v].d * 70]; }
+    for (var v = 0; v < n; v++) if (f.parent[v] !== v) { var a = P(v), b = P(f.parent[v]); var ln = D.mk('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, svg); ln.style.stroke = f.changed === v ? 'var(--w-found)' : 'var(--w-cell-line)'; ln.style.strokeWidth = f.changed === v || f.linked === v ? 6 : 3; }
+    for (v = 0; v < n; v++) {
+      var p = P(v), g = D.mk('g', { 'class': 'cell' }, svg), isRoot = f.parent[v] === v;
+      var c = D.mk('circle', { cx: p[0], cy: p[1], r: 22 }, g);
+      var hot = f.x === v, st = hot ? 'var(--w-on)' : (f.root === v || f.ra === v || f.rb === v ? 'var(--w-found)' : (isRoot ? 'var(--w-win)' : 'var(--w-cell)'));
+      c.style.fill = st; c.style.stroke = 'var(--w-cell-line)'; c.style.strokeWidth = 3;
+      var t = D.mk('text', { x: p[0], y: p[1] + 1, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g); t.textContent = v;
+      t.style.fill = (hot || f.root === v || f.ra === v || f.rb === v) ? (hot ? 'var(--w-on-text)' : '#fff') : '';
+      if (isRoot) D.text(svg, p[0], p[1] - 32, 'size ' + f.size[v], 'm', 'middle');
+    }
+    var rx = W - 190; D.text(svg, rx, 60, 'Operations', 'm', 'start');
+    f.ops.forEach(function (o, k) { var y = 84 + k * 26, done = k < f.results.length; var tt = D.text(svg, rx, y, (f.op === k ? '▶ ' : '   ') + 'union(' + o[0] + ', ' + o[1] + ')' + (done ? '  → ' + f.results[k] : ''), f.op === k ? '' : 'm', 'start'); if (done) tt.style.fill = f.results[k] ? 'var(--w-found)' : 'var(--bad)'; });
+    var ay = 330; D.text(svg, 24, ay - 8, 'parent[]', 'm', 'start');
+    var rp = D.row(svg, { vals: f.parent, y: ay, cw: 44, gap: 6, h: 40, x0: 24, idx: true });
+    for (var k2 = 0; k2 < n; k2++) rp.set(k2, f.changed === k2 || f.linked === k2 ? 'found' : (f.x === k2 ? 'on' : 'base'));
+  }
+  function parse(v) {
+    var n = Number(v.n);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 2 || n > 8) return { ok: false, error: 'Use 2 to 8 nodes.' };
+    var ops = [], parts = v.ops.split(/[;,]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    for (var i = 0; i < parts.length; i++) {
+      var q = parts[i].split(/[\s\-]+/).map(Number);
+      if (q.length !== 2 || q.some(function (x) { return !isFinite(x) || x !== Math.floor(x) || x < 0 || x >= n; })) return { ok: false, error: 'Write unions like "0 1; 1 2" using nodes from 0 to ' + (n - 1) + '.' };
+      ops.push(q);
+    }
+    if (!ops.length || ops.length > 7) return { ok: false, error: 'Use between 1 and 7 unions.' };
+    return { ok: true, input: { n: n, ops: ops } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'uf', label: 'Union by size + path halving', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.n, i.ops); } }],
+    input: { fields: [{ id: 'n', label: 'Nodes', value: '6', width: '4em' }, { id: 'ops', label: 'Unions (a b; ...)', value: '0 1; 2 3; 1 3; 0 2; 4 5', width: '17em' }],
+             presets: [{ label: 'Redundant edge', values: { n: '6', ops: '0 1; 2 3; 1 3; 0 2; 4 5' } }, { label: 'Long chain', values: { n: '6', ops: '0 1; 1 2; 2 3; 3 4; 4 5; 5 0' } }], parse: parse },
+    summary: function () { return 'Union by size keeps trees shallow and path halving flattens them as you search: each operation is nearly constant, amortised O(α(n)).'; },
+    stage: { init: function (el) { svg = D.svg(el, 'Disjoint set forest'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { uf: frames }, code: { uf: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>

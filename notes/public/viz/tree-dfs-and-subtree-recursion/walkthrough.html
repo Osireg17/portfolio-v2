@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tree dfs walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var NODE_J = ['static final class Node {', '    int value;', '    Node left, right;', '    Node(int value) { this.value = value; }', '}', ''];
+  var PRE_JAVA = NODE_J.concat([
+    'static void preorder(Node node, List<Integer> out) {',
+    '    if (node == null) return;',
+    '    out.add(node.value);',
+    '    preorder(node.left, out);',
+    '    preorder(node.right, out);',
+    '}'
+  ]);
+  var DEP_JAVA = NODE_J.concat([
+    'static int maxDepth(Node node) {',
+    '    if (node == null) return 0;',
+    '    int left = maxDepth(node.left);',
+    '    int right = maxDepth(node.right);',
+    '    return 1 + Math.max(left, right);',
+    '}'
+  ]);
+  var NODE_P = ['class Node:', '    def __init__(self, value, left=None, right=None):', '        self.value = value', '        self.left = left', '        self.right = right', ''];
+  var PRE_PY = NODE_P.concat([
+    'def preorder(node, out):',
+    '    if node is None:',
+    '        return',
+    '    out.append(node.value)',
+    '    preorder(node.left, out)',
+    '    preorder(node.right, out)'
+  ]);
+  var DEP_PY = NODE_P.concat([
+    'def max_depth(node):',
+    '    if node is None:',
+    '        return 0',
+    '    left = max_depth(node.left)',
+    '    right = max_depth(node.right)',
+    '    return 1 + max(left, right)'
+  ]);
+  var PRE_MAP = { java: { CALL: 6, NULL: 7, VISIT: 8, LEFT: 9, RIGHT: 10 }, python: { CALL: 6, NULL: [7, 8], VISIT: 9, LEFT: 10, RIGHT: 11 } };
+  var DEP_MAP = { java: { CALL: 6, NULL: 7, LEFT: 8, RIGHT: 9, RET: 10 }, python: { CALL: 6, NULL: [7, 8], LEFT: 9, RIGHT: 10, RET: 11 } };
+
+  // tree as a level-order array (heap indices); children of i are 2i+1 and 2i+2
+  function has(t, i) { return i < t.length && t[i] !== null; }
+  function preFrames(t) {
+    var F = [], visited = [], stack = [];
+    function push(o) { o.mode = 'pre'; o.stack = stack.slice(); o.visited = visited.slice(); F.push(o); }
+    function dfs(i, parent) {
+      if (!has(t, i)) { stack.push('null'); push({ lines: ['NULL'], cur: parent, cap: 'preorder(null): there is nothing here, so return to the caller.' }); stack.pop(); return; }
+      stack.push(i);
+      push({ lines: ['CALL'], cur: i, cap: 'Call preorder on ' + t[i] + '. It is a real node, so the base case does not fire.' });
+      visited.push(i);
+      push({ lines: ['VISIT'], cur: i, cap: 'Visit ' + t[i] + ' before looking at either child. It is number ' + visited.length + ' in the order.' });
+      push({ lines: ['LEFT'], cur: i, cap: has(t, 2 * i + 1) ? 'Go left into ' + t[2 * i + 1] + '. This call waits on the stack.' : t[i] + ' has no left child.' });
+      dfs(2 * i + 1, i);
+      push({ lines: ['RIGHT'], cur: i, cap: 'Back at ' + t[i] + (has(t, 2 * i + 2) ? ': go right into ' + t[2 * i + 2] + '.' : ', which has no right child.') });
+      dfs(2 * i + 2, i);
+      stack.pop();
+    }
+    dfs(0, null);
+    push({ lines: [], cur: null, done: true, result: visited.map(function (i) { return t[i]; }), cap: 'Done. Preorder: ' + visited.map(function (i) { return t[i]; }).join(', ') + '.' });
+    return F;
+  }
+  function depFrames(t) {
+    var F = [], stack = [], depth = {};
+    function push(o) { o.mode = 'dep'; o.stack = stack.slice(); o.depth = JSON.parse(JSON.stringify(depth)); F.push(o); }
+    function dfs(i, parent) {
+      if (!has(t, i)) { stack.push('null'); push({ lines: ['NULL'], cur: parent, cap: 'maxDepth(null) returns 0: an empty subtree has depth zero.' }); stack.pop(); return 0; }
+      stack.push(i);
+      push({ lines: ['CALL'], cur: i, cap: 'Call maxDepth on ' + t[i] + '.' });
+      push({ lines: ['LEFT'], cur: i, cap: 'Ask the left subtree for its depth first.' });
+      var l = dfs(2 * i + 1, i);
+      push({ lines: ['RIGHT'], cur: i, left: l, cap: 'The left subtree has depth ' + l + '. Now ask the right subtree.' });
+      var r = dfs(2 * i + 2, i);
+      var d = 1 + Math.max(l, r); depth[i] = d;
+      push({ lines: ['RET'], cur: i, left: l, right: r, cap: 'Left = ' + l + ', right = ' + r + ', so this subtree\'s depth is 1 + max(' + l + ', ' + r + ') = ' + d + '.' });
+      stack.pop(); return d;
+    }
+    var res = dfs(0, null);
+    push({ lines: [], cur: null, done: true, result: res, cap: 'Done. The tree has depth ' + res + ' (counting nodes).' });
+    return F;
+  }
+
+  var svg, built = null, nodes = {}, edges = {}, stk, tx = {}, W = 760, grp;
+  function pos(i) { var lv = Math.floor(Math.log2(i + 1)), k = i + 1 - Math.pow(2, lv); return [30 + (k + 0.5) / Math.pow(2, lv) * (W - 220), 60 + lv * 74]; }
+  function build(t, mode) {
+    var key = JSON.stringify(t) + mode; if (built === key) return; built = key;
+    var lvls = Math.floor(Math.log2(t.length)) + 1;
+    D.reset(svg, W, Math.max(300, 50 + lvls * 74 + 60)); nodes = {}; edges = {};
+    tx.a = D.text(svg, 24, 24, '', 'big', 'start');
+    t.forEach(function (v, i) {
+      if (v === null || !has(t, i)) return;
+      [2 * i + 1, 2 * i + 2].forEach(function (c) { if (has(t, c)) { var a = pos(i), b = pos(c); edges[i + '-' + c] = D.mk('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], 'class': 'edge' }, svg); edges[i + '-' + c].style.stroke = 'var(--w-cell-line)'; edges[i + '-' + c].style.strokeWidth = 3; } });
+    });
+    t.forEach(function (v, i) {
+      if (!has(t, i)) return; var p = pos(i), g = D.mk('g', { 'class': 'cell' }, svg);
+      var c = D.mk('circle', { cx: p[0], cy: p[1], r: 24 }, g); c.style.fill = 'var(--w-cell)'; c.style.stroke = 'var(--w-cell-line)'; c.style.strokeWidth = 3;
+      var tt = D.mk('text', { x: p[0], y: p[1] + 1, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g); tt.textContent = v;
+      var o = D.mk('text', { x: p[0] + 34, y: p[1] - 14, 'text-anchor': 'start' }, g); o.style.fill = 'var(--w-arrow)'; o.style.font = '700 15px Inter, system-ui';
+      nodes[i] = { c: c, t: tt, o: o };
+    });
+    stk = D.boxes(svg, { x: W - 160, y: 40 + 60 + (lvls) * 74, dir: 'v', w: 120, h: 30, gap: 6, title: 'Call stack', titleY: 44, anchor: 'start', empty: '(empty)' });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var t = ctx.input.tree, pre = ctx.mode === 'pre'; build(t, ctx.mode);
+    var visOrder = {}; if (pre) f.visited.forEach(function (i, k) { visOrder[i] = k + 1; });
+    var path = f.stack.filter(function (s) { return s !== 'null'; }), onPath = {};
+    for (var p = 0; p + 1 < path.length; p++) onPath[path[p] + '-' + path[p + 1]] = true;
+    Object.keys(nodes).forEach(function (k) {
+      var n = nodes[k], i = +k, cur = f.cur === i && !f.done;
+      var done = pre ? visOrder[i] != null : f.depth[i] != null, fill = cur ? 'var(--bad)' : (done ? 'var(--w-on)' : 'var(--w-cell)');
+      if (cur) fill = '#e08a3c';
+      Walk.anim(n.c, { fill: getComputedStyle(document.documentElement).getPropertyValue(fill.slice(4, -1)).trim() || fill }, null, D.instant);
+      n.t.style.fill = cur || done ? (document.documentElement.getAttribute('data-theme') === 'dark' && !cur ? '#0d1117' : '#fff') : '';
+      n.o.textContent = pre ? (visOrder[i] || '') : (f.depth[i] != null ? 'd=' + f.depth[i] : '');
+    });
+    Object.keys(edges).forEach(function (k) { var on = !!onPath[k]; edges[k].style.stroke = on ? 'var(--w-arrow)' : 'var(--w-cell-line)'; edges[k].style.strokeWidth = on ? 6 : 3; if (on) edges[k].setAttribute('marker-end', 'url(#ah)'); else edges[k].removeAttribute('marker-end'); });
+    stk.set(f.stack.map(function (s, i) { return { t: s === 'null' ? 'f(null)' : 'f(' + t[s] + ')', cls: i === f.stack.length - 1 ? 'on' : 'win' }; }));
+    tx.a.textContent = pre ? 'visit order: ' + (f.visited.length ? f.visited.map(function (i) { return t[i]; }).join(', ') : '(none yet)') : (f.done ? 'depth = ' + f.result : '');
+  }
+  function parse(v) {
+    var parts = v.tree.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    var t = parts.map(function (s) { return s.toLowerCase() === 'null' ? null : Number(s); });
+    if (!t.length || t[0] === null || t.some(function (x) { return x !== null && (!isFinite(x) || x !== Math.floor(x)); })) return { ok: false, error: 'Write the tree level by level, with null for a missing node. The first value must be a number.' };
+    if (t.length > 15) return { ok: false, error: 'Use at most 15 entries (four levels).' };
+    for (var i = 1; i < t.length; i++) if (t[i] !== null && t[(i - 1) >> 1] === null) return { ok: false, error: 'A node cannot hang under a null parent (position ' + i + ').' };
+    while (t.length && t[t.length - 1] === null) t.pop();
+    return { ok: true, input: { tree: t } };
+  }
+  var INPUT = { fields: [{ id: 'tree', label: 'Tree (level order, null = missing)', value: '4, 2, 6, 1, 3, null, 7', width: '19em' }],
+    presets: [{ label: 'Balanced', values: { tree: '4, 2, 6, 1, 3, 5, 7' } }, { label: 'Missing nodes', values: { tree: '4, 2, 6, 1, 3, null, 7' } }, { label: 'Skewed', values: { tree: '1, 2, null, 3, null, null, null, 4' } }], parse: parse };
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'pre', label: 'Preorder visit', code: { java: PRE_JAVA, python: PRE_PY }, lineMap: PRE_MAP, frames: function (i) { return preFrames(i.tree); }, input: INPUT,
+        summary: function (i) { return 'Every node is visited once: O(n) time. The call stack holds at most the tree height.'; } },
+      { id: 'dep', label: 'Depth (postorder)', code: { java: DEP_JAVA, python: DEP_PY }, lineMap: DEP_MAP, frames: function (i) { return depFrames(i.tree); }, input: INPUT,
+        summary: function (i) { return 'Each call returns the depth of exactly its own subtree, so the answer is built from the bottom up: O(n) time, O(h) stack.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Binary tree and call stack'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { pre: preFrames, dep: depFrames, parse: parse }, code: { pre: { java: PRE_JAVA, python: PRE_PY }, dep: { java: DEP_JAVA, python: DEP_PY } } };
+
+})();
+</script>
+</body>
+</html>

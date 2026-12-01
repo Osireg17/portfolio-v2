@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>backtracking walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static List<List<Integer>> subsets(int[] a) {',
+    '    List<List<Integer>> out = new ArrayList<>();',
+    '    visit(a, 0, new ArrayList<>(), out);',
+    '    return out;',
+    '}',
+    '',
+    'static void visit(int[] a, int i, List<Integer> path, List<List<Integer>> out) {',
+    '    if (i == a.length) {',
+    '        out.add(new ArrayList<>(path));',
+    '        return;',
+    '    }',
+    '    visit(a, i + 1, path, out);',
+    '    path.add(a[i]);',
+    '    visit(a, i + 1, path, out);',
+    '    path.remove(path.size() - 1);',
+    '}'
+  ];
+  var PY = [
+    'def subsets(a):',
+    '    out = []',
+    '    path = []',
+    '',
+    '    def visit(i):',
+    '        if i == len(a):',
+    '            out.append(path[:])',
+    '            return',
+    '        visit(i + 1)',
+    '        path.append(a[i])',
+    '        visit(i + 1)',
+    '        path.pop()',
+    '',
+    '    visit(0)',
+    '    return out'
+  ];
+  var MAP = { java: { START: [1, 2], CALL: 6, LEAF: [7, 8, 9], EXCL: 11, INCL: [12, 13], UNDO: 14, RET: 3 }, python: { START: [1, 2, 13], CALL: 4, LEAF: [5, 6, 7], EXCL: 8, INCL: [9, 10], UNDO: 11, RET: 14 } };
+
+  // decision-tree node id = string of choices so far, e.g. '' (root), 'E', 'EI'
+  function frames(a) {
+    var F = [], path = [], out = [], stack = [], shown = {};
+    function push(o) { o.n = a.length; o.path = path.slice(); o.out = out.map(function (x) { return x.slice(); }); o.shown = Object.keys(shown); o.stack = stack.slice(); F.push(o); }
+    push({ lines: ['START'], node: null, cap: 'We build every subset by deciding, for each value, to leave it out or take it. The picture is the tree of those decisions.' });
+    function visit(i, id) {
+      shown[id] = 1; stack.push(id);
+      push({ lines: ['CALL'], node: id, i: i, cap: 'visit(' + i + '): decide about ' + (i < a.length ? a[i] : 'nothing more') + '. The current path is [' + path.join(', ') + '].' });
+      if (i === a.length) {
+        out.push(path.slice());
+        push({ lines: ['LEAF'], node: id, i: i, leaf: true, cap: 'Every value has been decided. Record a copy of the path: [' + path.join(', ') + ']. (Copy it, because later steps will change the path.)' });
+        stack.pop(); return;
+      }
+      push({ lines: ['EXCL'], node: id, i: i, cap: 'First branch: leave ' + a[i] + ' out.' });
+      visit(i + 1, id + 'E');
+      path.push(a[i]);
+      push({ lines: ['INCL'], node: id, i: i, cap: 'Second branch: take ' + a[i] + ', so the path becomes [' + path.join(', ') + '].' });
+      visit(i + 1, id + 'I');
+      path.pop();
+      push({ lines: ['UNDO'], node: id, i: i, undo: true, cap: 'Both branches are done. Undo the choice: remove ' + a[i] + ' from the path so the next sibling starts clean.' });
+      stack.pop();
+    }
+    visit(0, '');
+    push({ lines: ['RET'], node: null, done: true, result: out.map(function (x) { return x.slice(); }), cap: 'Done. ' + out.length + ' subsets (2^' + a.length + ').' });
+    return F;
+  }
+
+  var svg, W = 760;
+  function pos(id, n) { var d = id.length; var idx = 0; for (var k = 0; k < d; k++) idx = idx * 2 + (id.charAt(k) === 'I' ? 1 : 0); var slots = Math.pow(2, d); return [40 + (idx + 0.5) / slots * (W - 80), 56 + d * 62]; }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var a = ctx.input.nums, n = a.length;
+    D.reset(svg, W, 120 + (n + 1) * 62 + 70);
+    D.text(svg, 24, 26, 'path = [' + f.path.join(', ') + ']', 'big', 'start');
+    var shown = {}; f.shown.forEach(function (k) { shown[k] = 1; });
+    f.shown.forEach(function (id) { if (!id.length) return; var p = pos(id.slice(0, -1), n), c = pos(id, n); var l = D.mk('line', { x1: p[0], y1: p[1], x2: c[0], y2: c[1] }, svg); l.style.stroke = 'var(--w-cell-line)'; l.style.strokeWidth = 3; var mx = (p[0] + c[0]) / 2, my = (p[1] + c[1]) / 2; var lab = D.text(svg, mx + (id.slice(-1) === 'E' ? -12 : 12), my, id.slice(-1) === 'E' ? 'out' : 'in', 'm', 'middle'); void lab; });
+    f.shown.forEach(function (id) {
+      var p = pos(id, n), onStack = f.stack.indexOf(id) >= 0, cur = f.node === id;
+      var g = D.mk('g', { 'class': 'cell' }, svg), c = D.mk('circle', { cx: p[0], cy: p[1], r: id.length === n ? 22 : 18 }, g);
+      c.style.fill = cur ? '#e08a3c' : (f.leaf && cur ? 'var(--w-found)' : (onStack ? 'var(--w-on)' : (id.length === n ? 'var(--w-found)' : 'var(--w-win)'))); c.style.stroke = 'var(--w-cell-line)'; c.style.strokeWidth = 3;
+      var vals = []; for (var k = 0; k < id.length; k++) if (id.charAt(k) === 'I') vals.push(a[k]);
+      var t = D.mk('text', { x: p[0], y: p[1] + 1, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g); t.textContent = id.length === n ? '{' + vals.join(',') + '}' : '';
+      t.style.font = '700 11px Inter, system-ui'; t.style.fill = (cur || onStack || id.length === n) ? '#fff' : '';
+    });
+    var oy = 56 + n * 62 + 56; D.text(svg, 24, oy, 'Subsets found (' + f.out.length + ' of ' + Math.pow(2, n) + ')', 'm', 'start');
+    var bx = D.boxes(svg, { x: 24, y: oy + 12, dir: 'h', w: 78, h: 34, gap: 8 });
+    bx.set(f.out.map(function (s, i) { return { t: '{' + s.join(',') + '}', cls: f.leaf && i === f.out.length - 1 ? 'on' : 'win' }; }));
+  }
+  function parse(v) {
+    var a = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Enter whole numbers separated by commas.' };
+    if (a.length > 3) return { ok: false, error: 'Use at most 3 values so the whole decision tree fits (it doubles with every value).' };
+    return { ok: true, input: { nums: a } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'bt', label: 'Subsets', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.nums); } }],
+    input: { fields: [{ id: 'nums', label: 'Values (up to 3)', value: '1, 2, 3', width: '10em' }], presets: [{ label: '1, 2, 3', values: { nums: '1, 2, 3' } }, { label: '1, 2', values: { nums: '1, 2' } }], parse: parse },
+    summary: function (i) { return 'There are 2^' + i.nums.length + ' = ' + Math.pow(2, i.nums.length) + ' leaves, one per decision sequence, so the work grows as n · 2^n.'; },
+    stage: { init: function (el) { svg = D.svg(el, 'Decision tree'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { bt: frames }, code: { bt: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>

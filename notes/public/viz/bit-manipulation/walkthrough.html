@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bit manipulation walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var XOR_JAVA = [
+    'static int singleNumber(int[] a) {',
+    '    int result = 0;',
+    '    for (int x : a) result ^= x;',
+    '    return result;',
+    '}'
+  ];
+  var XOR_PY = [
+    'def single_number(a):',
+    '    result = 0',
+    '    for x in a:',
+    '        result ^= x',
+    '    return result'
+  ];
+  var CNT_JAVA = [
+    'static int countBits(int x) {',
+    '    int count = 0;',
+    '    while (x != 0) {',
+    '        x &= x - 1;',
+    '        count++;',
+    '    }',
+    '    return count;',
+    '}'
+  ];
+  var CNT_PY = [
+    'def count_bits(x):',
+    '    count = 0',
+    '    while x:',
+    '        x &= x - 1',
+    '        count += 1',
+    '    return count'
+  ];
+  var XOR_MAP = { java: { INIT: 1, XOR: 2, RET: 3 }, python: { INIT: 1, XOR: [2, 3], RET: 4 } };
+  var CNT_MAP = { java: { INIT: 1, LOOP: 2, CLEAR: 3, COUNT: 4, RET: 6 }, python: { INIT: 1, LOOP: 2, CLEAR: 3, COUNT: 4, RET: 5 } };
+  var BITS = 8;
+  function bits(x) { var o = []; for (var i = BITS - 1; i >= 0; i--) o.push((x >> i) & 1); return o; }
+  function bstr(x) { return bits(x).join(''); }
+
+  function xorFrames(a) {
+    var F = [], n = a.length, r = 0;
+    function push(o) { o.mode = 'xor'; o.n = n; o.r = r; F.push(o); }
+    push({ lines: ['INIT'], x: null, before: 0, cap: 'result starts at 0. XOR keeps a bit where the two inputs differ and clears it where they match.' });
+    for (var i = 0; i < n; i++) {
+      var before = r; r ^= a[i];
+      push({ lines: ['XOR'], x: a[i], idx: i, before: before, cap: 'result = ' + before + ' ^ ' + a[i] + ' = ' + r + '. (' + bstr(before) + ' ^ ' + bstr(a[i]) + ' = ' + bstr(r) + ')' });
+    }
+    push({ lines: ['RET'], x: null, before: r, done: true, result: r, cap: 'Done. Every value that appeared twice cancelled itself, leaving ' + r + '.' });
+    return F;
+  }
+  function cntFrames(x0) {
+    var F = [], x = x0, count = 0;
+    function push(o) { o.mode = 'cnt'; o.x = x; o.count = count; F.push(o); }
+    push({ lines: ['INIT'], cap: 'Count the 1 bits of ' + x0 + ' (' + bstr(x0) + ') by clearing the lowest set bit each time.' });
+    while (x !== 0) {
+      push({ lines: ['LOOP'], cap: 'x = ' + x + ' (' + bstr(x) + ') is not zero, so there is still a 1 bit.' });
+      var y = x - 1, z = x & y;
+      push({ lines: ['CLEAR'], y: y, z: z, low: x & -x, cap: 'x - 1 flips the lowest 1 and the 0s below it, so x & (x - 1) clears exactly that lowest 1: ' + bstr(x) + ' & ' + bstr(y) + ' = ' + bstr(z) + '.' });
+      var px = x; x = z; count++;
+      push({ lines: ['COUNT'], x: x, px: px, cap: 'Cleared one bit, so count = ' + count + '.' });
+    }
+    push({ lines: ['LOOP', 'RET'], done: true, result: count, cap: 'x is 0, so every 1 bit has been counted: ' + count + '.' });
+    return F;
+  }
+
+  var svg, built = null, r1, r2, r3, tx = {};
+  function labelRow(y, text) { D.text(svg, 24, y, text, 'm', 'start'); }
+  function mkBits(y, h) { return D.row(svg, { vals: Array(BITS).fill(0), y: y, cw: 46, gap: 6, h: h || 46, x0: 150 }); }
+  function buildX(mode) {
+    var key = mode; if (built === key) return; built = key;
+    D.reset(svg, 600, 300);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, 576, 28, '', 'm', 'end');
+    if (mode === 'xor') { labelRow(110, 'result so far'); r1 = mkBits(92); labelRow(186, 'next value x'); r2 = mkBits(168); labelRow(262, 'result ^ x'); r3 = mkBits(244); }
+    else { labelRow(110, 'x'); r1 = mkBits(92); labelRow(186, 'x - 1'); r2 = mkBits(168); labelRow(262, 'x & (x - 1)'); r3 = mkBits(244); }
+  }
+  function setBits(row, x, diffWith, show, hi) {
+    var b = bits(x || 0);
+    for (var i = 0; i < BITS; i++) {
+      var st = show ? (b[i] ? 'win' : 'base') : 'dim';
+      if (show && diffWith != null && b[i] !== bits(diffWith)[i]) st = 'on';
+      if (hi && hi.indexOf(i) >= 0) st = 'found';
+      row.set(i, st, show ? b[i] : '');
+    }
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; buildX(ctx.mode);
+    if (ctx.mode === 'xor') {
+      setBits(r1, f.before, null, true);
+      setBits(r2, f.x, null, f.x != null);
+      setBits(r3, f.r, f.before, f.x != null || f.done);
+      tx.a.textContent = f.x != null ? 'result = ' + f.before + '  ^  ' + f.x + '  =  ' + f.r : (f.done ? 'answer = ' + f.r : 'result = 0');
+      tx.b.textContent = f.idx != null ? 'value ' + (f.idx + 1) + ' of ' + f.n : '';
+    } else {
+      var lowIdx = f.low != null ? [BITS - 1 - Math.log2(f.low)] : null;
+      setBits(r1, f.px != null ? f.px : f.x, null, true, f.lines[0] === 'CLEAR' ? lowIdx : null);
+      var showY = f.y != null;
+      setBits(r2, f.y, null, showY, showY ? lowIdx : null);
+      setBits(r3, f.z, f.x != null && f.lines[0] === 'CLEAR' ? f.x : null, f.z != null || f.lines[0] === 'COUNT');
+      tx.a.textContent = 'x = ' + (f.lines[0] === 'COUNT' && f.px != null ? f.px : f.x);
+      tx.b.textContent = 'count = ' + f.count;
+    }
+  }
+  function parseXor(v) {
+    var a = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x) || x < 0 || x > 255; })) return { ok: false, error: 'Enter whole numbers from 0 to 255 separated by commas.' };
+    if (a.length > 9) return { ok: false, error: 'Use at most 9 numbers.' };
+    return { ok: true, input: { nums: a } };
+  }
+  function parseCnt(v) {
+    var x = Number(v.x);
+    if (!isFinite(x) || x !== Math.floor(x) || x < 0 || x > 255) return { ok: false, error: 'x must be a whole number from 0 to 255.' };
+    return { ok: true, input: { x: x } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'xor', label: 'XOR cancellation', code: { java: XOR_JAVA, python: XOR_PY }, lineMap: XOR_MAP, frames: function (i) { return xorFrames(i.nums); },
+        input: { fields: [{ id: 'nums', label: 'Numbers (0 to 255)', value: '4, 1, 2, 1, 2', width: '15em' }], presets: [{ label: '4, 1, 2, 1, 2', values: { nums: '4, 1, 2, 1, 2' } }, { label: 'Bigger values', values: { nums: '13, 77, 13, 200, 77' } }], parse: parseXor },
+        summary: function () { return 'Assumes exactly one value appears once and every other value appears twice. One pass, O(1) extra space.'; } },
+      { id: 'cnt', label: 'Count set bits', code: { java: CNT_JAVA, python: CNT_PY }, lineMap: CNT_MAP, frames: function (i) { return cntFrames(i.x); },
+        input: { fields: [{ id: 'x', label: 'x (0 to 255)', value: '172', width: '6em' }], presets: [{ label: '172', values: { x: '172' } }, { label: '255', values: { x: '255' } }, { label: '64', values: { x: '64' } }], parse: parseCnt },
+        summary: function () { return 'The loop runs once per set bit, not once per bit position: at most 32 times for a Java int.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Binary representation'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { xor: xorFrames, cnt: cntFrames }, code: { xor: { java: XOR_JAVA, python: XOR_PY }, cnt: { java: CNT_JAVA, python: CNT_PY } } };
+
+})();
+</script>
+</body>
+</html>

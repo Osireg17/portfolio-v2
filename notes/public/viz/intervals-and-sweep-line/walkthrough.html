@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>intervals walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var MERGE_JAVA = [
+    'static int[][] merge(int[][] intervals) {',
+    '    int[][] a = Arrays.stream(intervals).map(int[]::clone).toArray(int[][]::new);',
+    '    Arrays.sort(a, Comparator.comparingInt(x -> x[0]));',
+    '    List<int[]> out = new ArrayList<>();',
+    '    for (int[] x : a) {',
+    '        if (out.isEmpty() || x[0] > out.get(out.size() - 1)[1]) {',
+    '            out.add(x);',
+    '        } else {',
+    '            int[] last = out.get(out.size() - 1);',
+    '            last[1] = Math.max(last[1], x[1]);',
+    '        }',
+    '    }',
+    '    return out.toArray(new int[0][]);',
+    '}'
+  ];
+  var MERGE_PY = [
+    'def merge(intervals):',
+    '    out = []',
+    '    for start, end in sorted(intervals):',
+    '        if not out or start > out[-1][1]:',
+    '            out.append([start, end])',
+    '        else:',
+    '            out[-1][1] = max(out[-1][1], end)',
+    '    return out'
+  ];
+  var SWEEP_JAVA = [
+    'static int maxConcurrent(int[][] intervals) {',
+    '    TreeMap<Integer, Integer> events = new TreeMap<>();',
+    '    for (int[] x : intervals) {',
+    '        events.merge(x[0], 1, Integer::sum);',
+    '        events.merge(x[1], -1, Integer::sum);',
+    '    }',
+    '    int active = 0, best = 0;',
+    '    for (int delta : events.values()) {',
+    '        active += delta;',
+    '        best = Math.max(best, active);',
+    '    }',
+    '    return best;',
+    '}'
+  ];
+  var SWEEP_PY = [
+    'def max_concurrent(intervals):',
+    '    events = {}',
+    '    for start, end in intervals:',
+    '        events[start] = events.get(start, 0) + 1',
+    '        events[end] = events.get(end, 0) - 1',
+    '    active = best = 0',
+    '    for t in sorted(events):',
+    '        active += events[t]',
+    '        best = max(best, active)',
+    '    return best'
+  ];
+  var MERGE_MAP = { java: { SORT: [1, 2], INIT: 3, FOR: 4, NEW: [5, 6], MERGE: [7, 8, 9], RET: 12 }, python: { SORT: 2, INIT: 1, FOR: 2, NEW: [3, 4], MERGE: [5, 6], RET: 7 } };
+  var SWEEP_MAP = { java: { EVENTS: [1, 2, 3, 4], INIT: 6, SWEEP: [7, 8], BEST: 9, RET: 11 }, python: { EVENTS: [1, 2, 3, 4], INIT: 5, SWEEP: [6, 7], BEST: 8, RET: 9 } };
+
+  function cmp(a, b) { return a[0] - b[0] || a[1] - b[1]; }
+  function mergeFrames(iv) {
+    var F = [], a = iv.map(function (x) { return x.slice(); }).sort(cmp), out = [];
+    function push(o) { o.mode = 'merge'; o.a = a; o.out = out.map(function (x) { return x.slice(); }); F.push(o); }
+    push({ lines: ['SORT', 'INIT'], cur: null, cap: 'Sort the intervals by start. Then one left-to-right scan only has to compare each interval with the last merged one.' });
+    a.forEach(function (x, i) {
+      push({ lines: ['FOR'], cur: i, cap: 'Next interval: [' + x[0] + ', ' + x[1] + '].' });
+      if (!out.length || x[0] > out[out.length - 1][1]) {
+        out.push(x.slice());
+        push({ lines: ['NEW'], cur: i, fresh: out.length - 1, cap: out.length === 1 ? 'Nothing merged yet, so start a new interval [' + x[0] + ', ' + x[1] + '].' : 'It starts at ' + x[0] + ', after the last merged end ' + out[out.length - 2][1] + ', so there is a gap. Start a new interval.' });
+      } else {
+        var last = out[out.length - 1], was = last[1];
+        last[1] = Math.max(last[1], x[1]);
+        push({ lines: ['MERGE'], cur: i, fresh: out.length - 1, cap: 'It starts at ' + x[0] + ', no later than the last end ' + was + ', so they overlap. Merge: the end becomes max(' + was + ', ' + x[1] + ') = ' + last[1] + '.' });
+      }
+    });
+    push({ lines: ['RET'], cur: null, done: true, result: out.map(function (x) { return x.slice(); }), cap: 'Done. ' + out.length + ' merged interval' + (out.length === 1 ? '' : 's') + ': ' + out.map(function (x) { return '[' + x[0] + ', ' + x[1] + ']'; }).join(', ') + '.' });
+    return F;
+  }
+  function sweepFrames(iv) {
+    var F = [], ev = {}, active = 0, best = 0;
+    iv.forEach(function (x) { ev[x[0]] = (ev[x[0]] || 0) + 1; ev[x[1]] = (ev[x[1]] || 0) - 1; });
+    var ts = Object.keys(ev).map(Number).sort(function (p, q) { return p - q; });
+    function push(o) { o.mode = 'sweep'; o.a = iv; o.ev = ev; o.ts = ts; o.active = active; o.best = best; F.push(o); }
+    push({ lines: ['EVENTS'], at: null, cap: 'Turn each interval into two events: +1 where it starts and -1 where it ends. Events at the same point are added together, so an end and a start at the same point cancel.' });
+    push({ lines: ['INIT'], at: null, cap: 'Sweep the events from left to right, keeping a running count of how many intervals are open.' });
+    ts.forEach(function (t) {
+      active += ev[t]; best = Math.max(best, active);
+      push({ lines: ['SWEEP', 'BEST'], at: t, cap: 'At ' + t + ': ' + (ev[t] >= 0 ? '+' : '') + ev[t] + ', so ' + active + ' interval' + (active === 1 ? ' is' : 's are') + ' open. Best so far: ' + best + '.' });
+    });
+    push({ lines: ['RET'], at: null, done: true, result: best, cap: 'Done. At most ' + best + ' interval' + (best === 1 ? '' : 's') + ' overlap at the same time.' });
+    return F;
+  }
+
+  var svg, g, W = 700;
+  function X(v, maxV) { return 40 + v * (W - 80) / maxV; }
+  function bar(x1, x2, y, h, st, label) {
+    var r = D.mk('rect', { x: x1, y: y, width: Math.max(4, x2 - x1), height: h, rx: 5 }, g);
+    r.style.fill = st === 'on' ? 'var(--w-on)' : st === 'found' ? 'var(--w-found)' : st === 'win' ? 'var(--w-win)' : st === 'dim' ? 'var(--w-cell)' : 'var(--w-cell)';
+    r.style.stroke = 'var(--w-cell-line)'; r.style.strokeWidth = 2; if (st === 'dim') r.style.opacity = 0.35;
+    if (label) { var t = D.mk('text', { x: (x1 + x2) / 2, y: y + h / 2 + 1, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g); t.textContent = label; t.style.font = '700 12px Inter, system-ui'; t.style.fill = st === 'on' || st === 'found' ? '#fff' : 'var(--text)'; }
+    return r;
+  }
+  function axis(maxV, y) {
+    D.mk('line', { x1: 40, y1: y, x2: W - 40, y2: y, stroke: 'var(--muted)', 'stroke-width': 2 }, g);
+    for (var v = 0; v <= maxV; v++) {
+      D.mk('line', { x1: X(v, maxV), y1: y, x2: X(v, maxV), y2: y + 6, stroke: 'var(--muted)', 'stroke-width': 1.5 }, g);
+      if (maxV <= 12 || v % 2 === 0) D.text(g, X(v, maxV), y + 22, v, 'm', 'middle');
+    }
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var merge = ctx.mode === 'merge';
+    if (!svg.__init) { svg.__init = 1; }
+    var iv = ctx.input.iv, maxV = Math.max.apply(null, iv.map(function (x) { return x[1]; })) + 1, n = iv.length;
+    var H = 120 + n * 30 + (merge ? 40 + n * 30 : 80);
+    D.reset(svg, W, H); g = D.mk('g', {}, svg);
+    if (merge) {
+      D.text(g, 40, 26, 'sorted by start', 'm', 'start');
+      f.a.forEach(function (x, i) {
+        var st = f.cur === i ? 'on' : (f.cur != null && i < f.cur ? 'win' : 'base');
+        bar(X(x[0], maxV), X(x[1], maxV), 38 + i * 30, 22, st, '[' + x[0] + ',' + x[1] + ']');
+      });
+      var oy = 38 + n * 30 + 28;
+      axis(maxV, oy); D.text(g, 40, oy + 52, 'merged so far', 'm', 'start');
+      f.out.forEach(function (x, i) { bar(X(x[0], maxV), X(x[1], maxV), oy + 62 + i * 30, 22, f.done ? 'found' : (f.fresh === i ? 'on' : 'win'), '[' + x[0] + ',' + x[1] + ']'); });
+    } else {
+      iv.forEach(function (x, i) {
+        var open = f.at != null && x[0] <= f.at && f.at < x[1];
+        bar(X(x[0], maxV), X(x[1], maxV), 20 + i * 30, 22, open ? 'on' : (f.at == null ? 'base' : 'dim'), '[' + x[0] + ',' + x[1] + ')');
+      });
+      var ay = 20 + n * 30 + 14; axis(maxV, ay);
+      f.ts.forEach(function (t) { var d = f.ev[t]; D.text(g, X(t, maxV), ay + 48, (d > 0 ? '+' : '') + d, d > 0 ? 'ok' : (d < 0 ? 'bad' : 'm'), 'middle'); });
+      if (f.at != null) D.mk('line', { x1: X(f.at, maxV), y1: 8, x2: X(f.at, maxV), y2: ay + 6, stroke: 'var(--w-arrow)', 'stroke-width': 3, 'stroke-dasharray': '6 4' }, g);
+      D.text(g, 40, ay + 84, 'open now: ' + f.active + '        best: ' + f.best, 'big', 'start');
+    }
+  }
+  function parse(v) {
+    var parts = v.iv.split(';').map(function (s) { return s.trim(); }).filter(Boolean), out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var q = parts[i].split(/[ ,]+/).map(Number);
+      if (q.length !== 2 || q.some(function (x) { return !isFinite(x) || x !== Math.floor(x) || x < 0 || x > 20; })) return { ok: false, error: 'Write each interval as "start end" (whole numbers from 0 to 20), separated by semicolons.' };
+      if (q[0] > q[1]) return { ok: false, error: 'Each interval needs start <= end.' };
+      out.push(q);
+    }
+    if (!out.length || out.length > 7) return { ok: false, error: 'Use between 1 and 7 intervals.' };
+    return { ok: true, input: { iv: out } };
+  }
+  function parseSweep(v) {
+    var r = parse(v); if (!r.ok) return r;
+    if (r.input.iv.some(function (x) { return x[0] >= x[1]; })) return { ok: false, error: 'Each interval needs start < end for the sweep line.' };
+    return r;
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'merge', label: 'Merge intervals', code: { java: MERGE_JAVA, python: MERGE_PY }, lineMap: MERGE_MAP, frames: function (i) { return mergeFrames(i.iv); },
+        input: { fields: [{ id: 'iv', label: 'Intervals (start end; ...)', value: '1 3; 8 10; 2 6; 15 18; 9 12', width: '19em' }],
+                 presets: [{ label: 'Overlaps', values: { iv: '1 3; 8 10; 2 6; 15 18; 9 12' } }, { label: 'Touching', values: { iv: '1 4; 4 5' } }, { label: 'Nested', values: { iv: '1 10; 2 3; 4 8' } }], parse: parse },
+        summary: function () { return 'Sorting costs O(n log n) and the scan is O(n). Touching endpoints (4 and 4) merge for closed intervals.'; } },
+      { id: 'sweep', label: 'Sweep line', code: { java: SWEEP_JAVA, python: SWEEP_PY }, lineMap: SWEEP_MAP, frames: function (i) { return sweepFrames(i.iv); },
+        input: { fields: [{ id: 'iv', label: 'Intervals [start, end) (start end; ...)', value: '1 4; 2 5; 7 9; 3 8', width: '19em' }],
+                 presets: [{ label: 'Meetings', values: { iv: '1 4; 2 5; 7 9; 3 8' } }, { label: 'Back to back', values: { iv: '1 3; 3 5; 5 7' } }], parse: parseSweep },
+        summary: function () { return 'Half-open intervals: an end and a start at the same point cancel, so back-to-back meetings do not overlap. O(n log n).'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Intervals on a number line'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { merge: mergeFrames, sweep: sweepFrames }, code: { merge: { java: MERGE_JAVA, python: MERGE_PY }, sweep: { java: SWEEP_JAVA, python: SWEEP_PY } } };
+
+})();
+</script>
+</body>
+</html>

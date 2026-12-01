@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>trie walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static final class Trie {',
+    '    private static final class Node {',
+    '        final Map<Character, Node> children = new HashMap<>();',
+    '        boolean end;',
+    '    }',
+    '',
+    '    private final Node root = new Node();',
+    '',
+    '    void insert(String s) {',
+    '        Node n = root;',
+    '        for (char c : s.toCharArray()) {',
+    '            n = n.children.computeIfAbsent(c, k -> new Node());',
+    '        }',
+    '        n.end = true;',
+    '    }',
+    '',
+    '    private Node walk(String s) {',
+    '        Node n = root;',
+    '        for (char c : s.toCharArray()) {',
+    '            n = n.children.get(c);',
+    '            if (n == null) return null;',
+    '        }',
+    '        return n;',
+    '    }',
+    '',
+    '    boolean search(String s) {',
+    '        Node n = walk(s);',
+    '        return n != null && n.end;',
+    '    }',
+    '',
+    '    boolean startsWith(String s) {',
+    '        return walk(s) != null;',
+    '    }',
+    '}'
+  ];
+  var PY = [
+    'class Trie:',
+    '    def __init__(self):',
+    '        self.root = {}',
+    '',
+    '    def insert(self, s):',
+    '        n = self.root',
+    '        for c in s:',
+    '            n = n.setdefault(c, {})',
+    '        n["$"] = True',
+    '',
+    '    def _walk(self, s):',
+    '        n = self.root',
+    '        for c in s:',
+    '            if c not in n:',
+    '                return None',
+    '            n = n[c]',
+    '        return n',
+    '',
+    '    def search(self, s):',
+    '        n = self._walk(s)',
+    '        return n is not None and "$" in n',
+    '',
+    '    def starts_with(self, s):',
+    '        return self._walk(s) is not None'
+  ];
+  var MAP = { java: { INS: [9, 10], STEP_I: 11, END_I: 13, W: [17, 18], STEP_W: 19, FAIL: 20, OK: 22, SEARCH: [25, 26], SEARCH_RET: 27, STARTS: 30, STARTS_RET: 31 },
+              python: { INS: [5, 6], STEP_I: 7, END_I: 8, W: [11, 12], STEP_W: 15, FAIL: [13, 14], OK: 16, SEARCH: [19], SEARCH_RET: 20, STARTS: 23, STARTS_RET: 23 } };
+
+  function frames(words, qs, qp) {
+    var F = [], nodes = [{ ch: '', p: -1, end: false }];
+    function child(i, c) { for (var k = 0; k < nodes.length; k++) if (nodes[k].p === i && nodes[k].ch === c) return k; return -1; }
+    function push(o) { o.nodes = nodes.map(function (x) { return { ch: x.ch, p: x.p, end: x.end }; }); F.push(o); }
+    push({ lines: [], cur: 0, cap: 'A trie stores words as paths. Each edge is a letter, so words that share a prefix share the start of their path.' });
+    words.forEach(function (w) {
+      var n = 0;
+      push({ lines: ['INS'], cur: 0, word: w, pos: -1, cap: 'insert("' + w + '"): start at the root.' });
+      for (var i = 0; i < w.length; i++) {
+        var c = w[i], k = child(n, c), made = false;
+        if (k < 0) { nodes.push({ ch: c, p: n, end: false }); k = nodes.length - 1; made = true; }
+        n = k;
+        push({ lines: ['STEP_I'], cur: n, fresh: made ? n : null, word: w, pos: i, cap: "'" + c + "': " + (made ? 'there is no child for it, so create one.' : 'a child already exists, so reuse it (shared prefix).') });
+      }
+      nodes[n].end = true;
+      push({ lines: ['END_I'], cur: n, mark: n, word: w, pos: w.length, cap: 'Mark this node as the end of a word. "' + w + '" is stored.' });
+    });
+    function walk(q, callLines, retLines, isSearch, label) {
+      push({ lines: callLines, cur: 0, word: q, pos: -1, query: label, cap: label + '("' + q + '"): walk down from the root, one letter at a time.' });
+      var n = 0;
+      for (var i = 0; i < q.length; i++) {
+        var k = child(n, q[i]);
+        if (k < 0) { push({ lines: ['FAIL'], cur: n, word: q, pos: i, fail: true, query: label, cap: "'" + q[i] + "' has no edge from here, so the walk fails." }); push({ lines: retLines, cur: n, word: q, pos: i, fail: true, query: label, done: true, cap: label + '("' + q + '") is false.' }); return false; }
+        n = k;
+        push({ lines: ['STEP_W'], cur: n, word: q, pos: i, query: label, cap: "Follow the edge '" + q[i] + "'." });
+      }
+      var res = isSearch ? nodes[n].end : true;
+      push({ lines: ['OK'], cur: n, word: q, pos: q.length, query: label, cap: 'The whole string was found as a path.' });
+      push({ lines: retLines, cur: n, word: q, pos: q.length, query: label, ok: res, done: true, cap: isSearch ? (res ? 'This node is marked as a word end, so search is true.' : 'The path exists but no word ends here, so search is false. It is only a prefix.') : 'A path exists, so startsWith is true.' });
+      return res;
+    }
+    var rs = walk(qs, ['SEARCH'], ['SEARCH_RET'], true, 'search');
+    var rp = walk(qp, ['STARTS'], ['STARTS_RET'], false, 'startsWith');
+    var last = F[F.length - 1]; last.result = { search: rs, prefix: rp };
+    return F;
+  }
+
+  var svg, W = 760;
+  function layout(nodes) {
+    var kids = nodes.map(function () { return []; }); nodes.forEach(function (n, i) { if (n.p >= 0) kids[n.p].push(i); });
+    var pos = [], slot = 0;
+    (function place(v, d) { if (!kids[v].length) { pos[v] = { x: slot++, d: d }; return; } kids[v].forEach(function (c) { place(c, d + 1); }); var xs = kids[v].map(function (c) { return pos[c].x; }); pos[v] = { x: (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2, d: d }; })(0, 0);
+    return { pos: pos, slots: Math.max(1, slot) };
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var inp = ctx.input;
+    D.reset(svg, W, 400);
+    var txt = f.query ? f.query + '("' + f.word + '")' + (f.done ? '  →  ' + (f.fail ? 'false' : String(f.ok)) : '') : (f.word ? 'insert("' + f.word + '")' : 'start');
+    D.text(svg, 24, 26, txt, 'big', 'start');
+    var L = layout(f.nodes), unit = Math.min(90, (W - 80) / L.slots), x0 = (W - L.slots * unit) / 2;
+    function P(i) { return [x0 + L.pos[i].x * unit + unit / 2, 78 + L.pos[i].d * 62]; }
+    var path = {}; if (f.word != null) { var n = 0; path[0] = 1; for (var i = 0; i <= f.pos && i < f.word.length; i++) { var k = -1; for (var q = 0; q < f.nodes.length; q++) if (f.nodes[q].p === n && f.nodes[q].ch === f.word[i]) k = q; if (k < 0) break; n = k; path[n] = 1; } }
+    f.nodes.forEach(function (nd, i) { if (nd.p < 0) return; var a = P(nd.p), b = P(i); var l = D.mk('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, svg); l.style.stroke = path[i] ? 'var(--w-arrow)' : 'var(--w-cell-line)'; l.style.strokeWidth = path[i] ? 5 : 3; });
+    f.nodes.forEach(function (nd, i) {
+      var p = P(i), g = D.mk('g', { 'class': 'cell' }, svg);
+      if (nd.end) { var ring = D.mk('circle', { cx: p[0], cy: p[1], r: 24 }, g); ring.style.fill = 'none'; ring.style.stroke = 'var(--w-found)'; ring.style.strokeWidth = 3.5; }
+      var c = D.mk('circle', { cx: p[0], cy: p[1], r: 18 }, g);
+      var hot = f.cur === i; c.style.fill = f.fail && hot ? 'var(--bad)' : (f.fresh === i ? 'var(--w-found)' : (hot ? 'var(--w-on)' : (path[i] ? 'var(--w-win)' : 'var(--w-cell)'))); c.style.stroke = 'var(--w-cell-line)'; c.style.strokeWidth = 3;
+      var t = D.mk('text', { x: p[0], y: p[1] + 1, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g); t.textContent = i === 0 ? '·' : nd.ch; t.style.fill = (hot || f.fresh === i || (f.fail && hot)) ? (hot && !f.fail ? 'var(--w-on-text)' : '#fff') : '';
+    });
+    D.text(svg, 24, 380, 'Green rings mark nodes where a word ends.', 'm', 'start');
+  }
+  function parse(v) {
+    var words = v.words.split(/[,\s]+/).map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean);
+    if (!words.length || words.length > 6 || words.some(function (w) { return !/^[a-z]{1,6}$/.test(w); })) return { ok: false, error: 'Use 1 to 6 words of 1 to 6 lowercase letters, separated by commas.' };
+    var qs = v.search.trim().toLowerCase(), qp = v.prefix.trim().toLowerCase();
+    if (!/^[a-z]{1,6}$/.test(qs) || !/^[a-z]{1,6}$/.test(qp)) return { ok: false, error: 'The search word and the prefix must be 1 to 6 lowercase letters.' };
+    return { ok: true, input: { words: words, qs: qs, qp: qp } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'trie', label: 'Insert and search', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.words, i.qs, i.qp); } }],
+    input: { fields: [{ id: 'words', label: 'Words to insert', value: 'cat, car, cart, dog', width: '14em' }, { id: 'search', label: 'search(...)', value: 'ca', width: '6em' }, { id: 'prefix', label: 'startsWith(...)', value: 'ca', width: '6em' }],
+             presets: [{ label: 'Prefix, not a word', values: { words: 'cat, car, cart, dog', search: 'ca', prefix: 'ca' } }, { label: 'Word found', values: { words: 'cat, car, cart, dog', search: 'car', prefix: 'do' } }, { label: 'Missing', values: { words: 'cat, car, cart, dog', search: 'cow', prefix: 'cow' } }], parse: parse },
+    summary: function () { return 'Each operation walks one edge per letter: O(L) for a word of length L, no matter how many words are stored.'; },
+    stage: { init: function (el) { svg = D.svg(el, 'Trie'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { trie: frames }, code: { trie: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>

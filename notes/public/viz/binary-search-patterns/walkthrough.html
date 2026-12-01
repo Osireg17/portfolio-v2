@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>binary search walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var LB_JAVA = [
+    'static int lowerBound(int[] a, int target) {',
+    '    int lo = 0, hi = a.length;',
+    '    while (lo < hi) {',
+    '        int mid = lo + (hi - lo) / 2;',
+    '        if (a[mid] < target) lo = mid + 1;',
+    '        else hi = mid;',
+    '    }',
+    '    return lo;',
+    '}'
+  ];
+  var LB_PY = [
+    'def lower_bound(a, target):',
+    '    lo, hi = 0, len(a)',
+    '    while lo < hi:',
+    '        mid = lo + (hi - lo) // 2',
+    '        if a[mid] < target:',
+    '            lo = mid + 1',
+    '        else:',
+    '            hi = mid',
+    '    return lo'
+  ];
+  var AN_JAVA = [
+    'static int ceilSqrt(int n) {',
+    '    int lo = 1, hi = n;',
+    '    while (lo < hi) {',
+    '        int mid = lo + (hi - lo) / 2;',
+    '        if ((long) mid * mid >= n) hi = mid;',
+    '        else lo = mid + 1;',
+    '    }',
+    '    return lo;',
+    '}'
+  ];
+  var AN_PY = [
+    'def ceil_sqrt(n):',
+    '    lo, hi = 1, n',
+    '    while lo < hi:',
+    '        mid = lo + (hi - lo) // 2',
+    '        if mid * mid >= n:',
+    '            hi = mid',
+    '        else:',
+    '            lo = mid + 1',
+    '    return lo'
+  ];
+  var LB_MAP = { java: { INIT: 1, LOOP: 2, MID: 3, LT: 4, GE: 5, RET: 7 }, python: { INIT: 1, LOOP: 2, MID: 3, LT: [4, 5], GE: [6, 7], RET: 8 } };
+  var AN_MAP = { java: { INIT: 1, LOOP: 2, MID: 3, OK: 4, NO: 5, RET: 7 }, python: { INIT: 1, LOOP: 2, MID: 3, OK: [4, 5], NO: [6, 7], RET: 8 } };
+
+  function lbFrames(a, t) {
+    var F = [], lo = 0, hi = a.length, n = a.length, steps = 0;
+    function push(o) { o.mode = 'lb'; o.lo = lo; o.hi = hi; o.n = n; o.steps = steps; F.push(o); }
+    push({ lines: ['INIT'], mid: null, cap: 'The answer is somewhere in [lo, hi). Start with the whole array: lo = 0, hi = ' + n + '.' });
+    while (lo < hi) {
+      var mid = lo + Math.floor((hi - lo) / 2); steps++;
+      push({ lines: ['LOOP', 'MID'], mid: mid, cap: 'lo = ' + lo + ', hi = ' + hi + ', mid = ' + mid + ': a[mid] = ' + a[mid] + ' (target ' + t + ')' });
+      if (a[mid] < t) { push({ lines: ['LT'], mid: mid, cap: a[mid] + ' < ' + t + ': mid and everything left of it is too small, so lo = ' + (mid + 1) + '.' }); lo = mid + 1; }
+      else { push({ lines: ['GE'], mid: mid, cap: a[mid] + ' >= ' + t + ': mid could be the answer, so keep it and set hi = ' + mid + '.' }); hi = mid; }
+    }
+    push({ lines: ['RET'], mid: null, done: true, found: lo < n && a[lo] === t, result: lo,
+      cap: 'lo = hi = ' + lo + '. ' + (lo < n ? 'The first value >= ' + t + ' is a[' + lo + '] = ' + a[lo] + '.' : 'Every value is smaller than ' + t + ', so the insertion point is the end.') });
+    return F;
+  }
+  function anFrames(n) {
+    var F = [], lo = 1, hi = n, steps = 0;
+    function push(o) { o.mode = 'an'; o.lo = lo; o.hi = hi; o.n = n; o.steps = steps; F.push(o); }
+    push({ lines: ['INIT'], mid: null, cap: 'The answer is in [1, ' + n + ']. We want the smallest x with x * x >= ' + n + '.' });
+    while (lo < hi) {
+      var mid = lo + Math.floor((hi - lo) / 2), ok = mid * mid >= n; steps++;
+      push({ lines: ['LOOP', 'MID'], mid: mid, test: mid * mid, ok: ok, cap: 'lo = ' + lo + ', hi = ' + hi + ', mid = ' + mid + ': ' + mid + ' * ' + mid + ' = ' + (mid * mid) + (ok ? ' >= ' : ' < ') + n + ' is ' + ok + '.' });
+      if (ok) { push({ lines: ['OK'], mid: mid, test: mid * mid, ok: ok, cap: 'Feasible, so the answer is mid or smaller: hi = ' + mid + '.' }); hi = mid; }
+      else { push({ lines: ['NO'], mid: mid, test: mid * mid, ok: ok, cap: 'Not feasible, so the answer must be bigger: lo = ' + (mid + 1) + '.' }); lo = mid + 1; }
+    }
+    push({ lines: ['RET'], mid: null, done: true, result: lo, cap: 'lo = hi = ' + lo + '. The smallest x with x * x >= ' + n + ' is ' + lo + '.' });
+    return F;
+  }
+
+  var svg, built = null, row, pLo, pHi, pMid, brk, tx = {}, vals = [];
+  function build(v, mode) {
+    var key = v.join('|') + mode; if (built === key) return; built = key;
+    var n = v.length, W = Math.max(660, n * 64 + 60), cw = n > 12 ? 52 : 62;
+    D.reset(svg, W, 330);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    row = D.row(svg, { vals: v, y: 100, W: W, cw: cw, idx: mode === 'lb' });
+    pMid = D.ptr(svg, { label: 'mid', y: 36 });
+    pLo = D.ptr(svg, { label: 'lo', y: 156, dir: 'up' }); pHi = D.ptr(svg, { label: 'hi', y: 156, dir: 'up' });
+    brk = D.brk(svg, 240);
+  }
+  function bx(i, n) { return i >= n ? row.right(n - 1) + 3 : row.left(i) - 3; } // boundary left of cell i
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var lb = ctx.mode === 'lb', v = lb ? ctx.input.nums : Array.from({ length: ctx.input.n }, function (_, i) { return i + 1; });
+    build(v, ctx.mode);
+    var n = v.length, off = lb ? 0 : 1; // an: cell i holds the value i + 1
+    for (var i = 0; i < n; i++) {
+      var x = i + off, live = lb ? (x >= f.lo && x < f.hi) : (x >= f.lo && x <= f.hi), st = live ? 'win' : 'dim';
+      if (f.mid === x) st = 'on';
+      if (f.done && lb && f.found && i === f.lo) st = 'found';
+      if (f.done && !lb && x === f.lo) st = 'found';
+      row.set(i, st);
+    }
+    pMid.at(f.mid == null ? null : row.cx(f.mid - off));
+    if (lb) { pLo.at(bx(f.lo, n)); pHi.at(bx(f.hi, n), f.lo === f.hi ? 22 : 0); pLo.label('lo'); pHi.label('hi'); }
+    else { pLo.at(row.cx(f.lo - 1), f.lo === f.hi ? -14 : 0); pHi.at(row.cx(f.hi - 1), f.lo === f.hi ? 14 : 0); }
+    if (!lb && f.test != null) brk.set(row.cx(f.mid - 1) - 40, row.cx(f.mid - 1) + 40, f.mid + '² = ' + f.test + (f.ok ? ' ✓' : ' ✗'), f.ok ? 'found' : ''); else brk.set(null);
+    tx.a.textContent = lb ? 'target = ' + ctx.input.target : 'n = ' + ctx.input.n;
+    tx.b.textContent = 'steps: ' + f.steps;
+  }
+  function parseLb(v) {
+    var parts = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean), a = parts.map(Number), t = Number(v.target);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Enter whole numbers separated by commas.' };
+    if (a.length > 14) return { ok: false, error: 'Use at most 14 numbers.' };
+    for (var i = 1; i < a.length; i++) if (a[i] < a[i - 1]) return { ok: false, error: 'Keep the numbers sorted: binary search needs sorted input.' };
+    if (v.target.trim() === '' || !isFinite(t) || t !== Math.floor(t)) return { ok: false, error: 'The target must be a whole number.' };
+    return { ok: true, input: { nums: a, target: t } };
+  }
+  function parseAn(v) {
+    var n = Number(v.n);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 1 || n > 20) return { ok: false, error: 'n must be a whole number from 1 to 20.' };
+    return { ok: true, input: { n: n } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'lb', label: 'Lower bound', code: { java: LB_JAVA, python: LB_PY }, lineMap: LB_MAP, frames: function (i) { return lbFrames(i.nums, i.target); },
+        input: { fields: [{ id: 'nums', label: 'Sorted numbers', value: '1, 2, 2, 4, 7, 9, 12, 15', width: '17em' }, { id: 'target', label: 'Target', value: '2', width: '5em' }],
+                 presets: [{ label: 'Found', values: { nums: '1, 2, 2, 4, 7, 9, 12, 15', target: '2' } }, { label: 'Not present', values: { nums: '1, 2, 2, 4, 7, 9, 12, 15', target: '8' } }, { label: 'Too big', values: { nums: '1, 2, 2, 4, 7, 9, 12, 15', target: '20' } }], parse: parseLb },
+        summary: function (i) { var F = lbFrames(i.nums, i.target); return 'Binary search took ' + F[F.length - 1].steps + ' steps. A linear scan could take up to ' + i.nums.length + '.'; } },
+      { id: 'an', label: 'Search on the answer', code: { java: AN_JAVA, python: AN_PY }, lineMap: AN_MAP, frames: function (i) { return anFrames(i.n); },
+        input: { fields: [{ id: 'n', label: 'n (1 to 20)', value: '17', width: '5em' }], presets: [{ label: 'n = 17', values: { n: '17' } }, { label: 'n = 16', values: { n: '16' } }], parse: parseAn },
+        summary: function (i) { return 'Each step halves the range of candidate answers; the check "mid * mid >= n" is monotonic, false then true.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Binary search over an array'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { lb: lbFrames, an: anFrames }, code: { lb: { java: LB_JAVA, python: LB_PY }, an: { java: AN_JAVA, python: AN_PY } } };
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>hashing walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var TWO_JAVA = [
+    'static int[] twoSum(int[] a, int target) {',
+    '    Map<Long, Integer> seen = new HashMap<>();',
+    '    for (int i = 0; i < a.length; i++) {',
+    '        long need = (long) target - a[i];',
+    '        if (seen.containsKey(need)) {',
+    '            return new int[] {seen.get(need), i};',
+    '        }',
+    '        seen.put((long) a[i], i);',
+    '    }',
+    '    return new int[0];',
+    '}'
+  ];
+  var TWO_PY = [
+    'def two_sum(a, target):',
+    '    seen = {}',
+    '    for i, x in enumerate(a):',
+    '        need = target - x',
+    '        if need in seen:',
+    '            return [seen[need], i]',
+    '        seen[x] = i',
+    '    return []'
+  ];
+  var FRQ_JAVA = [
+    'static int firstUnique(String s) {',
+    '    Map<Character, Integer> count = new HashMap<>();',
+    '    for (char c : s.toCharArray()) count.merge(c, 1, Integer::sum);',
+    '    for (int i = 0; i < s.length(); i++) {',
+    '        if (count.get(s.charAt(i)) == 1) {',
+    '            return i;',
+    '        }',
+    '    }',
+    '    return -1;',
+    '}'
+  ];
+  var FRQ_PY = [
+    'def first_unique(s):',
+    '    count = {}',
+    '    for c in s:',
+    '        count[c] = count.get(c, 0) + 1',
+    '    for i, c in enumerate(s):',
+    '        if count[c] == 1:',
+    '            return i',
+    '    return -1'
+  ];
+  var TWO_MAP = { java: { INIT: 1, FOR: 2, NEED: 3, CHECK: 4, FOUND: 5, STORE: 7, NONE: 9 }, python: { INIT: 1, FOR: 2, NEED: 3, CHECK: 4, FOUND: 5, STORE: 6, NONE: 7 } };
+  var FRQ_MAP = { java: { INIT: 1, COUNT: 2, SCAN: 3, CHECK: 4, FOUND: 5, NONE: 8 }, python: { INIT: 1, COUNT: [2, 3], SCAN: 4, CHECK: 5, FOUND: 6, NONE: 7 } };
+
+  function twoFrames(a, t) {
+    var F = [], seen = [], n = a.length;
+    function push(o) { o.mode = 'two'; o.n = n; o.map = seen.map(function (e) { return e.slice(); }); F.push(o); }
+    push({ lines: ['INIT'], i: null, cap: 'The map remembers each value we have already passed, with its index. Before looking at index i, it holds only earlier positions.' });
+    for (var i = 0; i < n; i++) {
+      var need = t - a[i], at = -1;
+      for (var q = 0; q < seen.length; q++) if (seen[q][0] === need) at = seen[q][1];
+      push({ lines: ['FOR', 'NEED'], i: i, need: need, cap: 'a[' + i + '] = ' + a[i] + '. To reach ' + t + ' we need ' + need + ' (' + t + ' - ' + a[i] + ').' });
+      if (at >= 0) {
+        push({ lines: ['CHECK', 'FOUND'], i: i, need: need, hit: need, pair: [at, i], done: true, found: true, result: [at, i], cap: need + ' is already in the map at index ' + at + '. Found: indices ' + at + ' and ' + i + '.' });
+        return F;
+      }
+      push({ lines: ['CHECK'], i: i, need: need, cap: need + ' is not in the map yet, so there is no partner for ' + a[i] + ' so far.' });
+      var ex = seen.filter(function (e) { return e[0] === a[i]; })[0];
+      if (ex) ex[1] = i; else seen.push([a[i], i]);
+      push({ lines: ['STORE'], i: i, fresh: a[i], cap: 'Remember ' + a[i] + ' at index ' + i + ' for later elements.' });
+    }
+    push({ lines: ['NONE'], i: null, done: true, result: [], cap: 'No two values add up to ' + t + '.' });
+    return F;
+  }
+  function freqFrames(s) {
+    var F = [], n = s.length, cnt = {}, order = [];
+    function push(o) { o.mode = 'frq'; o.n = n; o.map = order.map(function (c) { return [c, cnt[c]]; }); F.push(o); }
+    push({ lines: ['INIT'], i: null, phase: 'count', cap: 'First pass: count how many times each character appears.' });
+    for (var i = 0; i < n; i++) {
+      var c = s[i]; if (cnt[c] == null) { cnt[c] = 0; order.push(c); } cnt[c]++;
+      push({ lines: ['COUNT'], i: i, phase: 'count', key: c, cap: "Count '" + c + "': now " + cnt[c] + '.' });
+    }
+    for (i = 0; i < n; i++) {
+      push({ lines: ['SCAN', 'CHECK'], i: i, phase: 'scan', key: s[i], cap: "Second pass, index " + i + ": '" + s[i] + "' appears " + cnt[s[i]] + ' time' + (cnt[s[i]] === 1 ? '' : 's') + '.' });
+      if (cnt[s[i]] === 1) { push({ lines: ['FOUND'], i: i, phase: 'scan', key: s[i], done: true, found: true, result: i, cap: "'" + s[i] + "' is the first character that appears once: index " + i + '.' }); return F; }
+    }
+    push({ lines: ['NONE'], i: null, phase: 'scan', done: true, result: -1, cap: 'Every character repeats, so the answer is -1.' });
+    return F;
+  }
+
+  var svg, built = null, row, ptr, mb, tx = {};
+  function build(vals, mode) {
+    var key = vals.join('|') + mode; if (built === key) return; built = key;
+    var n = vals.length, W = Math.max(700, n * 64 + 60), cw = 54;
+    D.reset(svg, W, 300);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    row = D.row(svg, { vals: vals, y: 84, W: W, cw: cw, idx: true });
+    ptr = D.ptr(svg, { label: 'i', y: 36 });
+    mb = D.boxes(svg, { x: 24, y: 220, dir: 'h', w: mode === 'two' ? 92 : 78, h: 38, gap: 8, title: mode === 'two' ? 'Hash map (value → index)' : 'Hash map (character: count)', titleY: 206, empty: '(empty)' });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var two = ctx.mode === 'two', vals = two ? ctx.input.nums : ctx.input.s.split('');
+    build(vals, ctx.mode);
+    for (var i = 0; i < vals.length; i++) {
+      var st = 'base';
+      if (two) { if (f.pair && (f.pair[0] === i || f.pair[1] === i)) st = 'found'; else if (f.i === i) st = 'on'; else if (f.i != null && i < f.i) st = 'win'; }
+      else { if (f.i === i) st = f.found ? 'found' : 'on'; else if (f.phase === 'count' && f.i != null && i < f.i) st = 'win'; }
+      row.set(i, st);
+    }
+    ptr.at(f.i == null ? null : row.cx(f.i));
+    mb.set(f.map.map(function (e) {
+      var key = two ? e[0] : e[0], hi = (two && (f.hit === e[0])) || (!two && f.key === e[0]), fresh = two && f.fresh === e[0];
+      return { t: two ? e[0] + ' → ' + e[1] : e[0] + ': ' + e[1], cls: hi ? 'found' : (fresh ? 'on' : 'win') };
+    }));
+    tx.a.textContent = two ? 'target = ' + ctx.input.target + (f.need != null ? '     need = ' + f.need : '') : (f.phase === 'count' ? 'pass 1: count' : 'pass 2: find the first count of 1');
+  }
+  function parseTwo(v) {
+    var a = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number), t = Number(v.target);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Enter whole numbers separated by commas.' };
+    if (a.length > 10) return { ok: false, error: 'Use at most 10 numbers.' };
+    if (v.target.trim() === '' || !isFinite(t) || t !== Math.floor(t)) return { ok: false, error: 'The target must be a whole number.' };
+    return { ok: true, input: { nums: a, target: t } };
+  }
+  function parseFrq(v) {
+    var s = v.s.trim();
+    if (!s.length) return { ok: false, error: 'Enter some text.' };
+    if (s.length > 12) return { ok: false, error: 'Use at most 12 characters.' };
+    return { ok: true, input: { s: s } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'two', label: 'Two Sum', code: { java: TWO_JAVA, python: TWO_PY }, lineMap: TWO_MAP, frames: function (i) { return twoFrames(i.nums, i.target); },
+        input: { fields: [{ id: 'nums', label: 'Numbers', value: '2, 7, 11, 15, 3', width: '15em' }, { id: 'target', label: 'Target', value: '9', width: '5em' }],
+                 presets: [{ label: 'Has pair', values: { nums: '2, 7, 11, 15, 3', target: '9' } }, { label: 'Duplicates', values: { nums: '3, 3', target: '6' } }, { label: 'No pair', values: { nums: '2, 7, 11, 15, 3', target: '4' } }], parse: parseTwo },
+        summary: function () { return 'One pass with a hash map gives O(n) time. The map trades memory for the nested loop a brute-force search would need.'; } },
+      { id: 'frq', label: 'Frequency count', code: { java: FRQ_JAVA, python: FRQ_PY }, lineMap: FRQ_MAP, frames: function (i) { return freqFrames(i.s); },
+        input: { fields: [{ id: 's', label: 'Text', value: 'leetcode', width: '14em' }], presets: [{ label: 'leetcode', values: { s: 'leetcode' } }, { label: 'aabb', values: { s: 'aabb' } }], parse: parseFrq },
+        summary: function () { return 'Two linear passes and a map of counts: O(n) time, O(k) space for k distinct characters.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Array and hash map'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { two: twoFrames, frq: freqFrames }, code: { two: { java: TWO_JAVA, python: TWO_PY }, frq: { java: FRQ_JAVA, python: FRQ_PY } } };
+
+})();
+</script>
+</body>
+</html>

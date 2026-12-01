@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>linked list walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static final class Node {',
+    '    int value;',
+    '    Node next;',
+    '    Node(int value) { this.value = value; }',
+    '}',
+    '',
+    'static Node reverse(Node head) {',
+    '    Node prev = null, curr = head;',
+    '    while (curr != null) {',
+    '        Node next = curr.next;',
+    '        curr.next = prev;',
+    '        prev = curr;',
+    '        curr = next;',
+    '    }',
+    '    return prev;',
+    '}'
+  ];
+  var PY = [
+    'class Node:',
+    '    def __init__(self, value):',
+    '        self.value = value',
+    '        self.next = None',
+    '',
+    'def reverse(head):',
+    '    prev, curr = None, head',
+    '    while curr:',
+    '        nxt = curr.next',
+    '        curr.next = prev',
+    '        prev, curr = curr, nxt',
+    '    return prev'
+  ];
+  var MAP = { java: { INIT: 7, LOOP: 8, SAVE: 9, REWIRE: 10, ADVANCE: [11, 12], RET: 14 }, python: { INIT: 6, LOOP: 7, SAVE: 8, REWIRE: 9, ADVANCE: 10, RET: 11 } };
+
+  // slots: 0 = left null, 1..n = nodes, n+1 = right null
+  function frames(a) {
+    var F = [], n = a.length, nx = [], prev = 0, curr = 1, nxt = null, order = [];
+    for (var i = 1; i <= n; i++) nx[i] = i + 1;
+    function push(o) { o.n = n; o.nx = nx.slice(); o.prev = prev; o.curr = curr; o.nxt = nxt; F.push(o); }
+    push({ lines: ['INIT'], cap: 'prev starts as null (nothing reversed yet) and curr is the head. The arrows are the next pointers; we will flip them one at a time.' });
+    while (curr !== n + 1) {
+      push({ lines: ['LOOP'], cap: 'curr is a real node, so there is still work to do.' });
+      nxt = nx[curr];
+      push({ lines: ['SAVE'], cap: 'Save curr.next (' + (nxt === n + 1 ? 'null' : a[nxt - 1]) + ') in next before changing it, or the rest of the list would be lost.' });
+      nx[curr] = prev;
+      push({ lines: ['REWIRE'], hot: curr, cap: 'Point ' + a[curr - 1] + ' back at ' + (prev === 0 ? 'null' : a[prev - 1]) + '. This arrow now faces the other way.' });
+      prev = curr; curr = nxt; nxt = null;
+      push({ lines: ['ADVANCE'], cap: 'Move both pointers one step: prev is now ' + a[prev - 1] + ', and curr is ' + (curr === n + 1 ? 'null' : a[curr - 1]) + '.' });
+    }
+    push({ lines: ['LOOP', 'RET'], done: true, result: order, cap: 'curr is null, so the whole list has been reversed. prev (' + a[prev - 1] + ') is the new head.' });
+    var seq = [], k = prev; while (k !== 0 && k !== n + 1) { seq.push(a[k - 1]); k = nx[k]; }
+    F[F.length - 1].result = seq;
+    return F;
+  }
+
+  var svg, built = null, ll, pPrev, pCurr, pNext, tx = {};
+  function build(a) {
+    var key = a.join('|'); if (built === key) return; built = key;
+    var n = a.length, W = Math.max(700, (n + 2) * 104 + 40), slots = [{ t: 'null', kind: 'null' }].concat(a.map(function (v) { return { t: v, kind: 'node' }; })).concat([{ t: 'null', kind: 'null' }]);
+    D.reset(svg, W, 300);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    ll = D.linked(svg, { slots: slots, y: 130, W: W, cw: 56, gap: Math.min(52, Math.max(36, (W - 60 - slots.length * 56) / (slots.length - 1))) });
+    pCurr = D.ptr(svg, { label: 'curr', y: 56 }); pNext = D.ptr(svg, { label: 'next', y: 56 });
+    pPrev = D.ptr(svg, { label: 'prev', y: 190, dir: 'up' });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var a = ctx.input.nums; build(a); var n = a.length;
+    for (var k = 1; k <= n; k++) ll.set(k, f.curr === k ? 'on' : (f.hot === k ? 'found' : (f.nxt === k ? 'win' : 'base')));
+    var links = [];
+    for (k = 1; k <= n; k++) links.push({ from: k, to: f.nx[k], cls: f.hot === k ? 'hot' : '' });
+    ll.draw(links);
+    pPrev.at(ll.cx(f.prev)); pCurr.at(f.curr == null ? null : ll.cx(f.curr), f.nxt != null && f.nxt === f.curr ? -12 : 0); pNext.at(f.nxt == null ? null : ll.cx(f.nxt));
+    tx.a.textContent = f.done ? 'new head = ' + a[f.prev - 1] : '';
+  }
+  function parse(v) {
+    var a = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Enter whole numbers separated by commas.' };
+    if (a.length > 6) return { ok: false, error: 'Use at most 6 nodes.' };
+    return { ok: true, input: { nums: a } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'rev', label: 'Reverse a list', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.nums); } }],
+    input: { fields: [{ id: 'nums', label: 'Node values', value: '1, 2, 3, 4', width: '13em' }], presets: [{ label: '1, 2, 3, 4', values: { nums: '1, 2, 3, 4' } }, { label: 'One node', values: { nums: '7' } }, { label: 'Two nodes', values: { nums: '5, 9' } }], parse: parse },
+    summary: function (i) { return 'Each node is visited once and rewired in place: O(n) time, O(1) extra space for ' + i.nums.length + ' node' + (i.nums.length === 1 ? '' : 's') + '.'; },
+    stage: { init: function (el) { svg = D.svg(el, 'Linked list being reversed'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { rev: frames }, code: { rev: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>

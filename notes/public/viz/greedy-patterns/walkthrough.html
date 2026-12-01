@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>greedy walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static boolean canJump(int[] a) {',
+    '    if (a.length == 0) return false;',
+    '    long reach = 0;',
+    '    for (int i = 0; i < a.length && i <= reach; i++) {',
+    '        reach = Math.max(reach, (long) i + a[i]);',
+    '        if (reach >= a.length - 1) return true;',
+    '    }',
+    '    return false;',
+    '}'
+  ];
+  var PY = [
+    'def can_jump(a):',
+    '    if not a:',
+    '        return False',
+    '    reach = 0',
+    '    for i, x in enumerate(a):',
+    '        if i > reach:',
+    '            break',
+    '        reach = max(reach, i + x)',
+    '        if reach >= len(a) - 1:',
+    '            return True',
+    '    return False'
+  ];
+  var MAP = { java: { INIT: [1, 2], FOR: 3, STUCK: 3, REACH: 4, CHECK: 5, NONE: 7 }, python: { INIT: [1, 2, 3], FOR: 4, STUCK: [5, 6], REACH: 7, CHECK: [8, 9], NONE: 10 } };
+
+  function frames(a) {
+    var F = [], n = a.length, reach = 0;
+    function push(o) { o.n = n; o.reach = reach; F.push(o); }
+    if (!n) { push({ lines: ['INIT'], i: null, done: true, result: false, cap: 'An empty array has no last index to reach.' }); return F; }
+    push({ lines: ['INIT'], i: null, cap: 'reach is the farthest index we know we can get to. At the start we stand on index 0.' });
+    for (var i = 0; i < n; i++) {
+      if (i > reach) {
+        push({ lines: ['STUCK'], i: i, stuck: true, done: true, result: false, cap: 'Index ' + i + ' is beyond reach (' + reach + '). Nothing before it can jump this far, so the end is unreachable.' });
+        return F;
+      }
+      var nr = Math.max(reach, i + a[i]);
+      var grew = nr > reach; reach = nr;
+      push({ lines: ['FOR', 'REACH'], i: i, grew: grew, cap: 'At index ' + i + ' we can jump up to ' + a[i] + ' steps, so reach = max(' + (grew ? 'old reach' : reach) + ', ' + i + ' + ' + a[i] + ') = ' + reach + '.' });
+      if (reach >= n - 1) { push({ lines: ['CHECK'], i: i, done: true, found: true, result: true, cap: 'reach ' + reach + ' covers the last index ' + (n - 1) + '. Yes, the end is reachable.' }); return F; }
+    }
+    push({ lines: ['NONE'], i: null, done: true, result: false, cap: 'We ran out of indices without reaching the end.' });
+    return F;
+  }
+
+  var svg, built = null, row, pi, pr, brk, tx = {};
+  function build(a) {
+    var key = a.join('|'); if (built === key) return; built = key;
+    var n = a.length, W = Math.max(660, n * 68 + 60);
+    D.reset(svg, W, 330);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    row = D.row(svg, { vals: a, y: 100, W: W, idx: true });
+    pi = D.ptr(svg, { label: 'i', y: 36 });
+    pr = D.ptr(svg, { label: 'reach', y: 184, dir: 'up' });
+    brk = D.brk(svg, 270);
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var a = ctx.input.nums; build(a); var n = a.length;
+    for (var k = 0; k < n; k++) {
+      var st = k <= f.reach ? 'win' : 'dim';
+      if (f.i === k) st = f.stuck ? 'bad' : 'on';
+      if (f.found && k === n - 1) st = 'found';
+      row.set(k, st);
+    }
+    pi.at(f.i == null ? null : row.cx(f.i));
+    pr.at(n ? row.cx(Math.min(f.reach, n - 1)) : null, f.i === Math.min(f.reach, n - 1) ? 0 : 0);
+    if (f.i != null && !f.stuck && a[f.i] > 0) brk.set(row.cx(f.i), row.cx(Math.min(n - 1, f.i + a[f.i])), '+' + a[f.i], f.found ? 'found' : ''); else brk.set(null);
+    tx.a.textContent = 'reach = ' + f.reach; tx.b.textContent = 'last index = ' + (n - 1);
+  }
+  function parse(v) {
+    var a = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x) || x < 0; })) return { ok: false, error: 'Enter non-negative whole numbers separated by commas.' };
+    if (a.length > 11) return { ok: false, error: 'Use at most 11 numbers.' };
+    return { ok: true, input: { nums: a } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'jump', label: 'Jump Game', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.nums); } }],
+    input: { fields: [{ id: 'nums', label: 'Max jump from each index', value: '2, 3, 1, 1, 4', width: '15em' }],
+             presets: [{ label: 'Reachable', values: { nums: '2, 3, 1, 1, 4' } }, { label: 'Blocked', values: { nums: '3, 2, 1, 0, 4' } }], parse: parse },
+    summary: function () { return 'One left-to-right pass and one number: O(n) time, O(1) space. The greedy choice is to always remember the farthest reach.'; },
+    stage: { init: function (el) { svg = D.svg(el, 'Array with the farthest reachable index'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { jump: frames }, code: { jump: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>
