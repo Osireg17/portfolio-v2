@@ -1,23 +1,11 @@
 ---
 title: Trie and Prefix Search
-description: Shared prefixes, dictionary lookup and autocomplete with a prefix tree, with an interactive trace and Java and Python.
+description: Shared prefixes, dictionary lookup and autocomplete with a prefix tree, with an interactive trace and Java.
 sidebar:
   order: 19
 ---
 
 A trie stores words as paths in a tree, one character per edge. Words that share a prefix share the start of their path, so prefix queries cost the length of the prefix, not the size of the dictionary.
-
-## Revision
-
-| Recall | Check |
-|--------|-------|
-| Recognise | Many words share prefixes and queries consume prefixes |
-| Avoid when | Only a few whole-word lookups are needed; a hash set is simpler. |
-| Template | Walk or create one edge per character; check terminal for full words. |
-| Cost | O(L) expected per operation / O(total characters) |
-| Pitfall | A path can exist without being a complete word. |
-
-## Learning
 
 :::note[Correctness invariant]
 Each edge represents a symbol, and following a path spells a prefix. A terminal flag distinguishes complete words from mere prefixes.
@@ -28,10 +16,6 @@ Each edge represents a symbol, and following a path spells a prefix. A terminal 
 - Many lookups by prefix: autocomplete, spell check, dictionary search.
 - Searching a grid or text against a set of words (Word Search II).
 - Shortest unique prefix problems.
-
-### Why the algorithm follows
-
-Represent each prefix by a node. Following one character moves to the next prefix; mark complete words separately from prefixes.
 
 ## Worked example
 
@@ -82,37 +66,6 @@ public static final class Trie {
 }
 ```
 
-### Python equivalent
-
-```python
-class Trie:
-    END = object()
-
-    def __init__(self):
-        self.root = {}
-
-    def insert(self, word):
-        node = self.root
-        for char in word:
-            node = node.setdefault(char, {})
-        node[self.END] = True
-
-    def _walk(self, text):
-        node = self.root
-        for char in text:
-            node = node.get(char)
-            if node is None:
-                return None
-        return node
-
-    def search(self, word):
-        node = self._walk(word)
-        return node is not None and self.END in node
-
-    def starts_with(self, prefix):
-        return self._walk(prefix) is not None
-```
-
 ## Complexity
 
 Expected O(L) time per operation for a word of length L, with hash-based child maps. Storage is bounded by the total number of inserted characters. `toCharArray` adds O(L) temporary space.
@@ -124,16 +77,6 @@ Expected O(L) time per operation for a word of length L, with hash-based child m
 
 ## LeetCode connections
 
-These stages describe a learning progression, not LeetCode’s official difficulty.
-
-### Fundamentals
-
 - Implement Trie (Prefix Tree) (208)
-
-### Intermediate
-
 - Design Add and Search Words Data Structure (211)
-
-### Advanced
-
 - Word Search II (212)

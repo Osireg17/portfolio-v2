@@ -1,23 +1,11 @@
 ---
 title: Prefix Sums and Difference Arrays
-description: Repeated range sums, exact subarray sums with a hash map, and offline range updates, with an interactive trace and Java and Python.
+description: Repeated range sums, exact subarray sums with a hash map, and offline range updates, with an interactive trace and Java.
 sidebar:
   order: 3
 ---
 
 A prefix sum array turns "sum of a range" into a subtraction. A difference array is its inverse, which turns "add to a range" into two point updates.
-
-## Revision
-
-| Recall | Check |
-|--------|-------|
-| Recognise | Static range sums, exact subarray sums, or offline range updates |
-| Avoid when | The query requires a changing extreme or online updates that a static prefix cannot maintain. |
-| Template | Seed prefix 0; query `prefix-k`; then insert prefix. |
-| Cost | O(n) expected / O(n) for exact-sum counting |
-| Pitfall | Insert after querying to avoid counting an empty subarray. |
-
-## Learning
 
 :::note[Correctness invariant]
 Define `P[0] = 0` and `P[i+1] = P[i] + a[i]`. A prior prefix `P[j] = P[i] - k` identifies a subarray ending before `i` with sum `k`. Count prior prefixes before adding the current one.
@@ -28,10 +16,6 @@ Define `P[0] = 0` and `P[i+1] = P[i] + a[i]`. A prior prefix `P[j] = P[i] - k` i
 - Many range-sum queries on a static array.
 - Counting subarrays with an exact sum, including negative values (a sliding window fails there).
 - Many offline range updates followed by one read of the final array.
-
-### Why the algorithm follows
-
-Define `P[0]=0` and `P[i+1]=P[i]+a[i]`. A range sum is `P[r]-P[l]`; an exact-sum subarray needs a prior prefix `P[i]-k`. Count it before inserting the current prefix.
 
 ## Worked example
 
@@ -65,22 +49,6 @@ public static long countSum(int[] a, long k) {
     }
     return answer;
 }
-```
-
-### Python equivalent
-
-```python
-from collections import defaultdict
-
-def count_sum(values, k):
-    counts = defaultdict(int)
-    counts[0] = 1
-    prefix = answer = 0
-    for value in values:
-        prefix += value
-        answer += counts[prefix - k]
-        counts[prefix] += 1
-    return answer
 ```
 
 ## Complexity
@@ -118,42 +86,10 @@ public static long[] applyUpdates(int n, int[][] updates) {
 }
 ```
 
-### Python equivalent
-
-```python
-def apply_updates(n, updates):
-    diff = [0] * (n + 1)
-    for left, right, delta in updates:
-        diff[left] += delta
-        diff[right + 1] -= delta
-    result = []
-    running = 0
-    for i in range(n):
-        running += diff[i]
-        result.append(running)
-    return result
-```
-
 Assumes valid inclusive indices and an initially zero array. O(n + q) time, O(n) auxiliary space. Example: `n = 4` and an update of `[1, 2]` by 5 produces `[0, 5, 5, 0]`.
-
-## Compare: Prefix Sum vs Sliding Window
-
-Use [sliding window](/notes/leetcode-patterns/sliding-window/) when you can maintain a contiguous range by moving its boundaries and validity changes predictably. Use prefix sums for arbitrary static range sums or exact subarray sums, particularly when negative values invalidate a sum-based shrinking rule. Fixed-size sums work with either; a running window uses O(1) space.
 
 ## LeetCode connections
 
-These stages describe a learning progression, not LeetCode’s official difficulty.
-
-### Fundamentals
-
-- Range Sum Query, Immutable (303)
-- Find Pivot Index (724)
-
-### Intermediate
-
 - Subarray Sum Equals K (560)
+- Range Sum Query, Immutable (303)
 - Corporate Flight Bookings (1109)
-
-### Advanced
-
-- Subarray Sums Divisible by K (974)
