@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "test:graphs": "python3 scripts/check_graph_examples.py",
     "preview": "astro preview",
     "astro": "astro"
   },
