@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Constraints to complexity</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  :root { --okbg:#e6f4ea; --nobg:#fdecea; }
+  :root[data-theme='dark'] { --okbg:#12301b; --nobg:#3a1717; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme]) { --okbg:#12301b; --nobg:#3a1717; } }
+  select { font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+  th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; width: 22%; font-weight: 600; }
+  th { color: var(--muted); font-size: 12px; font-weight: 600; }
+  td.st { text-align: center; font-weight: 700; }
+  tr.ok td.st { background: var(--okbg); color: var(--ok); }
+  tr.no td.st { background: var(--nobg); color: var(--bad); }
+  .big { font-size: 22px; font-weight: 700; margin: 2px 0 8px; }
+  .mono { font-family: ui-monospace, Menlo, monospace; }
+  .eg { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <label class="ctl">Input size n <input id="e" type="range" min="0" max="32" value="20"> <b id="nv" style="min-width:6.5em"></b></label>
+  <label class="ctl">Budget <select id="bud"><option value="7">10⁷ ops (slow, or Python)</option><option value="8" selected>10⁸ ops (typical limit)</option><option value="9">10⁹ ops (optimistic)</option></select></label>
+</div>
+<table id="tbl"></table>
+<div class="eg" id="eg"></div>
+<p class="hint">One "operation" is a basic step. Real limits depend on the language, the constants and the work per step. Treat this as a first filter for choosing an approach, not as a guarantee.</p>
+<script src="/notes/viz/shared/viz.js"></script>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  function sup(n) { return String(n).replace(/\d/g, function (d) { return SUP[d]; }); }
+  function fmtN(n) { return n >= 1e6 ? (n / 1e6).toString().replace(/\.0+$/, '') + ' million' : n.toLocaleString('en-GB'); }
+  function pow10(l) { if (l < 15) return Math.round(Math.pow(10, l)).toLocaleString('en-GB'); var e = Math.floor(l), m = Math.pow(10, l - e).toFixed(1); if (m === '10.0') { m = '1.0'; e++; } return m + '×10' + sup(e); }
+  function lgFact(n) { return n < 2 ? 0 : ((n * Math.log(n) - n + 0.5 * Math.log(2 * Math.PI * n)) / Math.LN10); }
+  var C = [
+    { n: 'O(log n)', f: function (n) { return Math.log10(Math.max(1, Math.log2(n))); }, inv: null },
+    { n: 'O(n)', f: function (n) { return Math.log10(n); }, inv: function (B) { return Math.pow(10, B); } },
+    { n: 'O(n log n)', f: function (n) { return Math.log10(n) + Math.log10(Math.max(1, Math.log2(n))); }, inv: function (B) { var lo = 1, hi = 1e12; for (var i = 0; i < 200; i++) { var m = (lo + hi) / 2; if (m * Math.log2(Math.max(2, m)) > Math.pow(10, B)) hi = m; else lo = m; } return lo; } },
+    { n: 'O(n²)', f: function (n) { return 2 * Math.log10(n); }, inv: function (B) { return Math.pow(10, B / 2); } },
+    { n: 'O(n³)', f: function (n) { return 3 * Math.log10(n); }, inv: function (B) { return Math.pow(10, B / 3); } },
+    { n: 'O(2ⁿ)', f: function (n) { return n * Math.log10(2); }, inv: function (B) { return B / Math.log10(2); } },
+    { n: 'O(n!)', f: function (n) { return lgFact(n); }, inv: function (B) { var m = 1; while (lgFact(m + 1) <= B) m++; return m; } }
+  ];
+  function run() {
+    var e = Number($('e').value), n = Math.max(1, Math.round(Math.pow(10, e / 4))), B = Number($('bud').value);
+    $('nv').textContent = fmtN(n);
+    var h = '<tr><th>Complexity</th><th>operations for this n</th><th>largest n that fits</th><th>verdict</th></tr>';
+    C.forEach(function (c) {
+      var l = c.f(n), ok = l <= B, mx = c.inv ? c.inv(B) : Infinity;
+      var mxs = mx === Infinity ? 'any' : (mx >= 1e9 ? '> 10⁹' : Math.floor(mx).toLocaleString('en-GB'));
+      h += '<tr class="' + (ok ? 'ok' : 'no') + '"><td>' + c.n + '</td><td class="mono">' + pow10(Math.max(0, l)) + '</td><td class="mono">' + mxs + '</td><td class="st">' + (ok ? 'fits' : 'too slow') + '</td></tr>';
+    });
+    $('tbl').innerHTML = h;
+    var best = null; C.forEach(function (c) { if (c.f(n) <= B) best = c.n; });
+    var worstFit = C.filter(function (c) { return c.f(n) <= B; }).pop();
+    $('eg').innerHTML = 'For <b>n = ' + n.toLocaleString('en-GB') + '</b> and a budget of 10<sup>' + B + '</sup> operations, the slowest class that still fits is <b>' + (worstFit ? worstFit.n : 'none') + '</b>. ' + (worstFit && worstFit.n === 'O(n!)' ? 'Anything goes, but this n is tiny.' : (worstFit && worstFit.n === 'O(2ⁿ)' ? 'Exhaustive subset search is possible.' : (worstFit && worstFit.n === 'O(n³)' ? 'Triple loops or O(n³) dynamic programming are fine.' : (worstFit && worstFit.n === 'O(n²)' ? 'Pairs of elements are fine, but nothing slower.' : (worstFit && worstFit.n === 'O(n log n)' ? 'Aim for sorting, a heap, or a balanced tree.' : (worstFit && worstFit.n === 'O(n)' ? 'One pass, a hash map or two pointers.' : 'Needs logarithmic or constant work, or a closed form.'))))));
+  }
+  $('e').oninput = run; $('bud').onchange = run; run();
+})();
+</script>
+</body>
+</html>

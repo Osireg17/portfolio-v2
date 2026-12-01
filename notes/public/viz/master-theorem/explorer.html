@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recursion tree explorer</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  :root { --bar:#7f9de6; --hot:#2f5fd0; --leaf:#c9732c; }
+  :root[data-theme='dark'] { --bar:#4a68ad; --hot:#6d93f0; --leaf:#e0a36a; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme]) { --bar:#4a68ad; --hot:#6d93f0; --leaf:#e0a36a; } }
+  .eq { font-size: 18px; font-weight: 700; margin: 4px 0 10px; }
+  .eq sub, .eq sup { font-size: .7em; }
+  .fields { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 8px; }
+  .fields input { width: 4.5em; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+  .pre { font: inherit; font-size: 12.5px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; font-weight: 600; }
+  .pre:hover { background: var(--surface); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+  th, td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  th.bx, td.bx { width: 32%; text-align: left; }
+  .b { height: 14px; border-radius: 3px; background: var(--bar); min-width: 1px; }
+  tr.max .b { background: var(--hot); }
+  tr.leaf .b { background: var(--leaf); }
+  tr.max td { font-weight: 700; }
+  .out { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; }
+  .out b { color: var(--accent); }
+  .err { color: var(--bad); font-weight: 600; min-height: 1.3em; }
+  .mono { font-family: ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<div class="eq" id="eq"></div>
+<div class="fields">
+  <label class="ctl">a (subproblems) <input id="a" type="number" min="1" max="8" step="1" value="2"></label>
+  <label class="ctl">b (shrink factor) <input id="b" type="number" min="2" max="8" step="1" value="2"></label>
+  <label class="ctl">d (f(n) = n<sup>d</sup>) <input id="d" type="number" min="0" max="4" step="0.5" value="1"></label>
+  <label class="ctl">levels <input id="k" type="range" min="1" max="8" value="4"> <b id="kv">4</b></label>
+</div>
+<div class="presets" id="presets"><span class="muted">Try:</span></div>
+<div class="err" id="err"></div>
+<table id="tbl"></table>
+<div class="out" id="out"></div>
+<p class="hint">Each row is one level of the recursion tree. Orange is the leaf level. Blue marks the level that costs the most. Here f(n) = n<sup>d</sup> exactly and every leaf costs 1, so the sum is the true value of T(n) for n = b<sup>levels</sup>.</p>
+<script src="/notes/viz/shared/viz.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var SUP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  function sup(n) { return String(n).replace(/\d/g, function (d) { return SUP[d]; }); }
+  function fmt(v) { if (v >= 1e9) { var e = Math.floor(Math.log10(v)); return (v / Math.pow(10, e)).toFixed(2) + '×10' + sup(e); } return v >= 1000 ? Math.round(v).toLocaleString('en-GB') : (Math.round(v * 100) / 100).toString(); }
+  var P = [
+    { n: 'Merge sort', a: 2, b: 2, d: 1 }, { n: 'Binary search', a: 1, b: 2, d: 0 }, { n: 'Strassen', a: 7, b: 2, d: 2 },
+    { n: 'Karatsuba', a: 3, b: 2, d: 1 }, { n: '4T(n/2) + n', a: 4, b: 2, d: 1 }, { n: 'T(n/2) + n', a: 1, b: 2, d: 1 }, { n: '3T(n/4) + n²', a: 3, b: 4, d: 2 }
+  ];
+  P.forEach(function (p) { var bt = document.createElement('button'); bt.type = 'button'; bt.className = 'pre'; bt.textContent = p.n; bt.onclick = function () { $('a').value = p.a; $('b').value = p.b; $('d').value = p.d; run(); }; $('presets').appendChild(bt); });
+  function run() {
+    var a = Number($('a').value), b = Number($('b').value), d = Number($('d').value), k = Number($('k').value);
+    $('kv').textContent = k;
+    var err = '';
+    if (!(a >= 1 && a === Math.floor(a) && a <= 8)) err = 'a must be a whole number from 1 to 8.';
+    else if (!(b >= 2 && b === Math.floor(b) && b <= 8)) err = 'b must be a whole number from 2 to 8.';
+    else if (!(d >= 0 && d <= 4)) err = 'd must be between 0 and 4.';
+    $('err').textContent = err; if (err) return;
+    var n = Math.pow(b, k), rows = [], max = 0, maxI = 0, total = 0;
+    for (var i = 0; i < k; i++) { var nodes = Math.pow(a, i), size = n / Math.pow(b, i), per = Math.pow(size, d), lvl = nodes * per; rows.push({ i: i, nodes: nodes, size: size, per: per, lvl: lvl }); total += lvl; if (lvl > max) { max = lvl; maxI = i; } }
+    var leaves = Math.pow(a, k); total += leaves; rows.push({ i: k, nodes: leaves, size: 1, per: 1, lvl: leaves, leaf: true }); if (leaves > max) { max = leaves; maxI = k; }
+    $('eq').innerHTML = 'T(n) = ' + a + ' T(n/' + b + ') + n' + (d === 1 ? '' : (d === 0 ? '<sup>0</sup>' : '<sup>' + d + '</sup>')) + ',&nbsp; n = ' + b + '<sup>' + k + '</sup> = ' + fmt(n);
+    var h = '<tr><th>level</th><th>nodes</th><th>size</th><th>cost/node</th><th>level cost</th><th class="bx"></th></tr>';
+    rows.forEach(function (r) { h += '<tr class="' + (r.i === maxI ? 'max ' : '') + (r.leaf ? 'leaf' : '') + '"><td>' + (r.leaf ? k + ' (leaves)' : r.i) + '</td><td>' + fmt(r.nodes) + '</td><td>' + fmt(r.size) + '</td><td>' + fmt(r.per) + '</td><td>' + fmt(r.lvl) + '</td><td class="bx"><div class="b" style="width:' + Math.max(1, r.lvl / max * 100) + '%"></div></td></tr>'; });
+    $('tbl').innerHTML = h;
+    function pw(e) { e = Math.round(e * 1000) / 1000; return e === 0 ? '' : (e === 1 ? 'n' : 'n<sup>' + e + '</sup>'); }
+    var w = Math.log(a) / Math.log(b), eps = 1e-9, cs, why, ans;
+    var ws = 'n<sup>log<sub>' + b + '</sub>' + a + '</sup> = ' + (pw(w) || '1');
+    if (d < w - eps) { cs = 'Case 1'; why = 'f(n) = n<sup>' + d + '</sup> grows more slowly than the watershed ' + ws + '. Cost per level <b>grows</b> towards the leaves, so the leaves dominate.'; ans = 'Θ(' + pw(w) + ')'; }
+    else if (Math.abs(d - w) <= eps) { cs = 'Case 2'; why = 'f(n) = ' + (pw(d) || '1') + ' matches the watershed ' + ws + '. Every level costs about the <b>same</b>, and there are log<sub>' + b + '</sub> n levels.'; ans = 'Θ(' + (pw(d) ? pw(d) + ' ' : '') + 'log n)'; }
+    else { cs = 'Case 3'; why = 'f(n) = n<sup>' + d + '</sup> grows faster than the watershed ' + ws + '. Cost per level <b>shrinks</b> towards the leaves, so the root dominates. The regularity condition holds for a pure power.'; ans = 'Θ(' + pw(d) + ')'; }
+    $('out').innerHTML = '<b>' + cs + '.</b> ' + why + '<br>Master theorem: T(n) = <b>' + ans + '</b>. Exact total for this n: <span class="mono">' + fmt(total) + '</span>.';
+  }
+  ['a', 'b', 'd', 'k'].forEach(function (id) { $(id).oninput = run; });
+  run();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recursion</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var FACT_JAVA = [
+    'static long factorial(int n) {',
+    '    if (n == 0) return 1;',
+    '    return n * factorial(n - 1);',
+    '}'
+  ];
+  var FACT_PY = [
+    'def factorial(n):',
+    '    if n == 0:',
+    '        return 1',
+    '    return n * factorial(n - 1)'
+  ];
+  var FIB_JAVA = [
+    'static long fib(int n) {',
+    '    if (n < 2) return n;',
+    '    return fib(n - 1) + fib(n - 2);',
+    '}'
+  ];
+  var FIB_PY = [
+    'def fib(n):',
+    '    if n < 2:',
+    '        return n',
+    '    return fib(n - 1) + fib(n - 2)'
+  ];
+  var MEMO_JAVA = [
+    'static long fibMemo(int n, long[] memo) {',
+    '    if (n < 2) return n;',
+    '    if (memo[n] != 0) return memo[n];',
+    '    return memo[n] = fibMemo(n - 1, memo) + fibMemo(n - 2, memo);',
+    '}'
+  ];
+  var MEMO_PY = [
+    'def fib_memo(n, memo=None):',
+    '    if memo is None:',
+    '        memo = [0] * (n + 1)',
+    '    if n < 2:',
+    '        return n',
+    '    if memo[n] != 0:',
+    '        return memo[n]',
+    '    memo[n] = fib_memo(n - 1, memo) + fib_memo(n - 2, memo)',
+    '    return memo[n]'
+  ];
+  var MAPS = {
+    fact: { java: { CALL: 0, BASE: 1, RECUR: 2, COMBINE: 2 }, python: { CALL: 0, BASE: [1, 2], RECUR: 3, COMBINE: 3 } },
+    fib: { java: { CALL: 0, BASE: 1, RECUR: 2, COMBINE: 2 }, python: { CALL: 0, BASE: [1, 2], RECUR: 3, COMBINE: 3 } },
+    memo: { java: { CALL: 0, BASE: 1, HIT: 2, RECUR: 3, COMBINE: 3 }, python: { CALL: [0, 1, 2], BASE: [3, 4], HIT: [5, 6], RECUR: 7, COMBINE: [7, 8] } }
+  };
+  var NAME = { fact: 'fact', fib: 'fib', memo: 'fib' };
+
+  function run(mode, n) {
+    var nodes = [], F = [], stack = [], calls = 0, memo = [];
+    for (var q = 0; q <= n; q++) memo.push(0);
+    function lbl(i) { return NAME[mode] + '(' + nodes[i].arg + ')'; }
+    function push(o) { o.mode = mode; o.st = nodes.map(function (x) { return x.state; }); o.vals = nodes.map(function (x) { return x.val; }); o.stack = stack.slice(); o.calls = calls; o.n = n; F.push(o); }
+    function call(arg, parent) {
+      var id = nodes.length; nodes.push({ arg: arg, parent: parent, kids: [], state: 'active', val: null });
+      if (parent != null) nodes[parent].kids.push(id);
+      stack.push(id); calls++;
+      push({ lines: ['CALL'], cur: id, cap: 'Call ' + NAME[mode] + '(' + arg + '). A new frame goes on top of the call stack (depth ' + stack.length + ').' });
+      var v;
+      if ((mode === 'fact' && arg === 0) || (mode !== 'fact' && arg < 2)) {
+        v = mode === 'fact' ? 1 : arg; nodes[id].state = 'done'; nodes[id].val = v; stack.pop();
+        push({ lines: ['BASE'], cur: id, ret: true, cap: 'Base case: ' + lbl(id) + ' returns ' + v + ' directly, with no further calls. Its frame is popped.' });
+        return v;
+      }
+      if (mode === 'memo' && memo[arg] !== 0) {
+        v = memo[arg]; nodes[id].state = 'hit'; nodes[id].val = v; stack.pop();
+        push({ lines: ['HIT'], cur: id, ret: true, cap: 'Cache hit: ' + lbl(id) + ' was computed earlier, so it returns ' + v + ' at once instead of recursing again.' });
+        return v;
+      }
+      nodes[id].state = 'wait';
+      var a, b;
+      if (mode === 'fact') {
+        push({ lines: ['RECUR'], cur: id, cap: lbl(id) + ' cannot finish until factorial(' + (arg - 1) + ') returns. It waits on the stack.' });
+        a = call(arg - 1, id); v = arg * a;
+        nodes[id].state = 'done'; nodes[id].val = v; stack.pop();
+        push({ lines: ['COMBINE'], cur: id, ret: true, cap: 'factorial(' + (arg - 1) + ') returned ' + a + ', so ' + lbl(id) + ' = ' + arg + ' × ' + a + ' = ' + v + '. Pop.' });
+        return v;
+      }
+      push({ lines: ['RECUR'], cur: id, cap: lbl(id) + ' needs fib(' + (arg - 1) + ') first, then fib(' + (arg - 2) + '). It waits.' });
+      a = call(arg - 1, id);
+      nodes[id].state = 'wait';
+      push({ lines: ['RECUR'], cur: id, cap: 'Back in ' + lbl(id) + ': fib(' + (arg - 1) + ') = ' + a + '. Now call fib(' + (arg - 2) + ').' });
+      b = call(arg - 2, id); v = a + b; if (mode === 'memo') memo[arg] = v;
+      nodes[id].state = 'done'; nodes[id].val = v; stack.pop();
+      push({ lines: ['COMBINE'], cur: id, ret: true, cap: lbl(id) + ' = ' + a + ' + ' + b + ' = ' + v + '. Pop.' });
+      return v;
+    }
+    var res = call(n, null);
+    push({ lines: ['COMBINE'], cur: 0, done: true, result: res, cap: NAME[mode] + '(' + n + ') = ' + res + ' using ' + calls + ' call' + (calls > 1 ? 's' : '') + '.' });
+    return { F: F, nodes: nodes };
+  }
+  function frames(mode) { return function (i) { return run(mode, i.n).F; }; }
+
+  var svg, built = null, gr, stackBox, tx = {}, W = 660, Hh = 330, nodesFinal;
+  function layout(nodes) {
+    var leaf = 0, pts = [], maxd = 0;
+    function lay(i, d) {
+      var k = nodes[i].kids; if (d > maxd) maxd = d;
+      var x;
+      if (!k.length) x = leaf++; else { var xs = k.map(function (c) { return lay(c, d + 1); }); x = (xs[0] + xs[xs.length - 1]) / 2; }
+      pts[i] = { x: x, d: d }; return x;
+    }
+    lay(0, 0);
+    var TW = W - 190, dx = leaf > 1 ? Math.min(64, (TW - 60) / (leaf - 1)) : 0, x0 = 30 + (TW - 60 - dx * (leaf - 1)) / 2 + 30;
+    var dy = 58; Hh = Math.max(300, 76 + maxd * dy + 62);
+    return pts.map(function (p) { return { x: x0 + p.x * dx, y: 76 + p.d * dy }; });
+  }
+  function build(mode, n) {
+    var key = mode + n; if (built === key) return; built = key;
+    var r = run(mode, n); nodesFinal = r.nodes;
+    var pts = layout(nodesFinal);
+    D.reset(svg, W, Hh);
+    tx.a = D.text(svg, 24, 26, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 26, '', 'm', 'end');
+    var edges = [];
+    nodesFinal.forEach(function (nd, i) { if (nd.parent != null) edges.push({ a: nd.parent, b: i }); });
+    gr = D.graph(svg, { pts: pts, edges: edges, r: 19, labels: nodesFinal.map(function (nd) { return nd.arg; }) });
+    D.mk('line', { x1: W - 160, x2: W - 160, y1: 44, y2: Hh - 10, stroke: 'var(--w-line)', 'stroke-width': 1 }, svg);
+    stackBox = D.boxes(svg, { x: W - 140, y: Hh - 24, w: 120, h: 28, gap: 5, dir: 'v', title: 'Call stack', titleY: 58, empty: '(empty)' });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var mode = ctx.mode; build(mode, ctx.input.n);
+    nodesFinal.forEach(function (nd, i) {
+      var s = f.st[i], v = f.vals[i], state = 'dim', sub = '';
+      if (s === 'active') state = 'on'; else if (s === 'wait') state = 'win'; else if (s === 'done') { state = 'found'; sub = String(v); } else if (s === 'hit') { state = 'found'; sub = String(v) + '↩'; }
+      if (i === f.cur && s === 'wait') state = 'on';
+      gr.node(i, state, sub);
+    });
+    nodesFinal.forEach(function (nd, i) { if (nd.parent != null) gr.edge(nd.parent, i, f.st[i] ? (f.st[i] === 'done' || f.st[i] === 'hit' ? 'look' : 'tree') : ''); });
+    stackBox.set(f.stack.map(function (id, k) { return { t: NAME[mode] + '(' + nodesFinal[id].arg + ')', cls: k === f.stack.length - 1 ? 'on' : 'win' }; }));
+    tx.a.textContent = NAME[mode] + '(' + ctx.input.n + ')';
+    tx.b.textContent = 'calls: ' + f.calls + '   depth: ' + f.stack.length;
+  }
+  function inp(max, ps) {
+    return { fields: [{ id: 'n', label: 'n (0 to ' + max + ')', value: String(ps[0]), width: '5em' }], presets: ps.map(function (p) { return { label: 'n = ' + p, values: { n: String(p) } }; }),
+      parse: function (v) { var n = Number(v.n); if (!isFinite(n) || n !== Math.floor(n) || n < 0 || n > max) return { ok: false, error: 'n must be a whole number from 0 to ' + max + '.' }; return { ok: true, input: { n: n } }; } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'fact', label: 'Factorial: one call each', code: { java: FACT_JAVA, python: FACT_PY }, lineMap: MAPS.fact, frames: frames('fact'), input: inp(7, [4, 6, 0]),
+        summary: function (i) { return 'factorial(' + i.n + ') made ' + (i.n + 1) + ' calls and the stack was ' + (i.n + 1) + ' frames deep at its tallest. Time and stack space are both linear.'; } },
+      { id: 'fib', label: 'Fibonacci: repeated work', code: { java: FIB_JAVA, python: FIB_PY }, lineMap: MAPS.fib, frames: frames('fib'), input: inp(6, [5, 6, 3]),
+        summary: function (i) { return 'fib(' + i.n + ') made ' + run('fib', i.n).nodes.length + ' calls, but the same small arguments are recomputed again and again.'; } },
+      { id: 'memo', label: 'Fibonacci with a cache', code: { java: MEMO_JAVA, python: MEMO_PY }, lineMap: MAPS.memo, frames: frames('memo'), input: inp(6, [5, 6, 3]),
+        summary: function (i) { return 'With a cache, fib(' + i.n + ') made ' + run('memo', i.n).nodes.length + ' calls instead of ' + run('fib', i.n).nodes.length + '. Each value is computed once.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Recursive call tree and call stack'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { fact: function (n) { return run('fact', n).F; }, fib: function (n) { return run('fib', n).F; }, memo: function (n) { return run('memo', n).F; } }, code: { fact: { java: FACT_JAVA, python: FACT_PY }, fib: { java: FIB_JAVA, python: FIB_PY }, memo: { java: MEMO_JAVA, python: MEMO_PY } } };
+
+})();
+</script>
+</body>
+</html>

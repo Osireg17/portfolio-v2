@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loop invariants</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var INS_JAVA = [
+    'static int[] insertionSort(int[] a) {',
+    '    int[] arr = a.clone();',
+    '    for (int i = 1; i < arr.length; i++) {',
+    '        int key = arr[i];',
+    '        int j = i - 1;',
+    '        while (j >= 0 && arr[j] > key) {',
+    '            arr[j + 1] = arr[j];',
+    '            j--;',
+    '        }',
+    '        arr[j + 1] = key;',
+    '    }',
+    '    return arr;',
+    '}'
+  ];
+  var INS_PY = [
+    'def insertion_sort(a):',
+    '    arr = list(a)',
+    '    for i in range(1, len(arr)):',
+    '        key = arr[i]',
+    '        j = i - 1',
+    '        while j >= 0 and arr[j] > key:',
+    '            arr[j + 1] = arr[j]',
+    '            j -= 1',
+    '        arr[j + 1] = key',
+    '    return arr'
+  ];
+  var TWO_JAVA = [
+    'static int[] twoSumSorted(int[] a, int target) {',
+    '    int i = 0, j = a.length - 1;',
+    '    while (i < j) {',
+    '        int sum = a[i] + a[j];',
+    '        if (sum == target) return new int[] {i, j};',
+    '        if (sum < target) i++;',
+    '        else j--;',
+    '    }',
+    '    return new int[0];',
+    '}'
+  ];
+  var TWO_PY = [
+    'def two_sum_sorted(a, target):',
+    '    i, j = 0, len(a) - 1',
+    '    while i < j:',
+    '        total = a[i] + a[j]',
+    '        if total == target:',
+    '            return [i, j]',
+    '        if total < target:',
+    '            i += 1',
+    '        else:',
+    '            j -= 1',
+    '    return []'
+  ];
+  var MAPS = {
+    ins: { java: { INIT: 1, LOOP: 2, KEY: [3, 4], SHIFT: [5, 6, 7], PLACE: 9, RET: 11 }, python: { INIT: 1, LOOP: 2, KEY: [3, 4], SHIFT: [5, 6, 7], PLACE: 8, RET: 9 } },
+    two: { java: { INIT: 1, LOOP: 2, SUM: 3, FOUND: 4, LT: 5, GT: 6, NONE: 8 }, python: { INIT: 1, LOOP: 2, SUM: 3, FOUND: [4, 5], LT: [6, 7], GT: [8, 9], NONE: 10 } }
+  };
+  function isSorted(a, n) { for (var k = 1; k < n; k++) if (a[k - 1] > a[k]) return false; return true; }
+  function sameMultiset(x, y) { var a = x.slice().sort(function (p, q) { return p - q; }), b = y.slice().sort(function (p, q) { return p - q; }); return a.join() === b.join(); }
+
+  function insFrames(a) {
+    var orig = a.slice(), arr = a.slice(), n = a.length, F = [];
+    var INV = 'Invariant: arr[0..i-1] holds the first i original values, now in sorted order.';
+    function push(o) { o.mode = 'ins'; o.arr = arr.slice(); o.n = n; o.inv = INV; F.push(o); }
+    function holds(i) { return isSorted(arr, i) && sameMultiset(arr.slice(0, i), orig.slice(0, i)); }
+    push({ lines: ['INIT'], i: 1, label: 'Initialization', ok: holds(1), cap: 'Before the first pass, i = 1. The prefix arr[0..0] is a single element, which is trivially sorted. The invariant is true.' });
+    for (var i = 1; i < n; i++) {
+      if (i > 1) push({ lines: ['LOOP'], i: i, label: 'Maintenance', ok: holds(i), cap: 'Top of the pass for i = ' + i + '. The previous pass kept the invariant true, so arr[0..' + (i - 1) + '] is sorted.' });
+      var key = arr[i], j = i - 1;
+      push({ lines: ['KEY'], i: i, key: key, j: j, hole: i, label: 'Maintenance', ok: true, cap: 'Take key = ' + key + '. It will be inserted into the sorted prefix. Slide larger values right until its place is found.' });
+      while (j >= 0 && arr[j] > key) {
+        arr[j + 1] = arr[j]; var hole = j; j--;
+        push({ lines: ['SHIFT'], i: i, key: key, j: j, hole: hole, label: 'Maintenance', ok: true, cap: arr[hole + 1] + ' > ' + key + ', so it moves one place right. The gap is now at index ' + hole + '.' });
+      }
+      arr[j + 1] = key;
+      push({ lines: ['PLACE'], i: i, key: key, j: j, placed: j + 1, label: 'Maintenance', ok: holds(i + 1), cap: 'Place ' + key + ' at index ' + (j + 1) + '. Now arr[0..' + i + '] is sorted, so the invariant holds for i = ' + (i + 1) + '.' });
+    }
+    push({ lines: ['RET'], i: n, done: true, result: arr.slice(), label: 'Termination', ok: holds(n), cap: 'The loop ends when i = ' + n + '. Plug that into the invariant: arr[0..' + (n - 1) + '] is the whole array, sorted. That is the correctness proof.' });
+    return F;
+  }
+  function twoFrames(a, t) {
+    var n = a.length, i = 0, j = n - 1, F = [], pairs = [];
+    for (var p = 0; p < n; p++) for (var q = p + 1; q < n; q++) if (a[p] + a[q] === t) pairs.push([p, q]);
+    var INV = 'Invariant: if any valid pair exists, both of its indices lie in [i, j].';
+    function holds() { return pairs.every(function (pq) { return pq[0] >= i && pq[1] <= j; }); }
+    function push(o) { o.mode = 'two'; o.i = i; o.j = j; o.n = n; o.inv = INV; if (o.ok == null) o.ok = holds(); F.push(o); }
+    push({ lines: ['INIT'], label: 'Initialization', cap: 'i = 0 and j = ' + (n - 1) + ' cover the whole array, so any valid pair is inside [i, j]. The invariant is true.' });
+    while (i < j) {
+      push({ lines: ['LOOP'], label: 'Maintenance', cap: 'Top of the loop: ' + (holds() ? 'every valid pair still lies inside [' + i + ', ' + j + '].' : 'invariant broken!') });
+      var s = a[i] + a[j];
+      push({ lines: ['SUM'], label: 'Maintenance', sum: s, cap: 'a[' + i + '] + a[' + j + '] = ' + a[i] + ' + ' + a[j] + ' = ' + s + ', target ' + t + '.' });
+      if (s === t) { push({ lines: ['FOUND'], label: 'Termination', done: true, found: true, result: [i, j], cap: 'Found the pair at indices ' + i + ' and ' + j + '.' }); return F; }
+      if (s < t) { var old = i; i++; push({ lines: ['LT'], label: 'Maintenance', cap: 'Too small. Even with the largest partner a[' + j + '] it falls short, so a[' + old + '] is in no valid pair. Discard it: i = ' + i + '. The invariant still holds.' }); }
+      else { var oj = j; j--; push({ lines: ['GT'], label: 'Maintenance', cap: 'Too big. Even with the smallest partner a[' + i + '] it overshoots, so a[' + oj + '] is in no valid pair. Discard it: j = ' + j + '. The invariant still holds.' }); }
+    }
+    push({ lines: ['NONE'], label: 'Termination', done: true, result: [], cap: 'i and j met. The invariant says any valid pair would be inside an empty range, so there is none.' });
+    return F;
+  }
+
+  var svg, built = null, row, pI, pJ, pK, tx = {};
+  function build(mode, n) {
+    var key = mode + n; if (built === key) return; built = key;
+    var W = Math.max(660, n * 64 + 60), cw = n > 10 ? 50 : 58;
+    D.reset(svg, W, 300);
+    tx.inv = D.text(svg, 24, 28, '', 'm', 'start');
+    tx.chk = D.text(svg, 24, 60, '', 'big', 'start');
+    tx.k = D.text(svg, W - 24, 60, '', 'big', 'end');
+    row = D.row(svg, { vals: new Array(n).fill(''), y: 140, W: W, cw: cw, idx: true });
+    pI = D.ptr(svg, { label: mode === 'ins' ? 'i' : 'i', y: 88 });
+    pJ = D.ptr(svg, { label: 'j', y: 220, dir: 'up' });
+    pK = D.ptr(svg, { label: 'key', y: 88 });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var mode = ctx.mode; var n = f.n; build(mode, n);
+    var arr = mode === 'ins' ? f.arr : ctx.input.nums, k;
+    for (k = 0; k < n; k++) {
+      var st = 'base', tt = String(arr[k]);
+      if (mode === 'ins') {
+        var pre = f.i; if (f.kind === 'x') pre = f.i;
+        if (f.done) st = 'found';
+        else {
+          st = k <= f.i ? 'win' : 'base';
+          if (f.hole != null && k === f.hole && f.placed == null) { st = 'dim'; tt = ''; }
+          if (f.placed != null && k === f.placed) st = 'on';
+          if (k > f.i) st = 'base';
+          if (f.key == null && k >= f.i) st = 'base';
+        }
+      } else {
+        st = (k >= f.i && k <= f.j) ? 'win' : 'dim';
+        if (f.done && f.found && (k === f.result[0] || k === f.result[1])) st = 'found';
+        else if (!f.done && (k === f.i || k === f.j)) st = 'on';
+      }
+      row.set(k, st, tt);
+    }
+    tx.inv.textContent = f.inv;
+    tx.chk.textContent = f.label + (f.ok ? '  ✓ invariant holds' : '  ✗ broken');
+    if (mode === 'ins') {
+      pI.at(f.done ? null : row.cx(Math.min(f.i, n - 1)));
+      pK.at(null);
+      pJ.at(f.j != null && f.j >= 0 && !f.done ? row.cx(f.j) : null);
+      tx.k.textContent = f.key != null && f.placed == null ? 'key = ' + f.key : '';
+      pI.label('i');
+    } else {
+      pI.at(f.done && !f.found ? null : row.cx(f.i)); pJ.at(f.done && !f.found ? null : row.cx(f.j)); pK.at(null);
+      tx.k.textContent = f.sum != null ? 'sum = ' + f.sum : '';
+    }
+  }
+  function nums(v, sorted) {
+    var parts = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean), a = parts.map(Number);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { err: 'Enter whole numbers separated by commas.' };
+    if (a.length > 10) return { err: 'Use at most 10 numbers.' };
+    if (sorted) for (var k = 1; k < a.length; k++) if (a[k] < a[k - 1]) return { err: 'Keep the numbers sorted: the two-pointer argument needs sorted input.' };
+    return { a: a };
+  }
+  function parseIns(v) { var r = nums(v, false); return r.err ? { ok: false, error: r.err } : { ok: true, input: { nums: r.a } }; }
+  function parseTwo(v) {
+    var r = nums(v, true); if (r.err) return { ok: false, error: r.err };
+    var t = Number(v.target); if (v.target.trim() === '' || !isFinite(t) || t !== Math.floor(t)) return { ok: false, error: 'The target must be a whole number.' };
+    return { ok: true, input: { nums: r.a, target: t } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'ins', label: 'Insertion sort', code: { java: INS_JAVA, python: INS_PY }, lineMap: MAPS.ins, frames: function (i) { return insFrames(i.nums); },
+        input: { fields: [{ id: 'nums', label: 'Numbers', value: '5, 2, 4, 6, 1, 3', width: '16em' }],
+          presets: [{ label: 'CLRS example', values: { nums: '5, 2, 4, 6, 1, 3' } }, { label: 'Reversed', values: { nums: '6, 5, 4, 3, 2, 1' } }, { label: 'Already sorted', values: { nums: '1, 2, 3, 4, 5, 6' } }], parse: parseIns },
+        summary: function () { return 'The invariant was true at initialization, was kept by every pass, and at termination it says the whole array is sorted.'; } },
+      { id: 'two', label: 'Two-sum on sorted input', code: { java: TWO_JAVA, python: TWO_PY }, lineMap: MAPS.two, frames: function (i) { return twoFrames(i.nums, i.target); },
+        input: { fields: [{ id: 'nums', label: 'Sorted numbers', value: '1, 3, 4, 8, 11, 15', width: '16em' }, { id: 'target', label: 'Target', value: '12', width: '5em' }],
+          presets: [{ label: 'Pair exists', values: { nums: '1, 3, 4, 8, 11, 15', target: '12' } }, { label: 'No pair', values: { nums: '1, 3, 4, 8, 11, 15', target: '2' } }, { label: 'Pair at the ends', values: { nums: '1, 3, 4, 8, 11, 15', target: '16' } }], parse: parseTwo },
+        summary: function () { return 'Every discarded index was proved to be in no valid pair, so nothing was lost, and the range shrank every step.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Loop invariant check at each step'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { ins: insFrames, two: twoFrames }, code: { ins: { java: INS_JAVA, python: INS_PY }, two: { java: TWO_JAVA, python: TWO_PY } } };
+
+})();
+</script>
+</body>
+</html>
