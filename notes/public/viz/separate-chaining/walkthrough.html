@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hash table with separate chaining</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760;
+  var CMT_J = '// methods of ChainedTable (fields: Node[] t = new Node[4], int n; a Node has key and next)';
+  var CMT_P = '# methods of ChainedTable (fields: t = 4 empty lists, n = 0; each list is one chain)';
+  var PUT_J = [
+    CMT_J,
+    'void put(int k) {',
+    '    int i = k % t.length;',
+    '    for (Node p = t[i]; p != null; p = p.next)',
+    '        if (p.key == k) return;          // already present',
+    '    t[i] = new Node(k, t[i]);            // prepend to the chain: O(1)',
+    '    n++;',
+    '    if (n > t.length) resize();          // keep the load factor at most 1',
+    '}',
+    '',
+    'void resize() {',
+    '    Node[] old = t;',
+    '    t = new Node[2 * old.length];',
+    '    for (Node head : old)',
+    '        for (Node p = head; p != null; p = p.next) {',
+    '            int i = p.key % t.length;',
+    '            t[i] = new Node(p.key, t[i]);',
+    '        }',
+    '}'
+  ];
+  var PUT_P = [
+    CMT_P,
+    'def put(self, k):',
+    '    chain = self.t[k % len(self.t)]',
+    '    if k in chain:',
+    '        return                       # already present',
+    '    chain.insert(0, k)               # prepend to the chain',
+    '    self.n += 1',
+    '    if self.n > len(self.t):',
+    '        self.resize()',
+    '',
+    'def resize(self):',
+    '    old = self.t',
+    '    self.t = [[] for _ in range(2 * len(old))]',
+    '    for chain in old:',
+    '        for k in chain:',
+    '            self.t[k % len(self.t)].insert(0, k)'
+  ];
+  var GET_J = [
+    CMT_J,
+    'boolean contains(int k) {',
+    '    for (Node p = t[k % t.length]; p != null; p = p.next)',
+    '        if (p.key == k) return true;',
+    '    return false;',
+    '}'
+  ];
+  var GET_P = [
+    CMT_P,
+    'def contains(self, k):',
+    '    for key in self.t[k % len(self.t)]:',
+    '        if key == k:',
+    '            return True',
+    '    return False'
+  ];
+  var REM_J = [
+    CMT_J,
+    'void remove(int k) {',
+    '    int i = k % t.length;',
+    '    Node prev = null;',
+    '    for (Node p = t[i]; p != null; prev = p, p = p.next) {',
+    '        if (p.key == k) {',
+    '            if (prev == null) t[i] = p.next;   // removing the head',
+    '            else prev.next = p.next;           // bypass the node',
+    '            n--;',
+    '            return;',
+    '        }',
+    '    }',
+    '}'
+  ];
+  var REM_P = [
+    CMT_P,
+    'def remove(self, k):',
+    '    chain = self.t[k % len(self.t)]',
+    '    for j, key in enumerate(chain):',
+    '        if key == k:',
+    '            del chain[j]',
+    '            self.n -= 1',
+    '            return'
+  ];
+  var MAPS = {
+    put: {
+      java: { PUT: 1, PI: 2, PSCAN: 3, PCMP: 4, PDUP: 4, PADD: 5, PCNT: 6, PCHK: 7, RSZ: [11, 12], RSRE: [13, 14, 15, 16] },
+      python: { PUT: 1, PI: 2, PSCAN: 3, PCMP: 3, PDUP: [3, 4], PADD: 5, PCNT: 6, PCHK: [7, 8], RSZ: [11, 12], RSRE: [13, 14, 15] }
+    },
+    get: {
+      java: { GET: 1, GI: 2, GCMP: 3, GYES: 3, GNO: 4 },
+      python: { GET: 1, GI: 2, GCMP: 3, GYES: [3, 4], GNO: 5 }
+    },
+    remove: {
+      java: { RM: 1, RI: 2, RPREV: 3, RSCAN: 4, RCMP: 5, RUNL: [6, 7], RN: 8, RDONE: 9, RNO: 12 },
+      python: { RM: 1, RI: 2, RPREV: 3, RSCAN: 3, RCMP: 4, RUNL: 5, RN: 6, RDONE: 7, RNO: 3 }
+    }
+  };
+
+  /* state: m buckets, each a list of keys (head first) */
+  function newTable(m) { var t = []; for (var i = 0; i < m; i++) t.push([]); return t; }
+  function copy(t) { return t.map(function (c) { return c.slice(); }); }
+  function putSilent(S, k) {
+    var i = k % S.t.length;
+    if (S.t[i].indexOf(k) >= 0) return;
+    S.t[i].unshift(k); S.n++;
+    if (S.n > S.t.length) {
+      var old = S.t; S.t = newTable(2 * old.length);
+      old.forEach(function (c) { c.forEach(function (x) { S.t[x % S.t.length].unshift(x); }); });
+    }
+  }
+  function build(keys) { var S = { t: newTable(4), n: 0 }; keys.forEach(function (k) { putSilent(S, k); }); return S; }
+  function maxLen(F) { var m = 1; F.forEach(function (f) { f.t.forEach(function (c) { if (c.length > m) m = c.length; }); }); return m; }
+  function finish(F, res) { var l = F[F.length - 1]; l.done = true; l.result = res; var ml = maxLen(F); F.forEach(function (f) { f.ml = ml; }); return F; }
+
+  function putFrames(inp) {
+    var S = { t: newTable(4), n: 0 }, F = [];
+    function P(lines, cap, o) { var f = { lines: lines, cap: cap, t: copy(S.t), n: S.n, m: S.t.length }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['PUT'], 'An empty table with 4 buckets, each an empty chain. Keys go to bucket k mod m. The table grows when the load factor n / m would pass 1.', {});
+    inp.keys.forEach(function (k) {
+      var m = S.t.length, i = k % m, chain = S.t[i];
+      P(['PUT'], 'put(' + k + ').', { key: k });
+      P(['PI'], 'Bucket index: ' + k + ' mod ' + m + ' = ' + i + '.', { key: k, hi: i, hash: k + ' mod ' + m + ' = ' + i });
+      var dup = false;
+      if (!chain.length) P(['PSCAN'], 'Bucket ' + i + ' is empty, so ' + k + ' cannot already be here.', { key: k, hi: i });
+      for (var j = 0; j < chain.length && !dup; j++) {
+        if (chain[j] === k) { dup = true; P(['PCMP', 'PDUP'], chain[j] + ' equals ' + k + ': it is already in the table, so put does nothing.', { key: k, hi: i, sel: [i, j, 'found'] }); }
+        else P(['PSCAN', 'PCMP'], 'Compare ' + chain[j] + ' with ' + k + ': different, move to the next node.', { key: k, hi: i, sel: [i, j, 'on'] });
+      }
+      if (dup) return;
+      chain.unshift(k); S.n++;
+      P(['PADD'], 'Make a new node for ' + k + ' and put it at the head of chain ' + i + '. Nothing else moves, so this is O(1) however long the chain is.', { key: k, hi: i, sel: [i, 0, 'win'] });
+      P(['PCNT'], 'n is now ' + S.n + '.', { key: k, hi: i });
+      var grow = S.n > m;
+      P(['PCHK'], grow ? 'n = ' + S.n + ' is more than the ' + m + ' buckets: the load factor ' + S.n + ' / ' + m + ' passes 1, so resize.' : 'n = ' + S.n + ' does not pass ' + m + ' buckets: the load factor is ' + S.n + ' / ' + m + ' = ' + (S.n / m).toFixed(2) + ', fine.', { key: k, hi: i });
+      if (grow) {
+        var old = S.t; S.t = newTable(2 * m);
+        P(['RSZ'], 'Allocate ' + 2 * m + ' empty buckets. Every key must be placed again, because its index is k mod ' + 2 * m + ' now, not k mod ' + m + '.', { key: k, rehash: old.map(function (c) { return c.slice(); }) });
+        old.forEach(function (c) { c.forEach(function (x) { S.t[x % S.t.length].unshift(x); }); });
+        P(['RSRE'], 'Walk the old chains and prepend each key to its new chain. ' + S.n + ' keys, ' + 2 * m + ' buckets: the load factor is back to ' + (S.n / (2 * m)).toFixed(2) + '.', { key: k, moved: true });
+      }
+    });
+    return finish(F, { t: copy(S.t), n: S.n, m: S.t.length });
+  }
+
+  function getFrames(inp) {
+    var S = build(inp.keys), k = inp.key, F = [], m = S.t.length, i = k % m, chain = S.t[i];
+    function P(lines, cap, o) { var f = { lines: lines, cap: cap, t: copy(S.t), n: S.n, m: m, key: k }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['GET'], 'A table built by inserting ' + inp.keys.join(', ') + ' (' + m + ' buckets, ' + S.n + ' keys). contains(' + k + ')?', {});
+    P(['GI'], 'Bucket index: ' + k + ' mod ' + m + ' = ' + i + '. Only this chain can hold ' + k + '.', { hi: i, hash: k + ' mod ' + m + ' = ' + i });
+    var found = false;
+    for (var j = 0; j < chain.length && !found; j++) {
+      if (chain[j] === k) { found = true; P(['GCMP', 'GYES'], chain[j] + ' equals ' + k + ': found after ' + (j + 1) + ' comparison' + (j ? 's' : '') + '. Return true.', { hi: i, sel: [i, j, 'found'] }); }
+      else P(['GCMP'], 'Compare ' + chain[j] + ' with ' + k + ': different, next node.', { hi: i, sel: [i, j, 'on'] });
+    }
+    if (!found) P(['GNO'], chain.length ? 'The chain ended without ' + k + '. Return false after ' + chain.length + ' comparison' + (chain.length > 1 ? 's' : '') + '.' : 'Bucket ' + i + ' is empty. Return false without a single comparison.', { hi: i, bad: true });
+    return finish(F, { found: found, t: copy(S.t) });
+  }
+
+  function remFrames(inp) {
+    var S = build(inp.keys), k = inp.key, F = [], m = S.t.length, i = k % m, chain = S.t[i];
+    function P(lines, cap, o) { var f = { lines: lines, cap: cap, t: copy(S.t), n: S.n, m: m, key: k }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['RM'], 'A table built by inserting ' + inp.keys.join(', ') + ' (' + m + ' buckets, ' + S.n + ' keys). remove(' + k + ').', {});
+    P(['RI'], 'Bucket index: ' + k + ' mod ' + m + ' = ' + i + '.', { hi: i, hash: k + ' mod ' + m + ' = ' + i });
+    P(['RPREV'], 'prev starts as null: it will trail one node behind the scan, so the node before the target can be relinked.', { hi: i });
+    var at = -1;
+    for (var j = 0; j < chain.length && at < 0; j++) {
+      P(['RSCAN'], j === 0 ? 'p starts at the head of chain ' + i + '.' : 'Advance: prev takes p, p takes p.next.', { hi: i, sel: [i, j, 'on'], prevAt: j - 1 });
+      if (chain[j] === k) at = j;
+      P(['RCMP'], chain[j] + (chain[j] === k ? ' equals ' : ' is not ') + k + (chain[j] === k ? ': this is the node to remove.' : '.'), { hi: i, sel: [i, j, chain[j] === k ? 'found' : 'on'], prevAt: j - 1 });
+    }
+    if (at < 0) {
+      P(['RNO'], chain.length ? 'The chain ended without ' + k + ', so there is nothing to remove.' : 'Bucket ' + i + ' is empty: nothing to remove.', { hi: i, bad: true });
+    } else {
+      P(['RUNL'], at === 0 ? 'prev is null, so p is the head: make the bucket point at p.next.' : 'Make the previous node, ' + chain[at - 1] + ', point past p to what p pointed to.', { hi: i, sel: [i, at, 'bad'], prevAt: at - 1 });
+      chain.splice(at, 1); S.n--;
+      P(['RN'], 'The node is unlinked and n drops to ' + S.n + '. The other chains were never touched.', { hi: i });
+      P(['RDONE'], 'Return.', { hi: i });
+    }
+    return finish(F, { t: copy(S.t), n: S.n, found: at >= 0 });
+  }
+
+  var svg, tx = {};
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var m = f.m, cw = m <= 8 ? 64 : 38, gap = m <= 8 ? 14 : 6, nh = 38, ng = 18, ml = f.ml || 1, H = 160 + ml * (nh + ng) + 20;
+    D.reset(svg, W, H);
+    tx.a = D.text(svg, 24, 26, f.hash ? 'h(' + f.key + ') = ' + f.hash : (f.key != null ? 'key ' + f.key : ''), 'big', 'start');
+    tx.b = D.text(svg, W - 24, 26, 'n = ' + f.n + ',  m = ' + m + ',  n / m = ' + (f.n / m).toFixed(2), 'm', 'end');
+    var x0 = (W - (m * (cw + gap) - gap)) / 2, y0 = 66, g = D.mk('g', {}, svg);
+    function cx(b) { return x0 + b * (cw + gap) + cw / 2; }
+    for (var b = 0; b < m; b++) {
+      var on = f.hi === b, bx = D.mk('g', { 'class': 'box' + (on ? ' on' : '') }, g);
+      D.mk('rect', { x: cx(b) - cw / 2, y: y0, width: cw, height: 40, rx: 6 }, bx);
+      D.mk('text', { x: cx(b), y: y0 + 21 }, bx).textContent = f.t[b].length ? '•' : '∅';
+      D.text(g, cx(b), y0 - 8, String(b), 'm', 'middle');
+      var ch = f.t[b], py = y0 + 40;
+      for (var j = 0; j < ch.length; j++) {
+        var ny = py + 14 + j * (nh + ng), cls = 'box', st = f.sel && f.sel[0] === b && f.sel[1] === j ? f.sel[2] : '';
+        if (st) cls += ' ' + st;
+        var nb = D.mk('g', { 'class': cls }, g);
+        D.mk('rect', { x: cx(b) - cw / 2, y: ny, width: cw, height: nh, rx: 6 }, nb);
+        D.mk('text', { x: cx(b), y: ny + nh / 2 + 1 }, nb).textContent = ch[j];
+        var ya = j === 0 ? y0 + 40 : ny - ng;
+        D.mk('line', { x1: cx(b), y1: ya + 2, x2: cx(b), y2: ny - 3, 'class': 'lnk', style: 'stroke:var(--w-arrow);stroke-width:3', 'marker-end': 'url(#ah)' }, g);
+      }
+    }
+    if (f.rehash) {
+      D.text(svg, 24, H - 12, 'old chains: ' + f.rehash.map(function (c) { return '[' + c.join(' ') + ']'; }).join('  '), 'm', 'start');
+    }
+  }
+  function parseKeys(s, min, max) {
+    var t = String(s).trim().split(/[\s,]+/).filter(Boolean), r = [];
+    for (var i = 0; i < t.length; i++) { if (!/^\d{1,2}$/.test(t[i])) return null; r.push(Number(t[i])); }
+    if (r.length < min || r.length > max) return null;
+    return r;
+  }
+  function parseFn(needKeys, needKey) {
+    return function (v) {
+      var o = {};
+      if (needKeys) { o.keys = parseKeys(v.keys, 1, 12); if (!o.keys) return { ok: false, error: 'Enter 1 to 12 keys, each 0 to 99, separated by spaces.' }; }
+      if (needKey) { var k = parseKeys(v.key, 1, 1); if (!k) return { ok: false, error: 'Enter one key, 0 to 99.' }; o.key = k[0]; }
+      return { ok: true, input: o };
+    };
+  }
+  var KEYS = '5 12 9 1 17 6';
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'put', label: 'put', code: { java: PUT_J, python: PUT_P }, lineMap: MAPS.put, frames: putFrames,
+        input: { fields: [{ id: 'keys', label: 'Keys', value: '5 12 9 1 17 6', width: '14em' }], presets: [{ label: 'Collisions', values: { keys: '5 9 1 13 17' } }, { label: 'Triggers a resize', values: { keys: '5 12 9 1 17' } }, { label: 'Duplicate', values: { keys: '5 9 5' } }, { label: 'All in one bucket', values: { keys: '4 8 12 16' } }], parse: parseFn(true, false) },
+        summary: function () { return 'Insertion never scans a chain it does not need to: it is O(1). A resize is O(n), but doubling makes it rare, so the amortised cost stays O(1).'; } },
+      { id: 'get', label: 'contains', code: { java: GET_J, python: GET_P }, lineMap: MAPS.get, frames: getFrames,
+        input: { fields: [{ id: 'keys', label: 'Table built from', value: KEYS, width: '14em' }, { id: 'key', label: 'Search for', value: '17', width: '3em' }], presets: [{ label: 'Hit', values: { keys: KEYS, key: '17' } }, { label: 'Miss, chain has others', values: { keys: KEYS, key: '13' } }, { label: 'Miss, empty bucket', values: { keys: KEYS, key: '10' } }], parse: parseFn(true, true) },
+        summary: function () { return 'Only one chain is scanned, so the cost is the chain length. With the load factor held at most 1, a chain averages at most one key.'; } },
+      { id: 'remove', label: 'remove', code: { java: REM_J, python: REM_P }, lineMap: MAPS.remove, frames: remFrames,
+        input: { fields: [{ id: 'keys', label: 'Table built from', value: KEYS, width: '14em' }, { id: 'key', label: 'Remove', value: '5', width: '3em' }], presets: [{ label: 'Head of a chain', values: { keys: KEYS, key: '17' } }, { label: 'Middle or tail', values: { keys: KEYS, key: '5' } }, { label: 'Not present', values: { keys: KEYS, key: '13' } }], parse: parseFn(true, true) },
+        summary: function () { return 'Find the node, then relink around it. No other chain and no other key moves.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Hash table with chaining'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { put: function (i) { return putFrames(i); }, get: function (i) { return getFrames(i); }, remove: function (i) { return remFrames(i); } }, code: { put: { java: PUT_J, python: PUT_P }, get: { java: GET_J, python: GET_P }, remove: { java: REM_J, python: REM_P } } };
+
+})();
+</script>
+</body>
+</html>

@@ -50,10 +50,18 @@ Each page covers the representation, the invariants, how each operation works, t
 | [Queues](/notes/dsa/data-structures/stacks-and-queues/queues/) | FIFO, the circular buffer, the linked queue, head and size versus head and tail |
 | [Deques](/notes/dsa/data-structures/stacks-and-queues/deques/) | Both ends in O(1), stepping the head backwards, sliding-window uses |
 
+### Hashing
+
+| Page | What it covers |
+|------|----------------|
+| [Hash Functions](/notes/dsa/data-structures/hashing/hash-functions/) | Direct addressing, division and multiplication methods, hashing strings, the `hashCode` and `equals` contract, universal hashing |
+| [Separate Chaining](/notes/dsa/data-structures/hashing/separate-chaining/) | A linked list per bucket, the load factor, resizing, expected O(1 + α) |
+| [Open Addressing](/notes/dsa/data-structures/hashing/open-addressing/) | Probing, linear probing and clusters, deletion without tombstones, double hashing |
+
 ## Still to come
 
 | Part | Covers |
 |------|--------|
-| Data structures, continued | Hashing, trees, heaps, tries, graphs and union-find, advanced structures |
+| Data structures, continued | Trees, heaps, tries, graphs and union-find, advanced structures |
 | Algorithms | Searching, sorting, paradigms, graph, string, mathematical and complexity |
 | Quick reference | Complexity cheat sheets and templates |

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linear probing hash table</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760;
+  var CMT_J = '// methods of LinearTable (fields: int[] keys = new int[8] filled with EMPTY (-1), int n)';
+  var CMT_P = '# methods of LinearTable (fields: keys = [None] * 8, n = 0; None marks an empty slot)';
+  var FIND_J = [
+    'int find(int k) {',
+    '    int i = k % keys.length;',
+    '    while (keys[i] != EMPTY) {',
+    '        if (keys[i] == k) return i;',
+    '        i = (i + 1) % keys.length;',
+    '    }',
+    '    return -1;',
+    '}'
+  ];
+  var FIND_P = [
+    'def find(self, k):',
+    '    i = k % len(self.keys)',
+    '    while self.keys[i] is not None:',
+    '        if self.keys[i] == k:',
+    '            return i',
+    '        i = (i + 1) % len(self.keys)',
+    '    return -1'
+  ];
+  var PUT_J = [
+    CMT_J,
+    'void put(int k) {',
+    '    if (n >= keys.length / 2) resize();   // keep the load factor at most 1/2',
+    '    int i = k % keys.length;',
+    '    while (keys[i] != EMPTY) {',
+    '        if (keys[i] == k) return;         // already present',
+    '        i = (i + 1) % keys.length;        // probe the next slot',
+    '    }',
+    '    keys[i] = k;',
+    '    n++;',
+    '}',
+    '',
+    'void resize() {',
+    '    int[] old = keys;',
+    '    keys = new int[2 * old.length];',
+    '    Arrays.fill(keys, EMPTY);',
+    '    n = 0;',
+    '    for (int k : old)',
+    '        if (k != EMPTY) put(k);',
+    '}'
+  ];
+  var PUT_P = [
+    CMT_P,
+    'def put(self, k):',
+    '    if self.n >= len(self.keys) // 2:',
+    '        self.resize()                    # keep the load factor at most 1/2',
+    '    i = k % len(self.keys)',
+    '    while self.keys[i] is not None:',
+    '        if self.keys[i] == k:',
+    '            return                       # already present',
+    '        i = (i + 1) % len(self.keys)     # probe the next slot',
+    '    self.keys[i] = k',
+    '    self.n += 1',
+    '',
+    'def resize(self):',
+    '    old = self.keys',
+    '    self.keys = [None] * (2 * len(old))',
+    '    self.n = 0',
+    '    for k in old:',
+    '        if k is not None:',
+    '            self.put(k)'
+  ];
+  var GET_J = [CMT_J].concat(FIND_J);
+  var GET_P = [CMT_P].concat(FIND_P);
+  var REM_J = [CMT_J].concat(FIND_J, [
+    '',
+    'void remove(int k) {',
+    '    int q = find(k);                       // the slot that holds k',
+    '    if (q < 0) return;',
+    '    n--;',
+    '    int m = keys.length;',
+    '    while (true) {',
+    '        keys[q] = EMPTY;                   // open a hole at q',
+    '        int p = q;',
+    '        while (true) {',
+    '            p = (p + 1) % m;',
+    '            if (keys[p] == EMPTY) return;  // end of the cluster: done',
+    '            int home = keys[p] % m;',
+    '            if ((q - home + m) % m < (p - home + m) % m) break;  // q in [home, p)',
+    '        }',
+    '        keys[q] = keys[p];                 // move the key back into the hole',
+    '        q = p;                             // the hole is now where it came from',
+    '    }',
+    '}'
+  ]);
+  var REM_P = [CMT_P].concat(FIND_P, [
+    '',
+    'def remove(self, k):',
+    '    q = self.find(k)                     # the slot that holds k',
+    '    if q < 0:',
+    '        return',
+    '    self.n -= 1',
+    '    m = len(self.keys)',
+    '    while True:',
+    '        self.keys[q] = None              # open a hole at q',
+    '        p = q',
+    '        while True:',
+    '            p = (p + 1) % m',
+    '            if self.keys[p] is None:',
+    '                return                   # end of the cluster: done',
+    '            home = self.keys[p] % m',
+    '            if (q - home) % m < (p - home) % m:    # q in [home, p)',
+    '                break',
+    '        self.keys[q] = self.keys[p]      # move the key back into the hole',
+    '        q = p                            # the hole is now where it came from'
+  ]);
+  var MAPS = {
+    put: {
+      java: { PUT: 1, PCHK: 2, PI: 3, PLOOP: 4, PEQ: 5, PDUP: 5, PSTEP: 6, PWR: [8, 9], RSZ: [13, 14, 15, 16], RSRE: [17, 18] },
+      python: { PUT: 1, PCHK: [2, 3], PI: 4, PLOOP: 5, PEQ: 6, PDUP: [6, 7], PSTEP: 8, PWR: [9, 10], RSZ: [13, 14, 15], RSRE: [16, 17, 18] }
+    },
+    get: {
+      java: { FSTART: 1, FI: 2, FLOOP: 3, FEQ: 4, FYES: 4, FSTEP: 5, FNO: 7 },
+      python: { FSTART: 1, FI: 2, FLOOP: 3, FEQ: 4, FYES: [4, 5], FSTEP: 6, FNO: 7 }
+    },
+    remove: {
+      java: { FSTART: 1, FI: 2, FLOOP: 3, FEQ: 4, FYES: 4, FSTEP: 5, FNO: 7, RM: 10, RFIND: 11, RNO: 12, RN: 13, RHOLE: 16, RP: 17, RSTEP: 19, REND: 20, RHOME: 21, RCHK: 22, RMOVE: 24, RQ: 25 },
+      python: { FSTART: 1, FI: 2, FLOOP: 3, FEQ: 4, FYES: [4, 5], FSTEP: 6, FNO: 7, RM: 9, RFIND: 10, RNO: [11, 12], RN: 13, RHOLE: 16, RP: 17, RSTEP: 19, REND: [20, 21], RHOME: 22, RCHK: 23, RMOVE: [24, 25], RQ: 26 }
+    }
+  };
+
+  /* state: keys array (null = empty), n */
+  function emptyArr(m) { var a = []; for (var i = 0; i < m; i++) a.push(null); return a; }
+  function putS(S, k) {
+    if (S.n >= S.a.length / 2) {
+      var old = S.a; S.a = emptyArr(2 * old.length); S.n = 0;
+      old.forEach(function (x) { if (x !== null) putS(S, x); });
+    }
+    var i = k % S.a.length;
+    while (S.a[i] !== null) { if (S.a[i] === k) return; i = (i + 1) % S.a.length; }
+    S.a[i] = k; S.n++;
+  }
+  function build(keys) { var S = { a: emptyArr(8), n: 0 }; keys.forEach(function (k) { putS(S, k); }); return S; }
+  function finish(F, res) { var l = F[F.length - 1]; l.done = true; l.result = res; return F; }
+  function mkP(F, S, base) {
+    return function (lines, cap, o) {
+      var f = { lines: lines, cap: cap, a: S.a.slice(), n: S.n, m: S.a.length }; for (var q in base) f[q] = base[q]; for (var r in o) f[r] = o[r]; F.push(f);
+    };
+  }
+  /* the find() frames, shared by contains and remove. Returns the slot or -1. */
+  function findFrames(S, k, P, first) {
+    var m = S.a.length, i = k % m, seen = {}, cs;
+    P(['FSTART'], first || ('find(' + k + ')'), {});
+    P(['FI'], 'Home slot: ' + k + ' mod ' + m + ' = ' + i + '. Probe from there.', { i: i, hash: k + ' mod ' + m + ' = ' + i });
+    while (S.a[i] !== null) {
+      cs = {}; for (var s in seen) cs[s] = 'on';
+      if (S.a[i] === k) { cs[i] = 'found'; P(['FLOOP', 'FEQ', 'FYES'], 'Slot ' + i + ' holds ' + S.a[i] + ', which equals ' + k + '. Return ' + i + '.', { i: i, cs: cs }); return i; }
+      cs[i] = 'on'; seen[i] = 1;
+      P(['FLOOP', 'FEQ'], 'Slot ' + i + ' is occupied by ' + S.a[i] + ', not ' + k + '.', { i: i, cs: cs });
+      var nx = (i + 1) % m;
+      P(['FSTEP'], 'Step to slot ' + nx + (nx === 0 ? ' (wrapping past the end of the array)' : '') + '.', { i: nx, cs: cs });
+      i = nx;
+    }
+    cs = {}; for (var s2 in seen) cs[s2] = 'on';
+    P(['FLOOP', 'FNO'], 'Slot ' + i + ' is empty: if ' + k + ' were present it would have been placed at or before here. Return -1.', { i: i, cs: cs, bad: true });
+    return -1;
+  }
+
+  function putFrames(inp) {
+    var S = { a: emptyArr(8), n: 0 }, F = [], P = mkP(F, S, {});
+    P(['PUT'], 'An empty table of 8 slots. Key k starts at slot k mod m and probes right (wrapping) to the first empty slot. The table doubles before it gets more than half full.', {});
+    inp.keys.forEach(function (k) {
+      var m = S.a.length;
+      P(['PUT'], 'put(' + k + ').', { key: k });
+      var need = S.n >= m / 2;
+      P(['PCHK'], need ? 'n = ' + S.n + ' is at least m / 2 = ' + (m / 2) + ': resize before inserting.' : 'n = ' + S.n + ' is below m / 2 = ' + (m / 2) + ': there is room.', { key: k });
+      if (need) {
+        var old = S.a; S.a = emptyArr(2 * m); S.n = 0;
+        P(['RSZ'], 'Allocate ' + 2 * m + ' empty slots and set n to 0. The ' + old.filter(function (x) { return x !== null; }).length + ' old keys must be put again, because k mod ' + 2 * m + ' differs from k mod ' + m + '.', { key: k, old: old.filter(function (x) { return x !== null; }) });
+        old.forEach(function (x) { if (x !== null) putS(S, x); });
+        P(['RSRE'], 'Put each old key into the new array, scanning the old array from slot 0. The load factor is now ' + S.n + ' / ' + 2 * m + ' = ' + (S.n / (2 * m)).toFixed(2) + '.', { key: k, moved: true });
+        m = S.a.length;
+      }
+      var i = k % m, seen = {}, cs;
+      P(['PI'], 'Home slot: ' + k + ' mod ' + m + ' = ' + i + '.', { key: k, i: i, hash: k + ' mod ' + m + ' = ' + i });
+      var dup = false;
+      while (S.a[i] !== null) {
+        cs = {}; for (var s in seen) cs[s] = 'on';
+        if (S.a[i] === k) { cs[i] = 'found'; dup = true; P(['PLOOP', 'PEQ', 'PDUP'], 'Slot ' + i + ' already holds ' + k + ': put does nothing.', { key: k, i: i, cs: cs }); break; }
+        cs[i] = 'on'; seen[i] = 1;
+        P(['PLOOP', 'PEQ'], 'Slot ' + i + ' is occupied by ' + S.a[i] + ', not ' + k + '.', { key: k, i: i, cs: cs });
+        var nx = (i + 1) % m;
+        P(['PSTEP'], 'Probe the next slot, ' + nx + (nx === 0 ? ' (wrapping to the start)' : '') + '.', { key: k, i: nx, cs: cs });
+        i = nx;
+      }
+      if (dup) return;
+      cs = {}; for (var s2 in seen) cs[s2] = 'on';
+      if (Object.keys(seen).length) P(['PLOOP'], 'Slot ' + i + ' is empty: the loop ends.', { key: k, i: i, cs: cs });
+      S.a[i] = k; S.n++; cs[i] = 'win';
+      P(['PWR'], 'Write ' + k + ' into slot ' + i + ' and count it: n = ' + S.n + '.' + (Object.keys(seen).length ? ' It sits ' + Object.keys(seen).length + ' slot' + (Object.keys(seen).length > 1 ? 's' : '') + ' away from its home: that run of occupied slots is a cluster.' : ''), { key: k, i: i, cs: cs });
+    });
+    return finish(F, { a: S.a.slice(), n: S.n, m: S.a.length });
+  }
+
+  function getFrames(inp) {
+    var S = build(inp.keys), F = [], k = inp.key, P = mkP(F, S, { key: k });
+    var r = findFrames(S, k, P, 'A table built by inserting ' + inp.keys.join(', ') + ' (' + S.a.length + ' slots, ' + S.n + ' keys). find(' + k + '): contains(' + k + ') is find(' + k + ') >= 0.');
+    return finish(F, { slot: r, a: S.a.slice(), n: S.n });
+  }
+
+  function dist(a, b, m) { return ((b - a) % m + m) % m; }
+  function remFrames(inp) {
+    var S = build(inp.keys), F = [], k = inp.key, m = S.a.length, P = mkP(F, S, { key: k });
+    P(['RM'], 'A table built by inserting ' + inp.keys.join(', ') + ' (' + m + ' slots, ' + S.n + ' keys). remove(' + k + ').', {});
+    P(['RFIND'], 'First find the slot that holds ' + k + '.', {});
+    var q = findFrames(S, k, P);
+    if (q < 0) { P(['RNO'], k + ' is not in the table, so there is nothing to remove.', { bad: true }); return finish(F, { a: S.a.slice(), n: S.n, found: false }); }
+    P(['RFIND'], 'find returned ' + q + '. Slot ' + q + ' holds ' + k + '.', { cs: (function () { var c = {}; c[q] = 'found'; return c; })(), i: q });
+    S.n--;
+    P(['RN'], 'Count the removal: n = ' + S.n + '. Now the slot must be emptied without breaking any key that probed through it.', { q: q, cs: (function () { var c = {}; c[q] = 'found'; return c; })() });
+    var guard = 0;
+    while (guard++ < 100) {
+      var cs0 = {}; cs0[q] = 'bad';
+      S.a[q] = null;
+      P(['RHOLE'], 'Empty slot ' + q + '. Searches stop at an empty slot, so any key that probed through slot ' + q + ' could now be lost. Scan the cluster to the right and move back every key that needs this slot.', { q: q, cs: cs0 });
+      var p = q;
+      P(['RP'], 'p starts at the hole, q = ' + q + '.', { q: q, i: p, cs: cs0 });
+      var move = false;
+      while (true) {
+        p = (p + 1) % m;
+        var c1 = {}; c1[q] = 'bad'; c1[p] = 'on';
+        P(['RSTEP'], 'Look at the next slot, p = ' + p + (p === 0 ? ' (wrapped)' : '') + '.', { q: q, i: p, cs: c1 });
+        if (S.a[p] === null) { P(['REND'], 'Slot ' + p + ' is empty: the cluster ends, and every key after the hole is still reachable. Done.', { q: q, i: p, cs: c1, bad: false }); return finish(F, { a: S.a.slice(), n: S.n, found: true }); }
+        P(['REND'], 'Slot ' + p + ' holds ' + S.a[p] + ', so the cluster continues.', { q: q, i: p, cs: c1 });
+        var x = S.a[p], home = x % m, dq = dist(home, q, m), dp = dist(home, p, m);
+        P(['RHOME'], 'The home slot of ' + x + ' is ' + x + ' mod ' + m + ' = ' + home + '.', { q: q, i: p, cs: c1, homeOf: p });
+        var yes = dq < dp;
+        P(['RCHK'], 'Steps from home ' + home + ' to the hole q = ' + q + ': ' + dq + '. Steps from home to p = ' + p + ': ' + dp + '. ' + (yes ? dq + ' < ' + dp + ', so a search for ' + x + ' passes the hole before reaching p and would stop there. ' + x + ' must move.' : dq + ' is not less than ' + dp + ': ' + x + ' is not affected by the hole, so it stays.'), { q: q, i: p, cs: c1, homeOf: p });
+        if (yes) { move = true; break; }
+      }
+      S.a[q] = S.a[p]; var c2 = {}; c2[q] = 'win'; c2[p] = 'on';
+      P(['RMOVE'], 'Copy ' + S.a[q] + ' back into slot ' + q + '. Slot ' + p + ' still holds the old copy for now.', { q: q, i: p, cs: c2 });
+      var qOld = q; q = p;
+      var c3 = {}; c3[q] = 'bad'; c3[qOld] = 'win';
+      P(['RQ'], 'The hole is now slot ' + q + ', where the key came from. Repeat from here.', { q: q, i: p, cs: c2 });
+    }
+    return finish(F, { a: S.a.slice(), n: S.n, found: true });
+  }
+
+  var svg, row, pI, pQ, curM = 0, homes = [], tx = {};
+  function build_(m) {
+    curM = m;
+    var cw = m <= 8 ? 70 : 40, gap = m <= 8 ? 6 : 4;
+    D.reset(svg, W, 290);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    row = D.row(svg, { vals: Array(m).fill(''), y: 108, cw: cw, gap: gap, h: 52, W: W, idx: true });
+    homes = [];
+    for (var i = 0; i < m; i++) homes.push(D.text(svg, row.cx(i), 108 + 52 + 32, '', 'm', 'middle'));
+    pI = D.ptr(svg, { label: 'i', y: 46 }); pQ = D.ptr(svg, { label: 'q', y: 186, len: 26, dir: 'up' });
+    tx.c = D.text(svg, W / 2, 276, '', 'm', 'middle');
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    if (curM !== f.m || !row) build_(f.m);
+    var m = f.m, k;
+    for (k = 0; k < m; k++) {
+      var occ = f.a[k] !== null, st = f.cs && f.cs[k] ? f.cs[k] : (occ ? 'base' : 'dim');
+      row.set(k, st, occ ? f.a[k] : '');
+      homes[k].textContent = occ && f.a[k] % m !== k ? 'h=' + (f.a[k] % m) : '';
+    }
+    tx.a.textContent = f.hash ? 'h(' + f.key + ') = ' + f.hash : (f.key != null ? 'key ' + f.key : '');
+    tx.b.textContent = 'n = ' + f.n + ',  m = ' + m + ',  n / m = ' + (f.n / m).toFixed(2);
+    var isRem = f.q != null;
+    pI.label(isRem ? 'p' : 'i');
+    pI.at(f.i != null ? row.cx(f.i) : null);
+    pQ.at(isRem ? row.cx(f.q) : null);
+    tx.c.textContent = f.old && f.old.length ? 'keys to put again: ' + f.old.join(', ') : 'h = the home slot (k mod m), shown for a key that sits somewhere else';
+  }
+  function parseKeys(s, min, max) {
+    var t = String(s).trim().split(/[\s,]+/).filter(Boolean), r = [];
+    for (var i = 0; i < t.length; i++) { if (!/^\d{1,2}$/.test(t[i])) return null; r.push(Number(t[i])); }
+    if (r.length < min || r.length > max) return null;
+    return r;
+  }
+  function parseFn(needKey) {
+    return function (v) {
+      var o = { keys: parseKeys(v.keys, 1, 8) };
+      if (!o.keys) return { ok: false, error: 'Enter 1 to 8 keys, each 0 to 99, separated by spaces.' };
+      if (needKey) { var k = parseKeys(v.key, 1, 1); if (!k) return { ok: false, error: 'Enter one key, 0 to 99.' }; o.key = k[0]; }
+      return { ok: true, input: o };
+    };
+  }
+  var KEYS = '12 20 4 36 9';
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'put', label: 'put', code: { java: PUT_J, python: PUT_P }, lineMap: MAPS.put, frames: putFrames,
+        input: { fields: [{ id: 'keys', label: 'Keys', value: '12 20 4 9', width: '14em' }], presets: [{ label: 'Cluster forms', values: { keys: '12 20 4 36' } }, { label: 'Wrap around', values: { keys: '7 15 23' } }, { label: 'Triggers a resize', values: { keys: '12 20 4 36 9' } }, { label: 'Duplicate', values: { keys: '12 20 12' } }], parse: parseFn(false) },
+        summary: function () { return 'Keys that share a home slot pile up in a run. A long run makes every later insertion into it slower, which is why the table is kept at most half full.'; } },
+      { id: 'get', label: 'contains', code: { java: GET_J, python: GET_P }, lineMap: MAPS.get, frames: getFrames,
+        input: { fields: [{ id: 'keys', label: 'Table built from', value: KEYS, width: '14em' }, { id: 'key', label: 'Search for', value: '36', width: '3em' }], presets: [{ label: 'Hit after probing', values: { keys: KEYS, key: '36' } }, { label: 'Hit at home', values: { keys: KEYS, key: '12' } }, { label: 'Miss', values: { keys: KEYS, key: '28' } }], parse: parseFn(true) },
+        summary: function () { return 'A search follows the same probe sequence the insertion did, and stops at the first empty slot.'; } },
+      { id: 'remove', label: 'remove', code: { java: REM_J, python: REM_P }, lineMap: MAPS.remove, frames: remFrames,
+        input: { fields: [{ id: 'keys', label: 'Table built from', value: '12 20 4 36 9', width: '14em' }, { id: 'key', label: 'Remove', value: '12', width: '3em' }], presets: [{ label: 'Shifts keys back', values: { keys: '12 20 4 36 9', key: '12' } }, { label: 'Nothing to move', values: { keys: '12 20 4 36 9', key: '9' } }, { label: 'Wraps around', values: { keys: '7 15 23 31 4', key: '15' } }, { label: 'Not present', values: { keys: '12 20 4 36 9', key: '28' } }], parse: parseFn(true) },
+        summary: function () { return 'Emptying a slot would cut the probe path of keys further along the cluster. Moving back exactly the keys that crossed it keeps every search correct, with no tombstone.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Linear probing hash table'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { put: function (i) { return putFrames(i); }, get: function (i) { return getFrames(i); }, remove: function (i) { return remFrames(i); } }, code: { put: { java: PUT_J, python: PUT_P }, get: { java: GET_J, python: GET_P }, remove: { java: REM_J, python: REM_P } } };
+
+})();
+</script>
+</body>
+</html>
