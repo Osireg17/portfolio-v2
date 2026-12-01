@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dynamic array walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var PUSH_JAVA = [
+    '// methods of DynArray (fields: int[] data, int size)',
+    'void append(int x) {',
+    '    if (size == data.length) resize(2 * data.length);   // full: double',
+    '    data[size++] = x;',
+    '}',
+    '',
+    'void resize(int cap) {',
+    '    int[] bigger = new int[cap];',
+    '    for (int k = 0; k < size; k++) bigger[k] = data[k];  // copy: O(size)',
+    '    data = bigger;',
+    '}'
+  ];
+  var PUSH_PY = [
+    '# methods of DynArray (fields: data, size)',
+    'def append(self, x):',
+    '    if self.size == len(self.data):',
+    '        self.resize(2 * len(self.data))   # full: double',
+    '    self.data[self.size] = x',
+    '    self.size += 1',
+    '',
+    'def resize(self, cap):',
+    '    bigger = [0] * cap',
+    '    for k in range(self.size):',
+    '        bigger[k] = self.data[k]            # copy: O(size)',
+    '    self.data = bigger'
+  ];
+  var POP_JAVA = [
+    '// methods of DynArray (fields: int[] data, int size)',
+    'int removeLast() {',
+    '    int x = data[--size];',
+    '    data[size] = 0;',
+    '    if (size > 0 && size == data.length / 4) resize(data.length / 2);   // a quarter full: halve',
+    '    return x;',
+    '}',
+    '',
+    'void resize(int cap) {',
+    '    int[] bigger = new int[cap];',
+    '    for (int k = 0; k < size; k++) bigger[k] = data[k];  // copy: O(size)',
+    '    data = bigger;',
+    '}'
+  ];
+  var POP_PY = [
+    '# methods of DynArray (fields: data, size)',
+    'def remove_last(self):',
+    '    self.size -= 1',
+    '    x = self.data[self.size]',
+    '    self.data[self.size] = 0',
+    '    if self.size > 0 and self.size == len(self.data) // 4:',
+    '        self.resize(len(self.data) // 2)   # a quarter full: halve',
+    '    return x',
+    '',
+    'def resize(self, cap):',
+    '    bigger = [0] * cap',
+    '    for k in range(self.size):',
+    '        bigger[k] = self.data[k]            # copy: O(size)',
+    '    self.data = bigger'
+  ];
+  var MAPS = {
+    push: { java: { CALL: 1, FULL: 2, WRITE: 3, RCALL: 6, ALLOC: 7, COPY: 8, SWAP: 9 }, python: { CALL: 1, FULL: [2, 3], WRITE: [4, 5], RCALL: 7, ALLOC: 8, COPY: [9, 10], SWAP: 11 } },
+    pop: { java: { CALL: 1, READ: 2, CLEAR: 3, CHECK: 4, RET: 5, RCALL: 8, ALLOC: 9, COPY: 10, SWAP: 11 }, python: { CALL: 1, READ: [2, 3], CLEAR: 4, CHECK: [5, 6], RET: 7, RCALL: 9, ALLOC: 10, COPY: [11, 12], SWAP: 13 } }
+  };
+
+  function mkF(F, st) {
+    return function (lines, cap, o) {
+      var f = { lines: lines, cap: cap, data: st.data.slice(), size: st.size, nd: st.nd ? st.nd.slice() : null, copies: st.copies, resizes: st.resizes };
+      for (var q in o) f[q] = o[q];
+      F.push(f);
+    };
+  }
+  function doResize(st, P, newCap, why) {
+    P(['RCALL'], why + ' resize(' + newCap + ') allocates a new array of ' + newCap + ' slots and copies the ' + st.size + ' item' + (st.size === 1 ? '' : 's') + ' across.', { fresh: 'none' });
+    st.nd = []; for (var k = 0; k < newCap; k++) st.nd.push(null);
+    P(['ALLOC'], 'bigger = new array of ' + newCap + ' slots, all empty. The old array is still the live one.', {});
+    for (k = 0; k < st.size; k++) {
+      st.nd[k] = st.data[k]; st.copies++;
+      P(['COPY'], 'Copy item ' + st.data[k] + ' from slot ' + k + ' to slot ' + k + ' of the new array (copy ' + st.copies + ' so far).', { src: k, dst: k });
+    }
+    var nd = st.nd.map(function (v) { return v === null ? 0 : v; });
+    st.data = nd; st.nd = null; st.resizes++;
+    P(['SWAP'], 'data = bigger. The old array is now garbage. Capacity is ' + newCap + '.', { swapped: true });
+  }
+  function pushFrames(inp) {
+    var st = { data: [], size: 0, nd: null, copies: 0, resizes: 0 }, F = [], P = mkF(F, st), x, k;
+    for (k = 0; k < inp.cap; k++) st.data.push(0);
+    P(['CALL'], 'An empty dynamic array with capacity ' + inp.cap + '. Now append 1 to ' + inp.n + ' in turn.', {});
+    for (x = 1; x <= inp.n; x++) {
+      P(['CALL'], 'append(' + x + ').', { x: x });
+      if (st.size === st.data.length) {
+        P(['FULL'], 'size (' + st.size + ') equals the capacity (' + st.data.length + '): the array is full, so double it.', { x: x, full: true });
+        doResize(st, P, 2 * st.data.length, 'Doubling:');
+      } else P(['FULL'], 'size (' + st.size + ') is below the capacity (' + st.data.length + '): there is room, so no resize.', { x: x });
+      st.data[st.size] = x; st.size++;
+      P(['WRITE'], 'Write ' + x + ' into slot ' + (st.size - 1) + ' and increase size to ' + st.size + '.', { x: x, written: st.size - 1 });
+    }
+    var l = F[F.length - 1]; l.done = true; l.result = { size: st.size, cap: st.data.length, items: st.data.slice(0, st.size), copies: st.copies, resizes: st.resizes };
+    l.cap += ' Total: ' + st.copies + ' copies for ' + inp.n + ' appends.';
+    return F;
+  }
+  function popFrames(inp) {
+    var st = { data: [], size: inp.n, nd: null, copies: 0, resizes: 0 }, F = [], P = mkF(F, st), p, k;
+    for (k = 0; k < inp.cap; k++) st.data.push(k < inp.n ? k + 1 : 0);
+    P(['CALL'], 'A dynamic array holding ' + inp.n + ' items in a capacity of ' + inp.cap + '. Remove ' + inp.pops + ' item' + (inp.pops === 1 ? '' : 's') + ' from the end.', {});
+    for (p = 1; p <= inp.pops; p++) {
+      P(['CALL'], 'removeLast().', {});
+      st.size--; var x = st.data[st.size];
+      P(['READ'], 'size drops to ' + st.size + ' and x = ' + x + ' is read from slot ' + st.size + '.', { read: st.size });
+      st.data[st.size] = 0;
+      P(['CLEAR'], 'Clear the slot, so the array holds no stale reference.', { read: st.size });
+      var shrink = st.size > 0 && st.size === Math.floor(st.data.length / 4);
+      if (shrink) {
+        P(['CHECK'], 'size (' + st.size + ') is a quarter of the capacity (' + st.data.length + '), so halve the capacity. The new array will be half full, with room to grow and room to shrink again.', { shrinkNow: true });
+        doResize(st, P, Math.floor(st.data.length / 2), 'Shrinking:');
+      } else P(['CHECK'], 'size (' + st.size + ') is not a quarter of the capacity (' + st.data.length + '), so keep the array as it is.', {});
+      P(['RET'], 'Return ' + x + '.', {});
+    }
+    var l = F[F.length - 1]; l.done = true; l.result = { size: st.size, cap: st.data.length, items: st.data.slice(0, st.size), copies: st.copies, resizes: st.resizes };
+    return F;
+  }
+
+  var svg, built = null, rowA, rowB, tx = {};
+  function build(f) {
+    var nc = f.nd ? f.nd.length : 0, key = f.data.length + '/' + nc; if (built === key) return; built = key;
+    var W = 760, mx = Math.max(f.data.length, nc), cw = Math.min(46, Math.floor((W - 48) / mx) - 6);
+    D.reset(svg, W, nc ? 270 : 190);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    D.text(svg, 24, 62, nc ? 'old array (still live)' : 'data', 'm', 'start');
+    rowA = D.row(svg, { vals: Array(f.data.length).fill(''), y: 74, cw: cw, gap: 6, h: 48, W: W, idx: true, x0: 24 });
+    rowB = null;
+    if (nc) { D.text(svg, 24, 162, 'new array (bigger)', 'm', 'start'); rowB = D.row(svg, { vals: Array(nc).fill(''), y: 174, cw: cw, gap: 6, h: 48, W: W, x0: 24 }); }
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; build(f); var k;
+    for (k = 0; k < f.data.length; k++) {
+      var used = k < f.size || (f.nd && k < f.data.length && f.src != null && k < f.size);
+      var st = k >= f.size ? 'dim' : 'base';
+      if (f.src === k) st = 'found'; else if (f.written === k) st = 'win';
+      rowA.set(k, st, k < f.size ? f.data[k] : '');
+    }
+    if (rowB) for (k = 0; k < f.nd.length; k++) rowB.set(k, f.dst === k ? 'win' : (f.nd[k] === null ? 'dim' : 'base'), f.nd[k] === null ? '' : f.nd[k]);
+    tx.a.textContent = 'size = ' + f.size + '   capacity = ' + f.data.length;
+    tx.b.textContent = 'copies so far: ' + f.copies;
+  }
+  function parsePush(v) {
+    var c = Number(v.cap), n = Number(v.n);
+    if (!isFinite(c) || c !== Math.floor(c) || c < 1 || c > 4) return { ok: false, error: 'Initial capacity: a whole number from 1 to 4.' };
+    if (!isFinite(n) || n !== Math.floor(n) || n < 1 || n > 12) return { ok: false, error: 'Appends: a whole number from 1 to 12.' };
+    return { ok: true, input: { cap: c, n: n } };
+  }
+  function parsePop(v) {
+    var c = Number(v.cap), n = Number(v.n), p = Number(v.pops);
+    if ([4, 8, 16].indexOf(c) < 0) return { ok: false, error: 'Capacity: 4, 8 or 16.' };
+    if (!isFinite(n) || n !== Math.floor(n) || n < 1 || n > c) return { ok: false, error: 'Items: from 1 up to the capacity (' + c + ').' };
+    if (!isFinite(p) || p !== Math.floor(p) || p < 1 || p > n) return { ok: false, error: 'Removals: from 1 up to the number of items (' + n + ').' };
+    return { ok: true, input: { cap: c, n: n, pops: p } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'push', label: 'append (double when full)', code: { java: PUSH_JAVA, python: PUSH_PY }, lineMap: MAPS.push, frames: pushFrames,
+        input: { fields: [{ id: 'cap', label: 'start capacity', value: '1', width: '3em' }, { id: 'n', label: 'appends', value: '6', width: '3em' }], presets: [{ label: 'Capacity 1, 6 appends', values: { cap: '1', n: '6' } }, { label: 'Capacity 1, 9 appends', values: { cap: '1', n: '9' } }, { label: 'Capacity 4, 6 appends', values: { cap: '4', n: '6' } }], parse: parsePush },
+        summary: function (i) { return 'Each resize copies the whole array, but resizes get rarer as it grows, so the copies over ' + i.n + ' appends stay under 2 x ' + i.n + ' plus the start: O(1) amortised per append.'; } },
+      { id: 'pop', label: 'removeLast (halve at a quarter)', code: { java: POP_JAVA, python: POP_PY }, lineMap: MAPS.pop, frames: popFrames,
+        input: { fields: [{ id: 'cap', label: 'capacity', value: '8', width: '3em' }, { id: 'n', label: 'items', value: '8', width: '3em' }, { id: 'pops', label: 'removals', value: '6', width: '3em' }], presets: [{ label: '8 of 8, remove 6', values: { cap: '8', n: '8', pops: '6' } }, { label: '16 of 16, remove 13', values: { cap: '16', n: '16', pops: '13' } }, { label: '4 of 4, remove 3', values: { cap: '4', n: '4', pops: '3' } }], parse: parsePop },
+        summary: function () { return 'Shrinking waits until the array is a quarter full, then halves it. The new array is half full, so it needs many more operations before it must resize again.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Dynamic array'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { push: function (cap, n) { return pushFrames({ cap: cap, n: n }); }, pop: function (cap, n, p) { return popFrames({ cap: cap, n: n, pops: p }); } }, code: { push: { java: PUSH_JAVA, python: PUSH_PY }, pop: { java: POP_JAVA, python: POP_PY } } };
+
+})();
+</script>
+</body>
+</html>

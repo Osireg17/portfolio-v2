@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stack operations walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, CAP = 6;
+  var JAVA = [
+    '// methods of ArrayStack (fields: int[] s = new int[6], int top)',
+    'void push(int x) {',
+    '    if (top == s.length) throw new IllegalStateException("overflow");',
+    '    s[top++] = x;',
+    '}',
+    '',
+    'int pop() {',
+    '    if (top == 0) throw new IllegalStateException("underflow");',
+    '    return s[--top];',
+    '}'
+  ];
+  var PY = [
+    '# methods of ArrayStack (fields: s = [0] * 6, top = 0)',
+    'def push(self, x):',
+    '    if self.top == len(self.s):',
+    '        raise ValueError("overflow")',
+    '    self.s[self.top] = x',
+    '    self.top += 1',
+    '',
+    'def pop(self):',
+    '    if self.top == 0:',
+    '        raise ValueError("underflow")',
+    '    self.top -= 1',
+    '    return self.s[self.top]'
+  ];
+  var MAP = {
+    java: { PUSH: 1, PCHK: 2, PERR: 2, PWR: 3, POP: 6, QCHK: 7, QERR: 7, QRD: 8 },
+    python: { PUSH: 1, PCHK: 2, PERR: [2, 3], PWR: [4, 5], POP: 7, QCHK: 8, QERR: [8, 9], QRD: [10, 11] }
+  };
+  function frames(inp) {
+    var ops = inp.ops, s = [], top = 0, F = [], out = [], k;
+    for (k = 0; k < CAP; k++) s.push(null);
+    function P(lines, cap, o) { var f = { lines: lines, cap: cap, s: s.slice(), top: top, out: out.slice() }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['PUSH'], 'An empty stack backed by an array of ' + CAP + ' slots. top = 0 is the index of the next free slot. Run the operations in turn.', {});
+    ops.forEach(function (op) {
+      if (op.push) {
+        P(['PUSH'], 'push(' + op.x + ').', { cur: top });
+        if (top === CAP) { out.push('!'); P(['PERR'], 'top equals the array length: the stack is full, so push fails with overflow.', { bad: true, cur: top - 1 }); return; }
+        P(['PCHK'], 'top (' + top + ') is below the length (' + CAP + '), so there is room.', { cur: top });
+        s[top] = op.x; top++;
+        P(['PWR'], 'Write ' + op.x + ' into s[' + (top - 1) + '], then top becomes ' + top + '. The new item is on top.', { fresh: top - 1 });
+      } else {
+        P(['POP'], 'pop().', { cur: top - 1 });
+        if (top === 0) { out.push('!'); P(['QERR'], 'top is 0: there is nothing to remove, so pop fails with underflow.', { bad: true }); return; }
+        P(['QCHK'], 'top is ' + top + ', so the stack is not empty.', { cur: top - 1 });
+        top--; out.push(s[top]);
+        P(['QRD'], 'top drops to ' + top + ' and s[' + top + '] = ' + s[top] + ' is returned. The value is still in the array, but it is no longer part of the stack: only s[0 .. top-1] is.', { read: top });
+      }
+    });
+    var l = F[F.length - 1]; l.done = true; l.result = { items: s.slice(0, top), out: out.slice() };
+    return F;
+  }
+  var svg, built = false, row, pTop, tx = {};
+  function build() {
+    if (built) return; built = true;
+    var W = 760; D.reset(svg, W, 240);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    row = D.row(svg, { vals: Array(CAP).fill(''), y: 96, cw: 70, gap: 10, h: 56, W: W, idx: true });
+    pTop = D.ptr(svg, { label: 'top', y: 28 });
+    D.text(svg, W / 2, 218, 'bottom is slot 0, the top of the stack is the highest slot in use', 'm', 'middle');
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; build(); var k;
+    for (k = 0; k < CAP; k++) {
+      var st = k < f.top ? 'base' : 'dim', txt = f.s[k] === null ? '' : f.s[k];
+      if (f.fresh === k) st = 'win'; else if (f.read === k) st = 'found'; else if (k === f.top - 1 && !f.bad && f.top > 0) st = k < f.top ? 'on' : st;
+      row.set(k, f.bad && f.cur === k ? 'bad' : st, txt);
+    }
+    pTop.at(f.top >= CAP ? row.cx(CAP - 1) + 40 : row.cx(f.top));
+    tx.a.textContent = 'top = ' + f.top + ',  size = ' + f.top;
+    tx.b.textContent = f.out.length ? 'returned: ' + f.out.join(', ') : '';
+  }
+  function parse(v) {
+    var toks = String(v.ops).trim().split(/\s+/).filter(Boolean), ops = [];
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i];
+      if (t === '-') ops.push({ push: false });
+      else if (/^\+-?\d+$/.test(t)) ops.push({ push: true, x: Number(t.slice(1)) });
+      else return { ok: false, error: 'Use +5 to push 5 and - to pop, separated by spaces.' };
+    }
+    if (!ops.length) return { ok: false, error: 'Enter at least one operation.' };
+    if (ops.length > 12) return { ok: false, error: 'Use at most 12 operations.' };
+    return { ok: true, input: { ops: ops } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'ops', label: 'push and pop', code: { java: JAVA, python: PY }, lineMap: MAP, frames: frames,
+      input: { fields: [{ id: 'ops', label: 'Operations', value: '+4 +1 +3 - +8 -', width: '17em' }], presets: [{ label: 'CLRS Figure 10.2', values: { ops: '+15 +6 +2 +9 +17 +3 -' } }, { label: 'Overflow', values: { ops: '+1 +2 +3 +4 +5 +6 +7' } }, { label: 'Underflow', values: { ops: '+1 - -' } }, { label: 'Last in, first out', values: { ops: '+1 +2 +3 - - -' } }], parse: parse },
+      summary: function () { return 'push and pop each touch one slot and one counter: O(1). The stack never looks below top.'; } }],
+    stage: { init: function (el) { svg = D.svg(el, 'Array stack'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { ops: function (ops) { return frames({ ops: ops }); } }, code: { ops: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>

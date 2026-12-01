@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arrays walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, CAP = 8;
+  var INS_JAVA = [
+    '// the first n of a.length slots are in use; returns the new n',
+    'static int insert(int[] a, int n, int i, int x) {',
+    '    if (n == a.length) throw new IllegalStateException("full");',
+    '    for (int k = n; k > i; k--) a[k] = a[k - 1];   // shift right, last item first',
+    '    a[i] = x;',
+    '    return n + 1;',
+    '}'
+  ];
+  var INS_PY = [
+    '# the first n of len(a) slots are in use; returns the new n',
+    'def insert(a, n, i, x):',
+    '    if n == len(a):',
+    '        raise ValueError("full")',
+    '    for k in range(n, i, -1):',
+    '        a[k] = a[k - 1]                 # shift right, last item first',
+    '    a[i] = x',
+    '    return n + 1'
+  ];
+  var DEL_JAVA = [
+    '// returns the new n',
+    'static int remove(int[] a, int n, int i) {',
+    '    for (int k = i; k < n - 1; k++) a[k] = a[k + 1];   // shift left, first item first',
+    '    a[n - 1] = 0;                                      // clear the freed slot',
+    '    return n - 1;',
+    '}'
+  ];
+  var DEL_PY = [
+    '# returns the new n',
+    'def remove(a, n, i):',
+    '    for k in range(i, n - 1):',
+    '        a[k] = a[k + 1]                 # shift left, first item first',
+    '    a[n - 1] = 0                        # clear the freed slot',
+    '    return n - 1'
+  ];
+  var ROW_JAVA = [
+    '// m holds a rows x cols matrix in row-major order: element (i, j) is m[i * cols + j]',
+    'static int sumByRows(int[] m, int rows, int cols) {',
+    '    int sum = 0;',
+    '    for (int i = 0; i < rows; i++)',
+    '        for (int j = 0; j < cols; j++)',
+    '            sum += m[i * cols + j];',
+    '    return sum;',
+    '}'
+  ];
+  var ROW_PY = [
+    '# m holds a rows x cols matrix in row-major order: element (i, j) is m[i * cols + j]',
+    'def sum_by_rows(m, rows, cols):',
+    '    total = 0',
+    '    for i in range(rows):',
+    '        for j in range(cols):',
+    '            total += m[i * cols + j]',
+    '    return total'
+  ];
+  var COL_JAVA = [
+    '// same matrix, same storage: only the loop order changes',
+    'static int sumByCols(int[] m, int rows, int cols) {',
+    '    int sum = 0;',
+    '    for (int j = 0; j < cols; j++)',
+    '        for (int i = 0; i < rows; i++)',
+    '            sum += m[i * cols + j];',
+    '    return sum;',
+    '}'
+  ];
+  var COL_PY = [
+    '# same matrix, same storage: only the loop order changes',
+    'def sum_by_cols(m, rows, cols):',
+    '    total = 0',
+    '    for j in range(cols):',
+    '        for i in range(rows):',
+    '            total += m[i * cols + j]',
+    '    return total'
+  ];
+  var MAPS = {
+    ins: { java: { CALL: 1, FULL: 2, SHIFT: 3, SET: 4, RET: 5 }, python: { CALL: 1, FULL: [2, 3], SHIFT: [4, 5], SET: 6, RET: 7 } },
+    del: { java: { CALL: 1, SHIFT: 2, CLEAR: 3, RET: 4 }, python: { CALL: 1, SHIFT: [2, 3], CLEAR: 4, RET: 5 } },
+    row: { java: { CALL: 1, INIT: 2, OUTER: 3, INNER: 4, ADD: 5, RET: 6 }, python: { CALL: 1, INIT: 2, OUTER: 3, INNER: 4, ADD: 5, RET: 6 } },
+    col: { java: { CALL: 1, INIT: 2, OUTER: 3, INNER: 4, ADD: 5, RET: 6 }, python: { CALL: 1, INIT: 2, OUTER: 3, INNER: 4, ADD: 5, RET: 6 } }
+  };
+
+  function pad(a) { var r = a.slice(); while (r.length < CAP) r.push(0); return r; }
+  function insFrames(inp) {
+    var a0 = inp.a, n = a0.length, i = inp.i, x = inp.x, a = pad(a0), used = a.map(function (_, k) { return k < n; }), F = [], moves = 0, k;
+    function P(lines, cap, o) { var f = { mode: 'arr', lines: lines, cap: cap, a: a.slice(), used: used.slice(), n: n, moves: moves }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['CALL'], 'insert(a, ' + n + ', ' + i + ', ' + x + '): put ' + x + ' at index ' + i + '. The array has ' + CAP + ' slots and ' + n + ' are in use.', { i: i });
+    if (n === CAP) { P(['FULL'], 'n equals a.length: there is no free slot, so insertion fails. A fixed-size array cannot grow.', { i: i, bad: true }); return F; }
+    P(['FULL'], 'n < a.length, so there is room for one more.', { i: i });
+    for (k = n; k > i; k--) {
+      a[k] = a[k - 1]; used[k] = true; moves++;
+      P(['SHIFT'], 'k = ' + k + ': copy a[' + (k - 1) + '] into a[' + k + ']. Working from the last item avoids overwriting one that has not moved yet.', { i: i, k: k, from: k - 1 });
+    }
+    if (n === i) P(['SHIFT'], 'i equals n, so there is nothing to shift: this is an append.', { i: i });
+    a[i] = x; used[i] = true;
+    P(['SET'], 'Write ' + x + ' into a[' + i + '].', { i: i, k: i, fresh: i });
+    n++;
+    P(['RET'], 'Return n = ' + n + '. ' + moves + ' item' + (moves === 1 ? ' was' : 's were') + ' moved, which is n - i = ' + (n - 1 - i) + '.', { i: i });
+    F[F.length - 1].done = true; F[F.length - 1].result = { a: a.slice(), n: n };
+    return F;
+  }
+  function delFrames(inp) {
+    var a0 = inp.a, n = a0.length, i = inp.i, a = pad(a0), used = a.map(function (_, k) { return k < n; }), F = [], moves = 0, k;
+    function P(lines, cap, o) { var f = { mode: 'arr', lines: lines, cap: cap, a: a.slice(), used: used.slice(), n: n, moves: moves }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['CALL'], 'remove(a, ' + n + ', ' + i + '): delete the item at index ' + i + ' (' + a[i] + ') and close the gap.', { i: i });
+    for (k = i; k < n - 1; k++) {
+      a[k] = a[k + 1]; moves++;
+      P(['SHIFT'], 'k = ' + k + ': copy a[' + (k + 1) + '] into a[' + k + ']. Working from the first item avoids overwriting one that has not moved yet.', { i: i, k: k, from: k + 1 });
+    }
+    if (i === n - 1) P(['SHIFT'], 'i is the last used index, so nothing needs to shift.', { i: i });
+    a[n - 1] = 0; used[n - 1] = false;
+    P(['CLEAR'], 'The last used slot still holds a stale copy, so clear it.', { i: i, k: n - 1 });
+    n--;
+    P(['RET'], 'Return n = ' + n + '. ' + moves + ' item' + (moves === 1 ? ' was' : 's were') + ' moved, which is n - 1 - i.', { i: i });
+    F[F.length - 1].done = true; F[F.length - 1].result = { a: a.slice(), n: n };
+    return F;
+  }
+  function sumFrames(inp, byRow) {
+    var r = inp.rows, c = inp.cols, N = r * c, F = [], sum = 0, last = null, jumps = 0, i, j, k;
+    function P(lines, cap, o) { var f = { mode: 'mat', lines: lines, cap: cap, rows: r, cols: c, sum: sum, jumps: jumps, last: last }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['CALL'], (byRow ? 'sumByRows' : 'sumByCols') + ': a ' + r + ' x ' + c + ' matrix stored row by row in one array of ' + N + ' slots. Element (i, j) is at index i * ' + c + ' + j.');
+    P(['INIT'], 'sum starts at 0.', {});
+    var outerN = byRow ? r : c, innerN = byRow ? c : r, o, q, visited = [];
+    for (o = 0; o < outerN; o++) {
+      P(['OUTER'], (byRow ? 'Row i = ' : 'Column j = ') + o + '.', { vi: byRow ? o : null, vj: byRow ? null : o, visited: visited.slice() });
+      for (q = 0; q < innerN; q++) {
+        i = byRow ? o : q; j = byRow ? q : o; k = i * c + j;
+        var d = last === null ? null : Math.abs(k - last);
+        if (d !== null && d > 1) jumps++;
+        sum += k + 1; visited.push(k);
+        P(['INNER', 'ADD'], 'Read (' + i + ', ' + j + ') = m[' + i + ' * ' + c + ' + ' + j + '] = m[' + k + '], value ' + (k + 1) + '. ' + (d === null ? 'First read.' : (d === 1 ? 'One slot from the last read: sequential.' : (d === 0 ? '' : 'A jump of ' + d + ' slots from the last read.'))), { vi: i, vj: j, k: k, visited: visited.slice() });
+        last = k;
+      }
+    }
+    P(['RET'], 'Return ' + sum + '. ' + (jumps === 0 ? 'Every read was in the next slot after the previous one.' : jumps + ' of the ' + (N - 1) + ' moves jumped over other slots.'), { visited: visited.slice() });
+    F[F.length - 1].done = true; F[F.length - 1].result = { sum: sum, jumps: jumps };
+    return F;
+  }
+
+  var svg, built = null, row, grid = [], ptrK, ptrI, tx = {};
+  function build(f) {
+    var key = f.mode === 'arr' ? 'arr' : 'mat' + f.rows + 'x' + f.cols; if (built === key) return; built = key;
+    var W = 760, blanks, k, r;
+    if (f.mode === 'arr') {
+      D.reset(svg, W, 250);
+      tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+      row = D.row(svg, { vals: Array(CAP).fill(''), y: 100, cw: 62, gap: 8, W: W, idx: true });
+      ptrK = D.ptr(svg, { label: 'k', y: 36 }); ptrI = D.ptr(svg, { label: 'i', y: 150, dir: 'up' });
+    } else {
+      var N = f.rows * f.cols, H = 100 + f.rows * 58 + 130;
+      D.reset(svg, W, H);
+      tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+      D.text(svg, 24, 62, 'matrix (row i, column j)', 'm', 'start');
+      grid = [];
+      for (r = 0; r < f.rows; r++) grid.push(D.row(svg, { vals: Array(f.cols).fill(''), y: 74 + r * 58, cw: 50, gap: 6, h: 48, W: W, x0: 24 }));
+      D.text(svg, 24, 100 + f.rows * 58 + 20, 'the same data in memory (one array)', 'm', 'start');
+      row = D.row(svg, { vals: Array(N).fill(''), y: 100 + f.rows * 58 + 30, cw: Math.min(56, Math.floor((W - 40) / N) - 6), gap: 6, h: 48, W: W, idx: true });
+    }
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; build(f); var k, r, c;
+    if (f.mode === 'arr') {
+      for (k = 0; k < CAP; k++) {
+        var st = 'base', t = f.used[k] ? f.a[k] : '';
+        if (f.fresh === k) st = 'win'; else if (f.k === k) st = 'on'; else if (f.from === k) st = 'found'; else if (!f.used[k]) st = 'dim';
+        row.set(k, f.bad && k === CAP - 1 ? 'bad' : st, t);
+      }
+      ptrK.at(f.k == null ? null : row.cx(f.k)); ptrI.at(f.i == null ? null : row.cx(f.i));
+      tx.a.textContent = 'n = ' + f.n; tx.b.textContent = 'items moved: ' + f.moves;
+    } else {
+      var seen = {}; (f.visited || []).forEach(function (q) { seen[q] = 1; });
+      for (r = 0; r < f.rows; r++) for (c = 0; c < f.cols; c++) {
+        k = r * f.cols + c; var s2 = f.k === k ? 'on' : (seen[k] ? 'win' : 'base');
+        grid[r].set(c, s2, k + 1);
+      }
+      for (k = 0; k < f.rows * f.cols; k++) row.set(k, f.k === k ? 'on' : (seen[k] ? 'win' : 'base'), k + 1);
+      tx.a.textContent = 'sum = ' + f.sum; tx.b.textContent = 'jumps over slots: ' + f.jumps;
+    }
+  }
+  function nums(s) { var a = String(s).split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number); return a.length && a.every(function (v) { return isFinite(v) && v === Math.floor(v); }) ? a : null; }
+  function parseIns(v) {
+    var a = nums(v.list), i = Number(v.i), x = Number(v.x);
+    if (!a) return { ok: false, error: 'Array: whole numbers separated by commas.' };
+    if (a.length > CAP) return { ok: false, error: 'The array has only ' + CAP + ' slots.' };
+    if (!isFinite(x) || x !== Math.floor(x) || String(v.x).trim() === '') return { ok: false, error: 'x must be a whole number.' };
+    if (!isFinite(i) || i !== Math.floor(i) || i < 0 || i > a.length || String(v.i).trim() === '') return { ok: false, error: 'i must be between 0 and ' + a.length + '.' };
+    return { ok: true, input: { a: a, i: i, x: x } };
+  }
+  function parseDel(v) {
+    var a = nums(v.list), i = Number(v.i);
+    if (!a) return { ok: false, error: 'Array: whole numbers separated by commas.' };
+    if (a.length > CAP) return { ok: false, error: 'The array has only ' + CAP + ' slots.' };
+    if (!isFinite(i) || i !== Math.floor(i) || i < 0 || i >= a.length || String(v.i).trim() === '') return { ok: false, error: 'i must be between 0 and ' + (a.length - 1) + '.' };
+    return { ok: true, input: { a: a, i: i } };
+  }
+  function parseMat(v) {
+    var r = Number(v.rows), c = Number(v.cols);
+    if (![r, c].every(function (q) { return isFinite(q) && q === Math.floor(q) && q >= 1; })) return { ok: false, error: 'rows and cols must be whole numbers of at least 1.' };
+    if (r > 3 || c > 4) return { ok: false, error: 'Use at most 3 rows and 4 columns.' };
+    return { ok: true, input: { rows: r, cols: c } };
+  }
+  var L = { id: 'list', label: 'Array', value: '7, 9, 4, 3, 8', width: '11em' };
+  var matInput = { fields: [{ id: 'rows', label: 'rows', value: '3', width: '3em' }, { id: 'cols', label: 'cols', value: '4', width: '3em' }], presets: [{ label: '3 x 4', values: { rows: '3', cols: '4' } }, { label: '2 x 3', values: { rows: '2', cols: '3' } }, { label: '1 x 4', values: { rows: '1', cols: '4' } }], parse: parseMat };
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'ins', label: 'insert', code: { java: INS_JAVA, python: INS_PY }, lineMap: MAPS.ins, frames: insFrames,
+        input: { fields: [L, { id: 'i', label: 'i', value: '1', width: '3em' }, { id: 'x', label: 'x', value: '6', width: '3em' }], presets: [{ label: 'Front: insert(0, 6)', values: { list: '7, 9, 4, 3, 8', i: '0', x: '6' } }, { label: 'Middle: insert(2, 6)', values: { list: '7, 9, 4, 3, 8', i: '2', x: '6' } }, { label: 'End: insert(5, 6)', values: { list: '7, 9, 4, 3, 8', i: '5', x: '6' } }, { label: 'Full array', values: { list: '1, 2, 3, 4, 5, 6, 7, 8', i: '0', x: '6' } }], parse: parseIns },
+        summary: function (i) { return 'Inserting at index ' + i.i + ' of ' + i.a.length + ' moves ' + (i.a.length - i.i) + ' item' + (i.a.length - i.i === 1 ? '' : 's') + ': the cost is n - i, so the front is the worst case.'; } },
+      { id: 'del', label: 'remove', code: { java: DEL_JAVA, python: DEL_PY }, lineMap: MAPS.del, frames: delFrames,
+        input: { fields: [L, { id: 'i', label: 'i', value: '1', width: '3em' }], presets: [{ label: 'Front: remove(0)', values: { list: '7, 9, 4, 3, 8', i: '0' } }, { label: 'Middle: remove(2)', values: { list: '7, 9, 4, 3, 8', i: '2' } }, { label: 'End: remove(4)', values: { list: '7, 9, 4, 3, 8', i: '4' } }], parse: parseDel },
+        summary: function (i) { return 'Removing index ' + i.i + ' of ' + i.a.length + ' moves ' + (i.a.length - 1 - i.i) + ' item' + (i.a.length - 1 - i.i === 1 ? '' : 's') + '. The last item is free to remove.'; } },
+      { id: 'row', label: 'sum by rows', code: { java: ROW_JAVA, python: ROW_PY }, lineMap: MAPS.row, frames: function (i) { return sumFrames(i, true); }, input: matInput, summary: function () { return 'Visiting in storage order reads neighbouring slots one after another, which is what caches and prefetchers are built for.'; } },
+      { id: 'col', label: 'sum by columns', code: { java: COL_JAVA, python: COL_PY }, lineMap: MAPS.col, frames: function (i) { return sumFrames(i, false); }, input: matInput, summary: function () { return 'Same loops, same answer, same O(rows x cols) count. But each step jumps a whole row ahead, so the access pattern is the opposite of how the data is stored.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Array'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { ins: function (a, i, x) { return insFrames({ a: a, i: i, x: x }); }, del: function (a, i) { return delFrames({ a: a, i: i }); }, row: function (r, c) { return sumFrames({ rows: r, cols: c }, true); }, col: function (r, c) { return sumFrames({ rows: r, cols: c }, false); } },
+    code: { ins: { java: INS_JAVA, python: INS_PY }, del: { java: DEL_JAVA, python: DEL_PY }, row: { java: ROW_JAVA, python: ROW_PY }, col: { java: COL_JAVA, python: COL_PY } } };
+
+})();
+</script>
+</body>
+</html>

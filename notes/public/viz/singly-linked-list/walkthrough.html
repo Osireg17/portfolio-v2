@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Singly linked list walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var ADD_JAVA = [
+    '// methods of SinglyLinkedList (fields: head, tail, size)',
+    'void addFirst(int x) {',
+    '    head = new Node(x, head);',
+    '    if (tail == null) tail = head;',
+    '    size++;',
+    '}',
+    '',
+    'void addLast(int x) {',
+    '    Node node = new Node(x, null);',
+    '    if (tail == null) head = node;',
+    '    else tail.next = node;',
+    '    tail = node;',
+    '    size++;',
+    '}',
+    '',
+    'void add(int i, int x) {            // 0 <= i <= size',
+    '    if (i == 0) { addFirst(x); return; }',
+    '    if (i == size) { addLast(x); return; }',
+    '    Node pred = head;',
+    '    for (int k = 0; k < i - 1; k++) pred = pred.next;',
+    '    pred.next = new Node(x, pred.next);',
+    '    size++;',
+    '}'
+  ];
+  var ADD_PY = [
+    '# methods of SinglyLinkedList (fields: head, tail, size)',
+    'def add_first(self, x):',
+    '    self.head = Node(x, self.head)',
+    '    if self.tail is None:',
+    '        self.tail = self.head',
+    '    self.size += 1',
+    '',
+    'def add_last(self, x):',
+    '    node = Node(x)',
+    '    if self.tail is None:',
+    '        self.head = node',
+    '    else:',
+    '        self.tail.next = node',
+    '    self.tail = node',
+    '    self.size += 1',
+    '',
+    'def add(self, i, x):            # 0 <= i <= size',
+    '    if i == 0:',
+    '        self.add_first(x)',
+    '        return',
+    '    if i == self.size:',
+    '        self.add_last(x)',
+    '        return',
+    '    pred = self.head',
+    '    for _ in range(i - 1):',
+    '        pred = pred.next',
+    '    pred.next = Node(x, pred.next)',
+    '    self.size += 1'
+  ];
+  var REM_JAVA = [
+    '// methods of SinglyLinkedList (fields: head, tail, size)',
+    'int removeFirst() {',
+    '    int x = head.item;',
+    '    head = head.next;',
+    '    if (head == null) tail = null;',
+    '    size--;',
+    '    return x;',
+    '}',
+    '',
+    'int remove(int i) {                 // 0 <= i < size',
+    '    if (i == 0) return removeFirst();',
+    '    Node pred = head;',
+    '    for (int k = 0; k < i - 1; k++) pred = pred.next;',
+    '    Node target = pred.next;',
+    '    pred.next = target.next;',
+    '    if (target == tail) tail = pred;',
+    '    size--;',
+    '    return target.item;',
+    '}'
+  ];
+  var REM_PY = [
+    '# methods of SinglyLinkedList (fields: head, tail, size)',
+    'def remove_first(self):',
+    '    x = self.head.item',
+    '    self.head = self.head.next',
+    '    if self.head is None:',
+    '        self.tail = None',
+    '    self.size -= 1',
+    '    return x',
+    '',
+    'def remove(self, i):            # 0 <= i < size',
+    '    if i == 0:',
+    '        return self.remove_first()',
+    '    pred = self.head',
+    '    for _ in range(i - 1):',
+    '        pred = pred.next',
+    '    target = pred.next',
+    '    pred.next = target.next',
+    '    if target is self.tail:',
+    '        self.tail = pred',
+    '    self.size -= 1',
+    '    return target.item'
+  ];
+  var FIND_JAVA = [
+    '// method of SinglyLinkedList',
+    'int indexOf(int x) {',
+    '    int i = 0;',
+    '    for (Node n = head; n != null; n = n.next, i++) {',
+    '        if (n.item == x) return i;',
+    '    }',
+    '    return -1;',
+    '}'
+  ];
+  var FIND_PY = [
+    '# method of SinglyLinkedList',
+    'def index_of(self, x):',
+    '    i, n = 0, self.head',
+    '    while n is not None:',
+    '        if n.item == x:',
+    '            return i',
+    '        n = n.next',
+    '        i += 1',
+    '    return -1'
+  ];
+  function ix(code, snippet, nth) { var c = 0; for (var r = 0; r < code.length; r++) if (code[r].indexOf(snippet) >= 0 && c++ === (nth || 0)) return r; throw new Error('no line: ' + snippet); }
+  var MAPS = {
+    add: {
+      java: { CALL: ix(ADD_JAVA, 'void add('), IF0: ix(ADD_JAVA, 'i == 0'), IFN: ix(ADD_JAVA, 'i == size'), AF_NEW: ix(ADD_JAVA, 'head = new Node'), AF_TAIL: ix(ADD_JAVA, 'tail == null) tail = head'), AF_SIZE: ix(ADD_JAVA, 'size++', 0),
+        AL_NEW: ix(ADD_JAVA, 'Node node'), AL_HEAD: ix(ADD_JAVA, 'head = node'), AL_NEXT: ix(ADD_JAVA, 'tail.next = node'), AL_TAIL: ix(ADD_JAVA, 'tail = node'), AL_SIZE: ix(ADD_JAVA, 'size++', 1),
+        PINIT: ix(ADD_JAVA, 'Node pred = head'), PLOOP: ix(ADD_JAVA, 'for (int k'), LINK: ix(ADD_JAVA, 'pred.next = new Node'), SIZE: ix(ADD_JAVA, 'size++', 2) },
+      python: { CALL: ix(ADD_PY, 'def add(self'), IF0: ix(ADD_PY, 'if i == 0'), IFN: ix(ADD_PY, 'if i == self.size'), AF_NEW: ix(ADD_PY, 'self.head = Node'), AF_TAIL: [ix(ADD_PY, 'if self.tail is None', 0), ix(ADD_PY, 'self.tail = self.head')], AF_SIZE: ix(ADD_PY, 'self.size += 1', 0),
+        AL_NEW: ix(ADD_PY, 'node = Node'), AL_HEAD: [ix(ADD_PY, 'if self.tail is None', 1), ix(ADD_PY, 'self.head = node')], AL_NEXT: [ix(ADD_PY, 'else:', 0), ix(ADD_PY, 'self.tail.next = node')], AL_TAIL: ix(ADD_PY, 'self.tail = node'), AL_SIZE: ix(ADD_PY, 'self.size += 1', 1),
+        PINIT: ix(ADD_PY, 'pred = self.head'), PLOOP: [ix(ADD_PY, 'for _ in range'), ix(ADD_PY, 'pred = pred.next')], LINK: ix(ADD_PY, 'pred.next = Node'), SIZE: ix(ADD_PY, 'self.size += 1', 2) }
+    },
+    rem: {
+      java: { RF_SAVE: ix(REM_JAVA, 'int x = head.item'), RF_HEAD: ix(REM_JAVA, 'head = head.next'), RF_TAIL: ix(REM_JAVA, 'head == null'), RF_SIZE: ix(REM_JAVA, 'size--', 0), RF_RET: ix(REM_JAVA, 'return x'),
+        CALL: ix(REM_JAVA, 'int remove(int'), IF0: ix(REM_JAVA, 'i == 0'), PINIT: ix(REM_JAVA, 'Node pred = head'), PLOOP: ix(REM_JAVA, 'for (int k'), TARGET: ix(REM_JAVA, 'Node target'), UNLINK: ix(REM_JAVA, 'pred.next = target.next'), TAILFIX: ix(REM_JAVA, 'target == tail'), SIZE: ix(REM_JAVA, 'size--', 1), RET: ix(REM_JAVA, 'return target.item') },
+      python: { RF_SAVE: ix(REM_PY, 'x = self.head.item'), RF_HEAD: ix(REM_PY, 'self.head = self.head.next'), RF_TAIL: [ix(REM_PY, 'if self.head is None'), ix(REM_PY, 'self.tail = None')], RF_SIZE: ix(REM_PY, 'self.size -= 1', 0), RF_RET: ix(REM_PY, 'return x'),
+        CALL: ix(REM_PY, 'def remove(self, i)'), IF0: [ix(REM_PY, 'if i == 0'), ix(REM_PY, 'return self.remove_first()')], PINIT: ix(REM_PY, 'pred = self.head'), PLOOP: [ix(REM_PY, 'for _ in range'), ix(REM_PY, 'pred = pred.next')], TARGET: ix(REM_PY, 'target = pred.next'), UNLINK: ix(REM_PY, 'pred.next = target.next'), TAILFIX: [ix(REM_PY, 'if target is self.tail'), ix(REM_PY, 'self.tail = pred')], SIZE: ix(REM_PY, 'self.size -= 1', 1), RET: ix(REM_PY, 'return target.item') }
+    },
+    find: {
+      java: { CALL: ix(FIND_JAVA, 'int indexOf'), INIT: [ix(FIND_JAVA, 'int i = 0'), ix(FIND_JAVA, 'for (Node n')], LOOP: ix(FIND_JAVA, 'for (Node n'), CMP: ix(FIND_JAVA, 'if (n.item == x)'), FOUND: ix(FIND_JAVA, 'if (n.item == x)'), ADV: ix(FIND_JAVA, 'for (Node n'), NONE: ix(FIND_JAVA, 'return -1') },
+      python: { CALL: ix(FIND_PY, 'def index_of'), INIT: ix(FIND_PY, 'i, n = 0'), LOOP: ix(FIND_PY, 'while n'), CMP: ix(FIND_PY, 'if n.item == x'), FOUND: ix(FIND_PY, 'return i'), ADV: [ix(FIND_PY, 'n = n.next'), ix(FIND_PY, 'i += 1')], NONE: ix(FIND_PY, 'return -1') }
+    }
+  };
+
+  // ---- frame generators: slot k holds a value, NUL (= slot count) is the null terminator ----
+  function mkState(vals, presentMask, order) {
+    var m = vals.length, NUL = m, nx = [], k;
+    for (k = 0; k < m; k++) nx[k] = NUL;
+    for (k = 0; k + 1 < order.length; k++) nx[order[k]] = order[k + 1];
+    return { vals: vals, m: m, NUL: NUL, pres: presentMask.slice(), rem: vals.map(function () { return false; }), nx: nx, head: order.length ? order[0] : NUL, tail: order.length ? order[order.length - 1] : NUL, size: order.length, steps: 0 };
+  }
+  function chain(st) { var out = [], k = st.head, guard = 0; while (k !== st.NUL && guard++ < 50) { out.push(st.vals[k]); k = st.nx[k]; } return out; }
+  function snap(st, lines, cap, o) {
+    var f = { lines: lines, cap: cap, m: st.m, vals: st.vals, pres: st.pres.slice(), rem: st.rem.slice(), nx: st.nx.slice(), head: st.head, tail: st.tail, size: st.size, steps: st.steps };
+    for (var k in o) f[k] = o[k];
+    return f;
+  }
+  function nm(st, k) { return k === st.NUL ? 'null' : String(st.vals[k]); }
+  function finish(F, st, ret) {
+    var l = F[F.length - 1]; l.done = true;
+    l.result = { list: chain(st), size: st.size, tail: st.tail === st.NUL ? null : st.vals[st.tail], ret: ret };
+  }
+
+  function addFrames(inp) {
+    var a = inp.a, i = inp.i, x = inp.x, n = a.length, F = [], k;
+    var vals = a.slice(0, i).concat([x], a.slice(i)), order = [];
+    for (k = 0; k <= n; k++) if (k !== i) order.push(k);
+    var st = mkState(vals, vals.map(function (_, q) { return q !== i; }), order);
+    function P(lines, cap, o) { F.push(snap(st, lines, cap, o || {})); }
+    P(['CALL'], 'add(' + i + ', ' + x + ') on a list with ' + n + ' node' + (n === 1 ? '' : 's') + '. The new node will land at position ' + i + '.');
+    P(['IF0'], i === 0 ? 'i is 0, so there is no node before the new one: this is a head insertion, handled by addFirst.' : 'i is not 0, so this is not a head insertion.');
+    if (i === 0) {
+      st.pres[i] = true; st.nx[i] = st.head;
+      P(['AF_NEW'], 'Create the new node ' + x + ' with next = the old head (' + nm(st, st.nx[i]) + '). Nothing points at it yet, so the list is unchanged.', { nw: i, hot: i });
+      st.head = i;
+      P(['AF_NEW'], 'head now points at the new node. It is the first node.', { nw: i });
+      if (n === 0) { st.tail = i; P(['AF_TAIL'], 'The list was empty, so the new node is also the tail.', { nw: i }); }
+      else P(['AF_TAIL'], 'The list was not empty, so tail does not change.', { nw: i });
+      st.size++;
+      P(['AF_SIZE'], 'size is now ' + st.size + '.', { nw: i });
+    } else if (i === n) {
+      P(['IFN'], 'i equals size, so the new node goes after the current tail: this is addLast.');
+      st.pres[i] = true; st.nx[i] = st.NUL;
+      P(['AL_NEW'], 'Create the new node ' + x + ' with next = null. It is not linked in yet.', { nw: i });
+      var oldTail = st.tail;
+      st.nx[oldTail] = i;
+      P(['AL_NEXT'], 'tail is ' + vals[oldTail] + ', so tail.next = the new node. This is one write, with no walk, because we keep a tail reference.', { nw: i, hot: oldTail });
+      st.tail = i;
+      P(['AL_TAIL'], 'tail now points at the new node.', { nw: i });
+      st.size++;
+      P(['AL_SIZE'], 'size is now ' + st.size + '.', { nw: i });
+    } else {
+      P(['IFN'], 'i is not equal to size either, so the new node goes in the middle. We need the node at position ' + (i - 1) + ' (its predecessor).');
+      var pred = st.head;
+      P(['PINIT'], 'Start pred at the head (' + nm(st, pred) + '). We need to move it ' + (i - 1) + ' step' + (i - 1 === 1 ? '' : 's') + '.', { pred: pred });
+      for (k = 0; k < i - 1; k++) {
+        pred = st.nx[pred]; st.steps++;
+        P(['PLOOP'], 'Follow one link: pred is now ' + nm(st, pred) + ' (link ' + st.steps + ').', { pred: pred });
+      }
+      st.pres[i] = true; st.nx[i] = st.nx[pred];
+      P(['LINK'], 'First build the new node ' + x + ' with next = pred.next (' + nm(st, st.nx[i]) + '). The rest of the list is now reachable from it, so nothing can be lost.', { pred: pred, nw: i, hot: i });
+      st.nx[pred] = i;
+      P(['LINK'], 'Then point pred.next at the new node. That one write splices it in; no other node moved.', { pred: pred, nw: i, hot: pred });
+      st.size++;
+      P(['SIZE'], 'size is now ' + st.size + '.', { pred: pred, nw: i });
+    }
+    finish(F, st, null);
+    F[F.length - 1].cap += ' Done: the list is ' + (chain(st).join(', ')) + '.';
+    return F;
+  }
+
+  function remFrames(inp) {
+    var a = inp.a, i = inp.i, n = a.length, F = [], k;
+    var order = []; for (k = 0; k < n; k++) order.push(k);
+    var st = mkState(a.slice(), a.map(function () { return true; }), order);
+    function P(lines, cap, o) { F.push(snap(st, lines, cap, o || {})); }
+    var ret;
+    P(['CALL'], 'remove(' + i + ') on a list with ' + n + ' node' + (n === 1 ? '' : 's') + '.');
+    P(['IF0'], i === 0 ? 'i is 0: the node to remove is the head, so call removeFirst.' : 'i is not 0, so the node has a predecessor. We must find it, because only the predecessor points at the target.');
+    if (i === 0) {
+      var h = st.head; ret = st.vals[h];
+      P(['RF_SAVE'], 'Save the head item (' + ret + ') so we can return it.', { tgt: h });
+      st.head = st.nx[h]; st.rem[h] = true;
+      P(['RF_HEAD'], 'head moves to the second node (' + nm(st, st.head) + '). The old head is unreachable now.', { tgt: h });
+      if (st.head === st.NUL) { st.tail = st.NUL; P(['RF_TAIL'], 'head is null, so the list is empty. tail must be cleared too, or it would keep pointing at a removed node.', { tgt: h }); }
+      else P(['RF_TAIL'], 'The list still has nodes, so tail does not change.', { tgt: h });
+      st.size--;
+      P(['RF_SIZE'], 'size is now ' + st.size + '.', { tgt: h });
+      P(['RF_RET'], 'Return ' + ret + '.', { tgt: h });
+    } else {
+      var pred = st.head;
+      P(['PINIT'], 'Start pred at the head (' + nm(st, pred) + '). We need to move it ' + (i - 1) + ' step' + (i - 1 === 1 ? '' : 's') + '.', { pred: pred });
+      for (k = 0; k < i - 1; k++) {
+        pred = st.nx[pred]; st.steps++;
+        P(['PLOOP'], 'Follow one link: pred is now ' + nm(st, pred) + ' (link ' + st.steps + ').', { pred: pred });
+      }
+      var tg = st.nx[pred]; ret = st.vals[tg];
+      P(['TARGET'], 'target = pred.next, the node to remove (' + ret + ').', { pred: pred, tgt: tg });
+      st.nx[pred] = st.nx[tg]; st.rem[tg] = true;
+      P(['UNLINK'], 'Point pred.next at target.next (' + nm(st, st.nx[pred]) + '). The target is bypassed and nothing refers to it any more.', { pred: pred, tgt: tg, hot: pred });
+      if (tg === st.tail) { st.tail = pred; P(['TAILFIX'], 'The target was the tail, so tail must move back to pred. Without this, tail would still point at a removed node.', { pred: pred, tgt: tg }); }
+      else P(['TAILFIX'], 'The target was not the tail, so tail is unchanged.', { pred: pred, tgt: tg });
+      st.size--;
+      P(['SIZE'], 'size is now ' + st.size + '.', { pred: pred, tgt: tg });
+      P(['RET'], 'Return ' + ret + '.', { pred: pred, tgt: tg });
+    }
+    finish(F, st, ret);
+    F[F.length - 1].cap += ' The list is now ' + (chain(st).length ? chain(st).join(', ') : 'empty') + '.';
+    return F;
+  }
+
+  function findFrames(inp) {
+    var a = inp.a, x = inp.x, n = a.length, F = [], k;
+    var order = []; for (k = 0; k < n; k++) order.push(k);
+    var st = mkState(a.slice(), a.map(function () { return true; }), order);
+    function P(lines, cap, o) { F.push(snap(st, lines, cap, o || {})); }
+    P(['CALL'], 'indexOf(' + x + ') walks the list from the head. There is no shortcut, because only next pointers tell us where the next node is.');
+    P(['INIT'], 'i = 0 and n starts at the head.', { cur: st.head });
+    var cur = st.head, idx = 0, ret = -1;
+    while (true) {
+      if (cur === st.NUL) { P(['LOOP'], 'n is null: we ran off the end without a match.', { cur: cur }); break; }
+      P(['LOOP'], 'n is a real node (' + st.vals[cur] + '), so keep going.', { cur: cur });
+      var eq = st.vals[cur] === x;
+      P(['CMP'], 'Compare ' + st.vals[cur] + ' with ' + x + ': ' + (eq ? 'equal.' : 'not equal.'), { cur: cur, hit: eq ? cur : null });
+      if (eq) { ret = idx; P(['FOUND'], 'Found. Return i = ' + idx + ' after following ' + st.steps + ' link' + (st.steps === 1 ? '' : 's') + '.', { cur: cur, hit: cur }); break; }
+      cur = st.nx[cur]; idx++; st.steps++;
+      P(['ADV'], 'Advance: n = n.next and i = ' + idx + ' (link ' + st.steps + ').', { cur: cur });
+    }
+    if (ret < 0) P(['NONE'], 'Return -1. An unsuccessful search touches every node: ' + n + ' compar' + (n === 1 ? 'ison' : 'isons') + '.', { cur: st.NUL });
+    finish(F, st, ret);
+    return F;
+  }
+
+  // ---- stage ----
+  var svg, built = null, ll, pPred, pCur, pHead, pTail, tx = {};
+  function build(m) {
+    if (built === m) return; built = m;
+    var W = Math.max(700, (m + 1) * 104 + 40), slots = [];
+    for (var k = 0; k < m; k++) slots.push({ t: '', kind: 'node' });
+    slots.push({ t: 'null', kind: 'null' });
+    D.reset(svg, W, 330);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    ll = D.linked(svg, { slots: slots, y: 150, W: W, cw: 56, gap: Math.min(52, Math.max(30, (W - 60 - slots.length * 56) / (slots.length - 1))) });
+    pPred = D.ptr(svg, { label: 'pred', y: 66 }); pCur = D.ptr(svg, { label: 'cur', y: 66 });
+    pHead = D.ptr(svg, { label: 'head', y: 210, dir: 'up' }); pTail = D.ptr(svg, { label: 'tail', y: 210, dir: 'up' });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; build(f.m); var NUL = f.m, k;
+    // the node value text is part of the slot, so update it here
+    for (k = 0; k < f.m; k++) {
+      var st = 'base';
+      if (!f.pres[k]) st = 'gone';
+      else if (f.rem[k]) st = f.tgt === k ? 'bad' : 'dim';
+      else if (f.hit === k) st = 'found';
+      else if (f.nw === k) st = 'win';
+      else if (f.pred === k || f.cur === k || f.tgt === k) st = 'on';
+      ll.set(k, st, f.vals[k]);
+    }
+    var links = [];
+    for (k = 0; k < f.m; k++) if (f.pres[k] && !f.rem[k]) links.push({ from: k, to: f.nx[k], cls: f.hot === k ? 'hot' : '' });
+    ll.draw(links);
+    var cx = ll.cx;
+    pPred.at(f.pred == null ? null : cx(f.pred), f.tgt != null && f.tgt === f.pred ? -20 : 0);
+    var cu = f.cur != null ? f.cur : (f.tgt != null ? f.tgt : null);
+    pCur.label(f.tgt != null ? 'target' : 'n');
+    pCur.at(cu == null ? null : cx(cu));
+    pHead.at(cx(f.head), f.head === f.tail ? -26 : 0); pTail.at(cx(f.tail), f.head === f.tail ? 26 : 0);
+    tx.a.textContent = 'size = ' + f.size;
+    tx.b.textContent = 'links followed: ' + f.steps;
+  }
+  function nums(s, allowEmpty) {
+    var a = String(s).split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number);
+    if ((!a.length && !allowEmpty) || a.some(function (v) { return !isFinite(v) || v !== Math.floor(v); })) return null;
+    return a;
+  }
+  function inp(fields, presets, parse) { return { fields: fields, presets: presets, parse: parse }; }
+  var LIST = { id: 'list', label: 'List', value: '7, 9, 4, 3', width: '11em' };
+  function parseAdd(v) {
+    var a = nums(v.list, true), i = Number(v.i), x = Number(v.x);
+    if (!a) return { ok: false, error: 'List: whole numbers separated by commas (or leave it empty).' };
+    if (a.length > 6) return { ok: false, error: 'Use at most 6 nodes.' };
+    if (!isFinite(x) || x !== Math.floor(x) || String(v.x).trim() === '') return { ok: false, error: 'x must be a whole number.' };
+    if (!isFinite(i) || i !== Math.floor(i) || i < 0 || i > a.length || String(v.i).trim() === '') return { ok: false, error: 'i must be between 0 and ' + a.length + ' (the list size).' };
+    return { ok: true, input: { a: a, i: i, x: x } };
+  }
+  function parseRem(v) {
+    var a = nums(v.list, false), i = Number(v.i);
+    if (!a) return { ok: false, error: 'List: whole numbers separated by commas.' };
+    if (a.length > 6) return { ok: false, error: 'Use at most 6 nodes.' };
+    if (!isFinite(i) || i !== Math.floor(i) || i < 0 || i >= a.length || String(v.i).trim() === '') return { ok: false, error: 'i must be between 0 and ' + (a.length - 1) + '.' };
+    return { ok: true, input: { a: a, i: i } };
+  }
+  function parseFind(v) {
+    var a = nums(v.list, false), x = Number(v.x);
+    if (!a) return { ok: false, error: 'List: whole numbers separated by commas.' };
+    if (a.length > 6) return { ok: false, error: 'Use at most 6 nodes.' };
+    if (!isFinite(x) || x !== Math.floor(x) || String(v.x).trim() === '') return { ok: false, error: 'x must be a whole number.' };
+    return { ok: true, input: { a: a, x: x } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'add', label: 'add(i, x)', code: { java: ADD_JAVA, python: ADD_PY }, lineMap: MAPS.add, frames: addFrames,
+        input: inp([LIST, { id: 'i', label: 'i', value: '2', width: '3em' }, { id: 'x', label: 'x', value: '6', width: '3em' }],
+          [{ label: 'Middle: add(2, 6)', values: { list: '7, 9, 4, 3', i: '2', x: '6' } }, { label: 'Front: add(0, 6)', values: { list: '7, 9, 4, 3', i: '0', x: '6' } }, { label: 'End: add(4, 6)', values: { list: '7, 9, 4, 3', i: '4', x: '6' } }, { label: 'Empty list', values: { list: '', i: '0', x: '5' } }], parseAdd),
+        summary: function (i) { return i.i === 0 || i.i === i.a.length ? 'This position is next to the head or tail, so no walk is needed: O(1).' : 'Reaching the predecessor follows ' + (i.i - 1) + (i.i === 2 ? ' link' : ' links') + ', then the splice is O(1): O(i) overall.'; } },
+      { id: 'rem', label: 'remove(i)', code: { java: REM_JAVA, python: REM_PY }, lineMap: MAPS.rem, frames: remFrames,
+        input: inp([LIST, { id: 'i', label: 'i', value: '2', width: '3em' }],
+          [{ label: 'Middle: remove(2)', values: { list: '7, 9, 4, 3', i: '2' } }, { label: 'Front: remove(0)', values: { list: '7, 9, 4, 3', i: '0' } }, { label: 'Tail: remove(3)', values: { list: '7, 9, 4, 3', i: '3' } }, { label: 'Only node', values: { list: '5', i: '0' } }], parseRem),
+        summary: function (i) { return i.i === 0 ? 'Removing the head is O(1): only head changes.' : 'Finding the predecessor follows ' + (i.i - 1) + (i.i === 2 ? ' link' : ' links') + ', so removing at index ' + i.i + ' is O(i). Removing the last node always costs O(n), even with a tail reference.'; } },
+      { id: 'find', label: 'indexOf(x)', code: { java: FIND_JAVA, python: FIND_PY }, lineMap: MAPS.find, frames: findFrames,
+        input: inp([LIST, { id: 'x', label: 'x', value: '4', width: '3em' }],
+          [{ label: 'Found: 4', values: { list: '7, 9, 4, 3', x: '4' } }, { label: 'Head: 7', values: { list: '7, 9, 4, 3', x: '7' } }, { label: 'Missing: 8', values: { list: '7, 9, 4, 3', x: '8' } }], parseFind),
+        summary: function () { return 'A search compares nodes one by one: O(n) worst case, with no binary search possible.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Singly linked list'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { add: function (a, i, x) { return addFrames({ a: a, i: i, x: x }); }, rem: function (a, i) { return remFrames({ a: a, i: i }); }, find: function (a, x) { return findFrames({ a: a, x: x }); } }, code: { add: { java: ADD_JAVA, python: ADD_PY }, rem: { java: REM_JAVA, python: REM_PY }, find: { java: FIND_JAVA, python: FIND_PY } } };
+
+})();
+</script>
+</body>
+</html>
