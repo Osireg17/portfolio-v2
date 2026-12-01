@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>monotonic-deque walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static int[] maxWindow(int[] a, int k) {',
+    '    int[] out = new int[a.length - k + 1];',
+    '    Deque<Integer> q = new ArrayDeque<>();',
+    '    for (int i = 0; i < a.length; i++) {',
+    '        while (!q.isEmpty() && q.peekFirst() <= i - k) q.pollFirst();',
+    '        while (!q.isEmpty() && a[q.peekLast()] <= a[i]) q.pollLast();',
+    '        q.offerLast(i);',
+    '        if (i >= k - 1) out[i - k + 1] = a[q.peekFirst()];',
+    '    }',
+    '    return out;',
+    '}'
+  ];
+  var PY = [
+    'from collections import deque',
+    '',
+    'def max_window(a, k):',
+    '    out = []',
+    '    q = deque()',
+    '    for i, x in enumerate(a):',
+    '        while q and q[0] <= i - k:',
+    '            q.popleft()',
+    '        while q and a[q[-1]] <= x:',
+    '            q.pop()',
+    '        q.append(i)',
+    '        if i >= k - 1:',
+    '            out.append(a[q[0]])',
+    '    return out'
+  ];
+  var MAP = { java: { INIT: [1, 2], FOR: 3, EXPIRE: 4, DOM: 5, PUSH: 6, REC: 7, RET: 9 }, python: { INIT: [3, 4], FOR: 5, EXPIRE: [6, 7], DOM: [8, 9], PUSH: 10, REC: [11, 12], RET: 13 } };
+
+  function frames(a, k) {
+    var F = [], n = a.length, q = [], out = [];
+    function push(o) { o.n = n; o.k = k; o.q = q.slice(); o.out = out.slice(); F.push(o); }
+    push({ lines: ['INIT'], i: null, wl: -1, wr: -2, cap: 'The deque holds indices, front to back, with values in decreasing order. The front is always the window maximum.' });
+    for (var i = 0; i < n; i++) {
+      var wl = Math.max(0, i - k + 1);
+      push({ lines: ['FOR'], i: i, wl: wl, wr: i, cap: 'i = ' + i + ': the window is now a[' + wl + '..' + i + '] and the new value is ' + a[i] + '.' });
+      if (q.length && q[0] <= i - k) {
+        var gone = q[0];
+        push({ lines: ['EXPIRE'], i: i, wl: wl, wr: i, hot: gone, cap: 'Index ' + gone + ' has slid out of the window, so remove it from the front.' });
+        q.shift();
+        push({ lines: ['EXPIRE'], i: i, wl: wl, wr: i, cap: 'Front removed.' });
+      }
+      while (q.length && a[q[q.length - 1]] <= a[i]) {
+        var d = q[q.length - 1];
+        push({ lines: ['DOM'], i: i, wl: wl, wr: i, hot: d, cap: a[d] + ' (index ' + d + ') is <= ' + a[i] + ' and older, so it can never be the maximum again. Remove it from the back.' });
+        q.pop();
+        push({ lines: ['DOM'], i: i, wl: wl, wr: i, cap: 'Back removed.' });
+      }
+      q.push(i);
+      push({ lines: ['PUSH'], i: i, wl: wl, wr: i, fresh: i, cap: 'Add index ' + i + ' at the back.' });
+      if (i >= k - 1) {
+        out.push(a[q[0]]);
+        push({ lines: ['REC'], i: i, wl: wl, wr: i, rec: out.length - 1, cap: 'The window is full. Its maximum is the front value, ' + a[q[0]] + '.' });
+      }
+    }
+    push({ lines: ['RET'], i: null, wl: -1, wr: -2, done: true, result: out.slice(), cap: 'Done. Window maxima: [' + out.join(', ') + '].' });
+    return F;
+  }
+
+  var svg, built = null, row, ptr, win, dq, orow, W = 760, tx = {};
+  function build(a, k) {
+    var key = a.join('|') + k; if (built === key) return; built = key;
+    var n = a.length, cw = 52, gap = 6, m = Math.max(1, n - k + 1);
+    W = Math.max(700, n * (cw + gap) + 60);
+    D.reset(svg, W, 356);
+    row = D.row(svg, { vals: a, y: 86, cw: cw, gap: gap, W: W, idx: true });
+    win = D.win(svg, { y: 78, h: 76 });
+    ptr = D.ptr(svg, { label: 'i', y: 26 });
+    dq = D.boxes(svg, { x: row.x0, y: 218, dir: 'h', w: 78, h: 38, gap: 8, title: 'Deque (front on the left): index: value', titleY: 206, empty: '(empty)' });
+    D.text(svg, row.x0, 286, 'Window maximums', 'm', 'start');
+    orow = D.row(svg, { vals: Array.from({ length: m }, function () { return ''; }), y: 296, cw: cw, gap: gap, h: 44, x0: row.x0 });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var a = ctx.input.nums, k = ctx.input.k; build(a, k);
+    for (var j = 0; j < a.length; j++) {
+      var st = f.wl <= j && j <= f.wr ? 'win' : 'base';
+      if (f.i === j) st = 'on'; if (f.hot === j) st = 'bad';
+      row.set(j, st);
+    }
+    if (f.wl <= f.wr) win.at(row.left(f.wl), row.right(f.wr)); else win.at(null);
+    ptr.at(f.i == null ? null : row.cx(f.i));
+    dq.set(f.q.map(function (j, p) { return { t: j + ': ' + a[j], cls: f.hot === j ? 'bad' : (p === 0 ? 'on' : 'win') }; }));
+    for (var m = 0; m < orow.n; m++) orow.set(m, m < f.out.length ? (m === f.rec ? 'found' : 'win') : 'dim', m < f.out.length ? f.out[m] : '');
+  }
+  function parse(v) {
+    var a = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number), k = Number(v.k);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Enter whole numbers separated by commas.' };
+    if (a.length > 11) return { ok: false, error: 'Use at most 11 numbers.' };
+    if (!isFinite(k) || k !== Math.floor(k) || k < 1 || k > a.length) return { ok: false, error: 'k must be a whole number from 1 to ' + a.length + '.' };
+    return { ok: true, input: { nums: a, k: k } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'md', label: 'Window maximum', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.nums, i.k); } }],
+    input: { fields: [{ id: 'nums', label: 'Numbers', value: '1, 3, 2, 5, 4, 1, 2', width: '17em' }, { id: 'k', label: 'k', value: '3', width: '4em' }],
+             presets: [{ label: 'k = 3', values: { nums: '1, 3, 2, 5, 4, 1, 2', k: '3' } }, { label: 'Decreasing', values: { nums: '9, 7, 5, 3, 1', k: '2' } }], parse: parse },
+    summary: function (i) { return 'Every index enters the deque once and leaves at most once, so the whole pass is O(n) for ' + i.nums.length + ' values, not O(n · k).'; },
+    stage: { init: function (el) { svg = D.svg(el, 'Array, window and deque'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { md: frames }, code: { md: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fast and slow walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var NODE_J = ['static final class Node {', '    int value;', '    Node next;', '    Node(int value) { this.value = value; }', '}', ''];
+  var CYC_JAVA = NODE_J.concat([
+    'static boolean hasCycle(Node head) {',
+    '    Node slow = head, fast = head;',
+    '    while (fast != null && fast.next != null) {',
+    '        slow = slow.next;',
+    '        fast = fast.next.next;',
+    '        if (slow == fast) return true;',
+    '    }',
+    '    return false;',
+    '}'
+  ]);
+  var MID_JAVA = NODE_J.concat([
+    'static Node middle(Node head) {',
+    '    Node slow = head, fast = head;',
+    '    while (fast != null && fast.next != null) {',
+    '        slow = slow.next;',
+    '        fast = fast.next.next;',
+    '    }',
+    '    return slow;',
+    '}'
+  ]);
+  var NODE_P = ['class Node:', '    def __init__(self, value):', '        self.value = value', '        self.next = None', ''];
+  var CYC_PY = NODE_P.concat([
+    'def has_cycle(head):',
+    '    slow = fast = head',
+    '    while fast and fast.next:',
+    '        slow = slow.next',
+    '        fast = fast.next.next',
+    '        if slow is fast:',
+    '            return True',
+    '    return False'
+  ]);
+  var MID_PY = NODE_P.concat([
+    'def middle(head):',
+    '    slow = fast = head',
+    '    while fast and fast.next:',
+    '        slow = slow.next',
+    '        fast = fast.next.next',
+    '    return slow'
+  ]);
+  var CYC_MAP = { java: { INIT: 7, LOOP: 8, MOVE: [9, 10], MEET: 11, NONE: 14 }, python: { INIT: 6, LOOP: 7, MOVE: [8, 9], MEET: [10, 11], NONE: 12 } };
+  var MID_MAP = { java: { INIT: 7, LOOP: 8, MOVE: [9, 10], RET: 12 }, python: { INIT: 6, LOOP: 7, MOVE: [8, 9], RET: 10 } };
+
+  // nodes 0..n-1; next(i) = i+1, tail -> cyc (or null = n). slot index = node index (null slot n when acyclic)
+  function nextOf(i, n, cyc) { return i < n - 1 ? i + 1 : (cyc >= 0 ? cyc : n); }
+  function cycFrames(n, cyc) {
+    var F = [], s = 0, f = 0;
+    function push(o) { o.mode = 'cyc'; o.n = n; o.cyc = cyc; o.s = s; o.f = f; F.push(o); }
+    push({ lines: ['INIT'], cap: 'Both pointers start at the head. slow will move one node per step and fast two.' });
+    var guard = 0;
+    while (f !== n && nextOf(f, n, cyc) !== n && guard++ < 60) {
+      push({ lines: ['LOOP'], cap: 'fast and fast.next both exist, so keep going.' });
+      s = nextOf(s, n, cyc); f = nextOf(nextOf(f, n, cyc), n, cyc);
+      if (s === f) { push({ lines: ['MOVE', 'MEET'], met: true, done: true, found: true, result: true, cap: 'slow moved 1 and fast moved 2, and they are on the same node. Inside a cycle fast gains one node per step, so they must meet: a cycle exists.' }); return F; }
+      push({ lines: ['MOVE', 'MEET'], cap: 'slow moved 1 and fast moved 2. They are on different nodes, so keep going.' });
+    }
+    push({ lines: ['LOOP', 'NONE'], done: true, result: false, cap: 'fast reached the end of the list (null), so the list has no cycle.' });
+    return F;
+  }
+  function midFrames(n) {
+    var F = [], s = 0, f = 0;
+    function push(o) { o.mode = 'mid'; o.n = n; o.cyc = -1; o.s = s; o.f = f; F.push(o); }
+    push({ lines: ['INIT'], cap: 'Both pointers start at the head. fast moves two nodes for every one that slow moves.' });
+    while (f !== n && nextOf(f, n, -1) !== n) {
+      push({ lines: ['LOOP'], cap: 'fast and fast.next both exist, so keep going.' });
+      s = s + 1; f = f + 2;
+      push({ lines: ['MOVE'], cap: 'slow moved 1 and fast moved 2.' });
+    }
+    push({ lines: ['LOOP', 'RET'], done: true, found: true, result: s, cap: 'fast has reached the end. slow is at the middle (index ' + s + ').' });
+    return F;
+  }
+
+  var svg, built = null, ll, ps, pf, tx = {};
+  function build(n, cyc, mode) {
+    var key = n + '|' + cyc + mode; if (built === key) return; built = key;
+    var slots = []; for (var i = 0; i < n; i++) slots.push({ t: i, kind: 'node' });
+    if (cyc < 0) slots.push({ t: 'null', kind: 'null' });
+    var W = Math.max(700, slots.length * 92 + 60);
+    D.reset(svg, W, 300);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    ll = D.linked(svg, { slots: slots, y: 120, W: W, cw: 56, gap: Math.min(52, Math.max(34, (W - 60 - slots.length * 56) / Math.max(1, slots.length - 1))) });
+    pf = D.ptr(svg, { label: 'fast', y: 46 }); ps = D.ptr(svg, { label: 'slow', y: 180, dir: 'up' });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var n = ctx.input.n, cyc = ctx.mode === 'cyc' ? ctx.input.cyc : -1; build(n, cyc, ctx.mode);
+    for (var k = 0; k < n; k++) ll.set(k, (f.found && ctx.mode === 'cyc' && k === f.s) ? 'found' : (k === f.s || k === f.f ? 'on' : 'base'));
+    var links = []; for (k = 0; k < n; k++) links.push({ from: k, to: nextOf(k, n, cyc), cls: (cyc >= 0 && k === n - 1) ? 'bad' : '' });
+    ll.draw(links);
+    var sameAt = f.s === f.f;
+    ps.at(ll.cx(Math.min(f.s, ll.n - 1)), sameAt ? -14 : 0); pf.at(f.f >= ll.n ? null : ll.cx(f.f), sameAt ? 14 : 0);
+    if (f.f >= ll.n) pf.at(null);
+    tx.a.textContent = ctx.mode === 'cyc' ? (cyc >= 0 ? 'tail points back to node ' + cyc : 'no cycle') : 'middle is the node slow stops on';
+    tx.b.textContent = f.done && ctx.mode === 'mid' ? 'middle = node ' + f.s : '';
+  }
+  function parseCyc(v) {
+    var n = Number(v.n), c = Number(v.cyc);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 2 || n > 8) return { ok: false, error: 'The list needs 2 to 8 nodes.' };
+    if (!isFinite(c) || c !== Math.floor(c) || c < -1 || c >= n) return { ok: false, error: 'The cycle target must be -1 (no cycle) or a node index from 0 to ' + (n - 1) + '.' };
+    return { ok: true, input: { n: n, cyc: c } };
+  }
+  function parseMid(v) {
+    var n = Number(v.n);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 1 || n > 9) return { ok: false, error: 'The list needs 1 to 9 nodes.' };
+    return { ok: true, input: { n: n } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'cyc', label: 'Detect a cycle', code: { java: CYC_JAVA, python: CYC_PY }, lineMap: CYC_MAP, frames: function (i) { return cycFrames(i.n, i.cyc); },
+        input: { fields: [{ id: 'n', label: 'Nodes', value: '6', width: '4em' }, { id: 'cyc', label: 'Tail points back to (-1 = none)', value: '2', width: '4em' }],
+                 presets: [{ label: 'Has cycle', values: { n: '6', cyc: '2' } }, { label: 'No cycle', values: { n: '6', cyc: '-1' } }, { label: 'Self-loop', values: { n: '3', cyc: '2' } }], parse: parseCyc },
+        summary: function () { return 'O(n) time and O(1) space: no set of visited nodes is needed. Compare node identity, never values.'; } },
+      { id: 'mid', label: 'Find the middle', code: { java: MID_JAVA, python: MID_PY }, lineMap: MID_MAP, frames: function (i) { return midFrames(i.n); },
+        input: { fields: [{ id: 'n', label: 'Nodes', value: '7', width: '4em' }], presets: [{ label: '7 nodes', values: { n: '7' } }, { label: '8 nodes', values: { n: '8' } }], parse: parseMid },
+        summary: function () { return 'When fast runs off the end, slow is halfway: one pass, O(n) time, O(1) space. With an even number of nodes it lands on the second middle.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Linked list with two pointers'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { cyc: cycFrames, mid: midFrames }, code: { cyc: { java: CYC_JAVA, python: CYC_PY }, mid: { java: MID_JAVA, python: MID_PY } } };
+
+})();
+</script>
+</body>
+</html>

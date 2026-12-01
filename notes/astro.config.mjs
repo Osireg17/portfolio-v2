@@ -26,6 +26,20 @@ export default defineConfig({
             "var f=document.querySelectorAll('iframe.viz');for(var i=0;i<f.length;i++){" +
             "if(f[i].contentWindow===e.source){f[i].style.height=(d.h+2)+'px';}}});",
         },
+        // Desktop hide/show toggles for the left sidebar and the right "On this page" panel
+        // (state remembered in localStorage).
+        {
+          tag: 'script',
+          content:
+            "document.addEventListener('DOMContentLoaded',function(){var h=document.documentElement;" +
+            "function mk(attr,key,cls,what,openCh,shutCh){try{if(localStorage.getItem(key)==='1')h.setAttribute(attr,'');}catch(e){}" +
+            "var b=document.createElement('button');b.type='button';b.className='panel-toggle '+cls;" +
+            "function sync(){var x=h.hasAttribute(attr);b.setAttribute('aria-label',(x?'Show ':'Hide ')+what);b.setAttribute('aria-expanded',String(!x));b.textContent=x?shutCh:openCh;}" +
+            "b.addEventListener('click',function(){var x=h.toggleAttribute(attr);try{localStorage.setItem(key,x?'1':'0');}catch(e){}sync();});" +
+            "sync();document.body.appendChild(b);}" +
+            "mk('data-sidebar-hidden','notes-sidebar-hidden','panel-toggle-left','sidebar','\\u2039','\\u203A');" +
+            "if(document.querySelector('.right-sidebar'))mk('data-toc-hidden','notes-toc-hidden','panel-toggle-right','table of contents','\\u203A','\\u2039');});",
+        },
       ],
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/Osireg17' },
@@ -39,19 +53,21 @@ export default defineConfig({
       sidebar: [
         {
           label: 'System Design',
+          collapsed: true,
           items: [
             { label: 'Start here', slug: 'system-design' },
-            { label: '1. Foundations', autogenerate: { directory: 'system-design/foundations' } },
-            { label: '2. Networking and APIs', autogenerate: { directory: 'system-design/networking-and-apis' } },
-            { label: '3. Microservices', autogenerate: { directory: 'system-design/microservices' } },
-            { label: '4. Data and storage', autogenerate: { directory: 'system-design/data-and-storage' } },
-            { label: '5. Messaging and async', autogenerate: { directory: 'system-design/messaging' } },
-            { label: '6. Reliability and resilience', autogenerate: { directory: 'system-design/reliability' } },
-            { label: '7. Operating in production', autogenerate: { directory: 'system-design/operations' } },
-            { label: '8. Design trade-offs', autogenerate: { directory: 'system-design/trade-offs' } },
+            { label: '1. Foundations', collapsed: true, autogenerate: { directory: 'system-design/foundations' } },
+            { label: '2. Networking and APIs', collapsed: true, autogenerate: { directory: 'system-design/networking-and-apis' } },
+            { label: '3. Microservices', collapsed: true, autogenerate: { directory: 'system-design/microservices' } },
+            { label: '4. Data and storage', collapsed: true, autogenerate: { directory: 'system-design/data-and-storage' } },
+            { label: '5. Messaging and async', collapsed: true, autogenerate: { directory: 'system-design/messaging' } },
+            { label: '6. Reliability and resilience', collapsed: true, autogenerate: { directory: 'system-design/reliability' } },
+            { label: '7. Operating in production', collapsed: true, autogenerate: { directory: 'system-design/operations' } },
+            { label: '8. Design trade-offs', collapsed: true, autogenerate: { directory: 'system-design/trade-offs' } },
           ],
         },
-        { label: 'Data Structures & Algorithms', autogenerate: { directory: 'dsa' } },
+        { label: 'Data Structures & Algorithms', collapsed: true, items: [{ label: 'Start here', slug: 'dsa' }] },
+        { label: 'LeetCode Patterns', collapsed: true, autogenerate: { directory: 'leetcode-patterns' } },
       ],
     }),
   ],

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>monotonic-stack walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static int[] nextGreaterDistance(int[] a) {',
+    '    int[] ans = new int[a.length];',
+    '    Deque<Integer> st = new ArrayDeque<>();',
+    '    for (int i = 0; i < a.length; i++) {',
+    '        while (!st.isEmpty() && a[st.peek()] < a[i]) {',
+    '            int j = st.pop();',
+    '            ans[j] = i - j;',
+    '        }',
+    '        st.push(i);',
+    '    }',
+    '    return ans;',
+    '}'
+  ];
+  var PY = [
+    'def next_greater_distance(a):',
+    '    ans = [0] * len(a)',
+    '    st = []',
+    '    for i, x in enumerate(a):',
+    '        while st and a[st[-1]] < x:',
+    '            j = st.pop()',
+    '            ans[j] = i - j',
+    '        st.append(i)',
+    '    return ans'
+  ];
+  var MAP = { java: { INIT: [1, 2], FOR: 3, WHILE: 4, POP: [5, 6], PUSH: 8, RET: 10 }, python: { INIT: [1, 2], FOR: 3, WHILE: 4, POP: [5, 6], PUSH: 7, RET: 8 } };
+
+  function frames(a) {
+    var F = [], n = a.length, ans = a.map(function () { return 0; }), st = [];
+    function push(o) { o.n = n; o.stack = st.slice(); o.ans = ans.slice(); F.push(o); }
+    push({ lines: ['INIT'], i: null, cap: 'The stack holds indices that are still waiting for a greater value. ans starts at all zeros.' });
+    for (var i = 0; i < n; i++) {
+      push({ lines: ['FOR'], i: i, cap: 'i = ' + i + ': the next value is ' + a[i] + '.' });
+      while (st.length && a[st[st.length - 1]] < a[i]) {
+        var j = st[st.length - 1];
+        push({ lines: ['WHILE'], i: i, hot: j, cap: 'The top of the stack is index ' + j + ' (value ' + a[j] + '), and ' + a[j] + ' < ' + a[i] + ', so ' + a[i] + ' is its next greater value.' });
+        st.pop(); ans[j] = i - j;
+        push({ lines: ['POP'], i: i, done: j, cap: 'Pop index ' + j + ' and record the distance ' + i + ' - ' + j + ' = ' + (i - j) + '.' });
+      }
+      push({ lines: ['WHILE'], i: i, cap: st.length ? 'The top (value ' + a[st[st.length - 1]] + ') is not smaller than ' + a[i] + ', so stop popping.' : 'The stack is empty, so stop popping.' });
+      st.push(i);
+      push({ lines: ['PUSH'], i: i, fresh: i, cap: 'Push index ' + i + '. The stack stays in non-increasing order of value.' });
+    }
+    push({ lines: ['RET'], i: null, done2: true, result: ans.slice(), cap: 'Done. Indices still on the stack never found a greater value, so their answer stays 0.' });
+    return F;
+  }
+
+  var svg, built = null, row, res, ptr, stk, tx = {}, W = 760;
+  function build(a) {
+    var key = a.join('|'); if (built === key) return; built = key;
+    var n = a.length, cw = 52, gap = 6, arrW = n * (cw + gap) - gap;
+    D.reset(svg, W, 320);
+    tx.a = D.text(svg, 24, 28, 'a', 'big', 'start');
+    row = D.row(svg, { vals: a, y: 80, cw: cw, gap: gap, x0: 24, idx: true });
+    ptr = D.ptr(svg, { label: 'i', y: 22 });
+    D.text(svg, 24, 190, 'ans (distance to next greater)', 'm', 'start');
+    res = D.row(svg, { vals: a.map(function () { return 0; }), y: 200, cw: cw, gap: gap, h: 48, x0: 24 });
+    stk = D.boxes(svg, { x: W - 140, y: 300, dir: 'v', w: 110, h: 34, gap: 6, title: 'Stack (top is up)', titleY: 52, anchor: 'start', empty: '(empty)' });
+    void arrW;
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var a = ctx.input.nums; build(a);
+    for (var k = 0; k < a.length; k++) {
+      var st = 'base';
+      if (f.i === k) st = 'on'; else if (f.stack.indexOf(k) >= 0) st = 'win';
+      if (f.hot === k) st = 'bad'; if (f.done === k) st = 'found';
+      row.set(k, st);
+      res.set(k, f.ans[k] ? 'found' : (f.stack.indexOf(k) >= 0 || (f.i != null && k > f.i) ? 'dim' : 'base'), f.ans[k]);
+    }
+    ptr.at(f.i == null ? null : row.cx(f.i));
+    stk.set(f.stack.map(function (j) { return { t: j + ': ' + a[j], cls: f.hot === j ? 'bad' : 'win' }; }));
+  }
+  function parse(v) {
+    var a = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Enter whole numbers separated by commas.' };
+    if (a.length > 10) return { ok: false, error: 'Use at most 10 numbers.' };
+    return { ok: true, input: { nums: a } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'ms', label: 'Next greater', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.nums); } }],
+    input: { fields: [{ id: 'nums', label: 'Numbers', value: '73, 74, 75, 71, 69, 72, 76, 73', width: '19em' }],
+             presets: [{ label: 'Warmer days', values: { nums: '73, 74, 75, 71, 69, 72, 76, 73' } }, { label: 'Decreasing', values: { nums: '9, 7, 5, 3, 1' } }, { label: 'Increasing', values: { nums: '1, 2, 3, 4, 5, 6' } }], parse: parse },
+    summary: function (i) { return 'Each index is pushed once and popped at most once, so the total work is O(n): ' + i.nums.length + ' values here.'; },
+    stage: { init: function (el) { svg = D.svg(el, 'Array, stack and answers'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { ms: frames }, code: { ms: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>

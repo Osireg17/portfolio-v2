@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>prefix walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var CNT_JAVA = [
+    'static long countSum(int[] a, long k) {',
+    '    Map<Long, Long> counts = new HashMap<>();',
+    '    counts.put(0L, 1L);',
+    '    long p = 0, answer = 0;',
+    '    for (int x : a) {',
+    '        p += x;',
+    '        answer += counts.getOrDefault(p - k, 0L);',
+    '        counts.merge(p, 1L, Long::sum);',
+    '    }',
+    '    return answer;',
+    '}'
+  ];
+  var CNT_PY = [
+    'def count_sum(a, k):',
+    '    counts = {0: 1}',
+    '    p = answer = 0',
+    '    for x in a:',
+    '        p += x',
+    '        answer += counts.get(p - k, 0)',
+    '        counts[p] = counts.get(p, 0) + 1',
+    '    return answer'
+  ];
+  var DIF_JAVA = [
+    'static long[] applyUpdates(int n, int[][] updates) {',
+    '    long[] diff = new long[n + 1], out = new long[n];',
+    '    for (int[] u : updates) {',
+    '        diff[u[0]] += u[2];',
+    '        diff[u[1] + 1] -= u[2];',
+    '    }',
+    '    long running = 0;',
+    '    for (int i = 0; i < n; i++) {',
+    '        running += diff[i];',
+    '        out[i] = running;',
+    '    }',
+    '    return out;',
+    '}'
+  ];
+  var DIF_PY = [
+    'def apply_updates(n, updates):',
+    '    diff = [0] * (n + 1)',
+    '    for l, r, v in updates:',
+    '        diff[l] += v',
+    '        diff[r + 1] -= v',
+    '    out, running = [], 0',
+    '    for i in range(n):',
+    '        running += diff[i]',
+    '        out.append(running)',
+    '    return out'
+  ];
+  var CNT_MAP = { java: { INIT: [1, 2, 3], FOR: 4, ADD: 5, LOOK: 6, STORE: 7, RET: 9 }, python: { INIT: [1, 2], FOR: 3, ADD: 4, LOOK: 5, STORE: 6, RET: 7 } };
+  var DIF_MAP = { java: { INIT: 1, UPD: [2, 3, 4], RUN0: 6, SUM: [7, 8, 9], RET: 11 }, python: { INIT: 1, UPD: [2, 3, 4], RUN0: 5, SUM: [6, 7, 8], RET: 9 } };
+
+  function cntFrames(a, k) {
+    var F = [], n = a.length, counts = { 0: 1 }, keys = [0], p = 0, ans = 0, pre = [0];
+    function push(o) { o.mode = 'cnt'; o.n = n; o.pre = pre.slice(); o.map = keys.map(function (q) { return [q, counts[q]]; }); o.ans = ans; F.push(o); }
+    push({ lines: ['INIT'], i: null, cap: 'Seed the map with prefix 0 seen once (the empty prefix), so subarrays that start at index 0 are counted.' });
+    for (var i = 0; i < n; i++) {
+      push({ lines: ['FOR'], i: i, cap: 'x = a[' + i + '] = ' + a[i] + '.' });
+      p += a[i]; pre.push(p);
+      push({ lines: ['ADD'], i: i, newP: pre.length - 1, cap: 'Running prefix sum p = ' + p + '.' });
+      var need = p - k, c = counts[need] || 0, hits = [];
+      for (var j = 0; j < pre.length - 1; j++) if (pre[j] === need) hits.push(j);
+      ans += c;
+      push({ lines: ['LOOK'], i: i, newP: pre.length - 1, need: need, hits: hits, cap: 'We need an earlier prefix equal to p - k = ' + p + ' - ' + k + ' = ' + need + '. It has been seen ' + c + ' time' + (c === 1 ? '' : 's') + ', so ' + c + ' subarray' + (c === 1 ? '' : 's') + ' ending here sum to ' + k + '. Answer = ' + ans + '.' });
+      if (counts[p] == null) { counts[p] = 0; keys.push(p); } counts[p]++;
+      push({ lines: ['STORE'], i: i, newP: pre.length - 1, key: p, cap: 'Record prefix ' + p + ' (now seen ' + counts[p] + ' time' + (counts[p] === 1 ? '' : 's') + ') for later elements.' });
+    }
+    push({ lines: ['RET'], i: null, done: true, result: ans, cap: 'Done. ' + ans + ' subarray' + (ans === 1 ? '' : 's') + ' sum to ' + k + '.' });
+    return F;
+  }
+  function diffFrames(n, ups) {
+    var F = [], diff = Array.from({ length: n + 1 }, function () { return 0; }), out = [], running = 0;
+    function push(o) { o.mode = 'dif'; o.n = n; o.diff = diff.slice(); o.out = out.slice(); o.ups = ups; F.push(o); }
+    push({ lines: ['INIT'], cap: 'Start with a difference array of zeros, one slot longer than the array.' });
+    ups.forEach(function (u, k) {
+      diff[u[0]] += u[2]; diff[u[1] + 1] -= u[2];
+      push({ lines: ['UPD'], upd: k, lo: u[0], hi: u[1] + 1, cap: 'Update ' + (k + 1) + ': add ' + u[2] + ' to positions ' + u[0] + ' to ' + u[1] + '. Only two edits: diff[' + u[0] + '] += ' + u[2] + ' and diff[' + (u[1] + 1) + '] -= ' + u[2] + '.' });
+    });
+    push({ lines: ['RUN0'], cap: 'All updates are recorded. Now one running sum rebuilds the real array.' });
+    for (var i = 0; i < n; i++) {
+      running += diff[i]; out.push(running);
+      push({ lines: ['SUM'], at: i, cap: 'running += diff[' + i + '] (' + diff[i] + ') gives ' + running + ', so out[' + i + '] = ' + running + '.' });
+    }
+    push({ lines: ['RET'], done: true, result: out.slice(), cap: 'Done. Result: [' + out.join(', ') + '].' });
+    return F;
+  }
+
+  var svg, built = null, ra, rp, ptr, mapBox, tx = {}, rd, ro;
+  function buildCnt(a) {
+    var key = 'c' + a.join('|'); if (built === key) return; built = key;
+    var n = a.length, cw = 52, W = Math.max(700, (n + 1) * 58 + 60);
+    D.reset(svg, W, 370);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    D.text(svg, 24, 70, 'a', 'm', 'start');
+    ra = D.row(svg, { vals: a, y: 82, cw: cw, gap: 6, x0: 24 + 58, idx: true });
+    ptr = D.ptr(svg, { label: 'x', y: 38 });
+    D.text(svg, 24, 196, 'prefix sums P0..Pn', 'm', 'start');
+    rp = D.row(svg, { vals: Array.from({ length: n + 1 }, function () { return ''; }), y: 206, cw: cw, gap: 6, x0: 24, h: 48, idx: true });
+    mapBox = D.boxes(svg, { x: 24, y: 318, dir: 'h', w: 74, h: 36, gap: 8, title: 'counts (prefix: times seen)', titleY: 302, empty: '(empty)' });
+  }
+  function renderCnt(f, ctx) {
+    var a = ctx.input.nums; buildCnt(a);
+    for (var i = 0; i < a.length; i++) ra.set(i, f.i === i ? 'on' : 'base');
+    for (var j = 0; j <= a.length; j++) {
+      var st = j < f.pre.length ? 'win' : 'dim';
+      if (f.newP === j) st = 'on'; if (f.hits && f.hits.indexOf(j) >= 0) st = 'found';
+      rp.set(j, st, j < f.pre.length ? f.pre[j] : '');
+    }
+    ptr.at(f.i == null ? null : ra.cx(f.i));
+    mapBox.set(f.map.map(function (e) { return { t: e[0] + ': ' + e[1], cls: f.need === e[0] && f.lines[0] === 'LOOK' ? 'found' : (f.key === e[0] && f.lines[0] === 'STORE' ? 'on' : 'win') }; }));
+    tx.a.textContent = 'k = ' + ctx.input.k + '     answer = ' + f.ans;
+    tx.b.textContent = f.need != null && f.lines[0] === 'LOOK' ? 'looking for prefix ' + f.need : '';
+  }
+  function buildDif(n) {
+    var key = 'd' + n; if (built === key) return; built = key;
+    var W = Math.max(700, (n + 1) * 58 + 60);
+    D.reset(svg, W, 320);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    D.text(svg, 24, 70, 'diff', 'm', 'start');
+    rd = D.row(svg, { vals: Array.from({ length: n + 1 }, function () { return 0; }), y: 82, cw: 52, gap: 6, x0: 24, h: 52, idx: true });
+    D.text(svg, 24, 190, 'out (the real array)', 'm', 'start');
+    ro = D.row(svg, { vals: Array.from({ length: n }, function () { return ''; }), y: 202, cw: 52, gap: 6, x0: 24, h: 52, idx: true });
+  }
+  function renderDif(f, ctx) {
+    var n = ctx.input.n; buildDif(n);
+    for (var i = 0; i <= n; i++) {
+      var st = 'base';
+      if (f.lo === i) st = 'found'; else if (f.hi === i) st = 'bad'; else if (f.at === i) st = 'on';
+      rd.set(i, st, f.diff[i]);
+    }
+    for (var j = 0; j < n; j++) ro.set(j, j < f.out.length ? (f.at === j ? 'on' : 'win') : 'dim', j < f.out.length ? f.out[j] : '');
+    tx.a.textContent = f.upd != null ? 'update ' + (f.upd + 1) + ' of ' + f.ups.length + ': add ' + f.ups[f.upd][2] + ' to [' + f.ups[f.upd][0] + ', ' + f.ups[f.upd][1] + ']' : '';
+    tx.b.textContent = 'n = ' + n;
+  }
+  function render(f, ctx) { D.instant = ctx.instant; if (ctx.mode === 'cnt') renderCnt(f, ctx); else renderDif(f, ctx); }
+
+  function parseCnt(v) {
+    var a = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number), k = Number(v.k);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Enter whole numbers separated by commas (negatives are fine).' };
+    if (a.length > 9) return { ok: false, error: 'Use at most 9 numbers.' };
+    if (!isFinite(k) || k !== Math.floor(k) || v.k.trim() === '') return { ok: false, error: 'k must be a whole number.' };
+    return { ok: true, input: { nums: a, k: k } };
+  }
+  function parseDif(v) {
+    var n = Number(v.n);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 1 || n > 10) return { ok: false, error: 'n must be a whole number from 1 to 10.' };
+    var ups = [], parts = v.ups.split(';').map(function (s) { return s.trim(); }).filter(Boolean);
+    for (var i = 0; i < parts.length; i++) {
+      var q = parts[i].split(/[ ,]+/).map(Number);
+      if (q.length !== 3 || q.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Write each update as "left right value", separated by semicolons.' };
+      if (q[0] < 0 || q[1] >= n || q[0] > q[1]) return { ok: false, error: 'Each update needs 0 <= left <= right < n.' };
+      ups.push(q);
+    }
+    if (!ups.length || ups.length > 4) return { ok: false, error: 'Use between 1 and 4 updates.' };
+    return { ok: true, input: { n: n, ups: ups } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'cnt', label: 'Subarray sum = k', code: { java: CNT_JAVA, python: CNT_PY }, lineMap: CNT_MAP, frames: function (i) { return cntFrames(i.nums, i.k); },
+        input: { fields: [{ id: 'nums', label: 'Numbers', value: '1, -1, 1, 2, -2, 1', width: '16em' }, { id: 'k', label: 'k', value: '1', width: '4em' }],
+                 presets: [{ label: 'Negatives', values: { nums: '1, -1, 1, 2, -2, 1', k: '1' } }, { label: 'All positive', values: { nums: '3, 4, 7, 2, 1, 4', k: '7' } }], parse: parseCnt },
+        summary: function (i) { return 'One pass and one hash map: O(n) for ' + i.nums.length + ' values, instead of checking every one of the ' + (i.nums.length * (i.nums.length + 1) / 2) + ' subarrays.'; } },
+      { id: 'dif', label: 'Range updates', code: { java: DIF_JAVA, python: DIF_PY }, lineMap: DIF_MAP, frames: function (i) { return diffFrames(i.n, i.ups); },
+        input: { fields: [{ id: 'n', label: 'n', value: '6', width: '4em' }, { id: 'ups', label: 'Updates (left right value; ...)', value: '1 3 5; 2 4 -2', width: '17em' }],
+                 presets: [{ label: 'Two updates', values: { n: '6', ups: '1 3 5; 2 4 -2' } }, { label: 'Overlapping', values: { n: '8', ups: '0 4 3; 2 6 4; 5 7 -1' } }], parse: parseDif },
+        summary: function (i) { return 'Each update costs two edits instead of touching every position, then one pass rebuilds the array: O(n + q).'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Prefix sums'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { cnt: cntFrames, dif: diffFrames }, code: { cnt: { java: CNT_JAVA, python: CNT_PY }, dif: { java: DIF_JAVA, python: DIF_PY } } };
+
+})();
+</script>
+</body>
+</html>

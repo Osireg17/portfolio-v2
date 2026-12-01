@@ -27,3 +27,9 @@ yarn-error.log*
 # notes app
 /notes/node_modules
 /notes/.astro
+DS&A Books/Cracking the Coding Interview.pdf
+.gitignore
+DS&A Books/Grokking Data Structures.pdf
+DS&A Books/Introduction.to.Algorithms.4th.Edition.2022.4.pdf
+DS&A Books/Grokking Algorithms.pdf
+DS&A Books/Enterprise Integration Patterns - Designing, Building And Deploying Messaging.pdf

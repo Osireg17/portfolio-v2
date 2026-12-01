@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sliding window walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var VAR_JAVA = [
+    'static int longestUnique(String s) {',
+    '    Set<Character> seen = new HashSet<>();',
+    '    int left = 0, best = 0;',
+    '    for (int right = 0; right < s.length(); right++) {',
+    '        char c = s.charAt(right);',
+    '        while (seen.contains(c)) {',
+    '            seen.remove(s.charAt(left));',
+    '            left++;',
+    '        }',
+    '        seen.add(c);',
+    '        best = Math.max(best, right - left + 1);',
+    '    }',
+    '    return best;',
+    '}'
+  ];
+  var VAR_PY = [
+    'def longest_unique(s):',
+    '    seen = set()',
+    '    left = best = 0',
+    '    for right, c in enumerate(s):',
+    '        while c in seen:',
+    '            seen.remove(s[left])',
+    '            left += 1',
+    '        seen.add(c)',
+    '        best = max(best, right - left + 1)',
+    '    return best'
+  ];
+  var FIX_JAVA = [
+    'static long maxWindowSum(int[] a, int k) {',
+    '    long sum = 0;',
+    '    for (int i = 0; i < k; i++) sum += a[i];',
+    '    long best = sum;',
+    '    for (int i = k; i < a.length; i++) {',
+    '        sum += a[i] - a[i - k];',
+    '        best = Math.max(best, sum);',
+    '    }',
+    '    return best;',
+    '}'
+  ];
+  var FIX_PY = [
+    'def max_window_sum(a, k):',
+    '    total = sum(a[:k])',
+    '    best = total',
+    '    for i in range(k, len(a)):',
+    '        total += a[i] - a[i - k]',
+    '        best = max(best, total)',
+    '    return best'
+  ];
+  var VAR_MAP = { java: { INIT: [1, 2], FOR: 3, CHAR: 4, WHILE: 5, REMOVE: [6, 7], ADD: 9, BEST: 10, RET: 12 },
+                  python: { INIT: [1, 2], FOR: 3, CHAR: 3, WHILE: 4, REMOVE: [5, 6], ADD: 7, BEST: 8, RET: 9 } };
+  var FIX_MAP = { java: { BUILD: [1, 2], BEST0: 3, SLIDE: [4, 5], BEST: 6, RET: 8 },
+                  python: { BUILD: 1, BEST0: 2, SLIDE: [3, 4], BEST: 5, RET: 6 } };
+
+  // ---- frame generators ---------------------------------------------------------------------
+  function varFrames(s) {
+    var F = [], seen = [], left = 0, best = 0, n = s.length;
+    function push(o) { o.mode = 'var'; o.n = n; o.set = seen.slice(); o.best = best; o.left = left; F.push(o); }
+    push({ lines: ['INIT'], right: null, wl: 0, wr: -1, cap: 'The window is empty. left = 0, best = 0.' });
+    for (var right = 0; right < n; right++) {
+      var c = s[right];
+      push({ lines: ['FOR', 'CHAR'], right: right, wl: left, wr: right - 1, cap: "right = " + right + ": the next character is '" + c + "'." });
+      while (seen.indexOf(c) >= 0) {
+        var out = s[left];
+        push({ lines: ['WHILE'], right: right, wl: left, wr: right - 1, hot: left, cap: "'" + c + "' is already in the window, so it must shrink from the left." });
+        seen.splice(seen.indexOf(out), 1); left++;
+        push({ lines: ['REMOVE'], right: right, wl: left, wr: right - 1, cap: "Remove '" + out + "' and move left to " + left + '.' });
+      }
+      seen.push(c); best = Math.max(best, right - left + 1);
+      push({ lines: ['ADD', 'BEST'], right: right, wl: left, wr: right, cap: "Add '" + c + "'. The window is \"" + s.slice(left, right + 1) + '" (length ' + (right - left + 1) + '). Best so far: ' + best + '.' });
+    }
+    push({ lines: ['RET'], right: null, wl: -1, wr: -2, done: true, cap: 'Done. The longest substring without repeats has length ' + best + '.', result: best });
+    return F;
+  }
+  function fixedFrames(a, k) {
+    var F = [], n = a.length, sum = 0, best;
+    function push(o) { o.mode = 'fix'; o.n = n; o.k = k; o.best = best; F.push(o); }
+    for (var i = 0; i < k; i++) sum += a[i];
+    best = sum;
+    push({ lines: ['BUILD', 'BEST0'], wl: 0, wr: k - 1, sum: sum, cap: 'Sum the first ' + k + ' values once: ' + a.slice(0, k).join(' + ') + ' = ' + sum + '. Best so far: ' + best + '.' });
+    for (i = k; i < n; i++) {
+      var add = a[i], drop = a[i - k];
+      sum += add - drop; best = Math.max(best, sum);
+      push({ lines: ['SLIDE', 'BEST'], wl: i - k + 1, wr: i, add: i, drop: i - k, sum: sum, cap: 'Slide right: add ' + add + ', drop ' + drop + '. Sum = ' + sum + '. Best so far: ' + best + '.' });
+    }
+    push({ lines: ['RET'], wl: -1, wr: -2, sum: null, done: true, cap: 'Done. The largest sum of ' + k + ' consecutive values is ' + best + '.', result: best });
+    return F;
+  }
+
+  // ---- stage --------------------------------------------------------------------------------
+  var svg, built = null, row, pl, pr, win, setBox, txt = {};
+  function build(vals, mode) {
+    var key = vals.join('|') + mode; if (built === key) return; built = key;
+    var n = vals.length, W = Math.max(660, n * 66 + 60);
+    D.reset(svg, W, 300);
+    txt.a = D.text(svg, 24, 28, '', 'big', 'start');
+    txt.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    row = D.row(svg, { vals: vals, y: 120, W: W, idx: true });
+    win = D.win(svg, { y: 112, h: 80 });
+    if (mode === 'var') {
+      pl = D.ptr(svg, { label: 'left', y: 52 }); pr = D.ptr(svg, { label: 'right', y: 52 });
+      setBox = D.boxes(svg, { x: 24, y: 232, dir: 'h', w: 46, h: 40, gap: 8, title: 'Characters in the window', titleY: 222, empty: '(empty)' });
+    } else { pl = pr = setBox = null; }
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var vals = ctx.mode === 'var' ? ctx.input.s.split('') : ctx.input.nums;
+    build(vals, ctx.mode);
+    for (var i = 0; i < vals.length; i++) {
+      var inWin = i >= f.wl && i <= f.wr;
+      row.set(i, i === f.right && ctx.mode === 'var' ? 'on' : (ctx.mode === 'fix' && i === f.add ? 'on' : (inWin ? 'win' : 'base')));
+      if (ctx.mode === 'fix' && f.drop === i) row.set(i, 'dim');
+    }
+    if (f.wl <= f.wr) win.at(row.left(f.wl), row.right(f.wr)); else win.at(null);
+    if (ctx.mode === 'var') {
+      var same = f.right != null && f.left === f.right;
+      pl.at(f.done ? null : row.cx(Math.min(f.left, vals.length - 1)), same ? -16 : 0);
+      pr.at(f.right == null ? null : row.cx(f.right), same ? 16 : 0);
+      setBox.set(f.set.map(function (c) { return { t: c, cls: 'win' }; }));
+      txt.a.textContent = 'best = ' + f.best;
+      txt.b.textContent = f.wl <= f.wr ? 'window: "' + vals.slice(f.wl, f.wr + 1).join('') + '"' : 'window: (empty)';
+    } else {
+      txt.a.textContent = 'best = ' + f.best;
+      txt.b.textContent = f.sum == null ? '' : 'window sum = ' + f.sum;
+    }
+  }
+
+  function parseVar(v) {
+    var s = v.s.trim();
+    if (!s.length) return { ok: false, error: 'Enter some text.' };
+    if (s.length > 14) return { ok: false, error: 'Use at most 14 characters so they fit on screen.' };
+    return { ok: true, input: { s: s } };
+  }
+  function parseFix(v) {
+    var parts = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean), a = parts.map(Number), k = Number(v.k);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Enter whole numbers separated by commas.' };
+    if (a.length > 12) return { ok: false, error: 'Use at most 12 numbers so they fit on screen.' };
+    if (!isFinite(k) || k !== Math.floor(k) || k < 1 || k > a.length) return { ok: false, error: 'k must be a whole number from 1 to ' + a.length + '.' };
+    return { ok: true, input: { nums: a, k: k } };
+  }
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'var', label: 'Variable window', code: { java: VAR_JAVA, python: VAR_PY }, lineMap: VAR_MAP, frames: function (i) { return varFrames(i.s); },
+        input: { fields: [{ id: 's', label: 'Text', value: 'abcabcbb', width: '14em' }],
+                 presets: [{ label: 'abcabcbb', values: { s: 'abcabcbb' } }, { label: 'pwwkew', values: { s: 'pwwkew' } }], parse: parseVar } },
+      { id: 'fix', label: 'Fixed window', code: { java: FIX_JAVA, python: FIX_PY }, lineMap: FIX_MAP, frames: function (i) { return fixedFrames(i.nums, i.k); },
+        input: { fields: [{ id: 'nums', label: 'Numbers', value: '2, 1, 5, 1, 3, 2, 8', width: '16em' }, { id: 'k', label: 'k', value: '3', width: '4em' }],
+                 presets: [{ label: 'k = 3', values: { nums: '2, 1, 5, 1, 3, 2, 8', k: '3' } }, { label: 'With negatives', values: { nums: '4, -2, 6, -1, 3, -5, 2', k: '2' } }], parse: parseFix } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Array with a sliding window'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { varw: varFrames, fix: fixedFrames }, code: { var: { java: VAR_JAVA, python: VAR_PY }, fix: { java: FIX_JAVA, python: FIX_PY } } };
+
+})();
+</script>
+</body>
+</html>

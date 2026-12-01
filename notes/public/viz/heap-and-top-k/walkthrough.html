@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>heap walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var JAVA = [
+    'static int kthLargest(int[] a, int k) {',
+    '    PriorityQueue<Integer> q = new PriorityQueue<>();',
+    '    for (int x : a) {',
+    '        q.offer(x);',
+    '        if (q.size() > k) q.poll();',
+    '    }',
+    '    return q.element();',
+    '}'
+  ];
+  var PY = [
+    'import heapq',
+    '',
+    'def kth_largest(a, k):',
+    '    q = []',
+    '    for x in a:',
+    '        heapq.heappush(q, x)',
+    '        if len(q) > k:',
+    '            heapq.heappop(q)',
+    '    return q[0]'
+  ];
+  var MAP = { java: { INIT: 1, FOR: 2, OFFER: 3, TRIM: 4, RET: 6 }, python: { INIT: 3, FOR: 4, OFFER: 5, TRIM: [6, 7], RET: 8 } };
+
+  function up(h, i) { var swaps = []; while (i > 0) { var p = (i - 1) >> 1; if (h[p] <= h[i]) break; var t = h[p]; h[p] = h[i]; h[i] = t; i = p; } return i; }
+  function down(h, i) { var n = h.length; for (;;) { var l = 2 * i + 1, r = l + 1, m = i; if (l < n && h[l] < h[m]) m = l; if (r < n && h[r] < h[m]) m = r; if (m === i) break; var t = h[m]; h[m] = h[i]; h[i] = t; i = m; } }
+
+  function frames(a, k) {
+    var F = [], h = [], n = a.length;
+    function push(o) { o.n = n; o.k = k; o.heap = h.slice(); F.push(o); }
+    push({ lines: ['INIT'], i: null, cap: 'A min-heap of size at most k = ' + k + ' keeps the k largest values seen so far. Its root is the smallest of those, so the root is the kth largest.' });
+    for (var i = 0; i < n; i++) {
+      var x = a[i];
+      h.push(x); var at = up(h, h.length - 1);
+      push({ lines: ['FOR', 'OFFER'], i: i, at: at, cap: 'Add ' + x + ' to the heap' + (h.length > k ? ', which now has ' + h.length + ' values, more than k.' : '.') });
+      if (h.length > k) {
+        var m = h[0];
+        push({ lines: ['TRIM'], i: i, hot: 0, cap: 'The heap is over size, so remove its smallest value, ' + m + ' (the root). It cannot be one of the k largest.' });
+        h[0] = h[h.length - 1]; h.pop(); down(h, 0);
+        push({ lines: ['TRIM'], i: i, cap: 'Removed ' + m + '. The heap keeps the ' + Math.min(k, i + 1) + ' largest so far; the root is now ' + h[0] + '.' });
+      }
+    }
+    push({ lines: ['RET'], i: null, done: true, result: h[0], cap: 'Done. The root, ' + h[0] + ', is the ' + k + (k === 1 ? 'st' : k === 2 ? 'nd' : k === 3 ? 'rd' : 'th') + ' largest value.' });
+    return F;
+  }
+
+  var svg, built = null, row, ptr, grp, tx = {}, ha;
+  var POS = [[0.5, 0], [0.25, 1], [0.75, 1], [0.125, 2], [0.375, 2], [0.625, 2], [0.875, 2]];
+  function build(a, k) {
+    var key = a.join('|') + k; if (built === key) return; built = key;
+    var n = a.length, W = Math.max(660, n * 62 + 60);
+    D.reset(svg, W, 380);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    row = D.row(svg, { vals: a, y: 80, W: W, cw: 54, idx: true });
+    ptr = D.ptr(svg, { label: 'x', y: 32 });
+    D.text(svg, 24, 190, 'Min-heap (size at most k)', 'm', 'start');
+    grp = D.mk('g', {}, svg);
+    svg.__W = W;
+  }
+  function drawHeap(h, hot, at, W) {
+    grp.textContent = '';
+    var x0 = W / 2 - 150, w = 300;
+    function P(i) { var p = POS[i]; return [x0 + p[0] * w, 224 + p[1] * 62]; }
+    for (var i = 1; i < h.length; i++) { var a = P((i - 1) >> 1), b = P(i); D.mk('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: 'var(--w-cell-line)', 'stroke-width': 3 }, grp); }
+    for (i = 0; i < h.length; i++) {
+      var p = P(i), g = D.mk('g', { 'class': 'box' + (hot === i ? ' bad' : (at === i ? ' on' : (i === 0 ? ' found' : ' win'))) }, grp);
+      D.mk('circle', { cx: p[0], cy: p[1], r: 24, fill: 'var(--w-cell)', stroke: 'var(--w-cell-line)', 'stroke-width': 3 }, g).style.fill = hot === i ? 'var(--bad)' : (at === i ? 'var(--w-on)' : (i === 0 ? 'var(--w-found)' : 'var(--w-win)'));
+      var t = D.mk('text', { x: p[0], y: p[1] + 1 }, g); t.textContent = h[i]; t.style.fill = (hot === i || at === i || i === 0) ? (at === i ? 'var(--w-on-text)' : '#fff') : '';
+      if (!D.instant && at === i) window.Walk.anim(g, { opacity: [0, 1] }, { duration: 0.3 });
+    }
+    if (!h.length) D.text(grp, W / 2, 230, '(empty)', 'm', 'middle');
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var a = ctx.input.nums, k = ctx.input.k; build(a, k);
+    for (var j = 0; j < a.length; j++) row.set(j, f.i === j ? 'on' : (f.i != null && j < f.i ? 'win' : 'base'));
+    ptr.at(f.i == null ? null : row.cx(f.i));
+    drawHeap(f.heap, f.hot, f.at, svg.__W);
+    tx.a.textContent = 'k = ' + k; tx.b.textContent = f.heap.length ? 'heap size ' + f.heap.length + '   root ' + f.heap[0] : 'heap size 0';
+  }
+  function parse(v) {
+    var a = v.nums.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number), k = Number(v.k);
+    if (!a.length || a.some(function (x) { return !isFinite(x) || x !== Math.floor(x); })) return { ok: false, error: 'Enter whole numbers separated by commas.' };
+    if (a.length > 10) return { ok: false, error: 'Use at most 10 numbers.' };
+    if (!isFinite(k) || k !== Math.floor(k) || k < 1 || k > Math.min(a.length, 4)) return { ok: false, error: 'k must be a whole number from 1 to ' + Math.min(a.length, 4) + ' (the heap picture holds up to 5 values).' };
+    return { ok: true, input: { nums: a, k: k } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'topk', label: 'Kth largest', code: { java: JAVA, python: PY }, lineMap: MAP, frames: function (i) { return frames(i.nums, i.k); } }],
+    input: { fields: [{ id: 'nums', label: 'Numbers', value: '3, 1, 5, 12, 2, 11', width: '15em' }, { id: 'k', label: 'k', value: '3', width: '4em' }],
+             presets: [{ label: 'k = 3', values: { nums: '3, 1, 5, 12, 2, 11', k: '3' } }, { label: 'k = 1', values: { nums: '3, 1, 5, 12, 2, 11', k: '1' } }, { label: 'Increasing', values: { nums: '1, 2, 3, 4, 5, 6', k: '2' } }], parse: parse },
+    summary: function (i) { return 'Each of the ' + i.nums.length + ' values costs O(log k) to add or remove, so the pass is O(n log k) with only k values stored.'; },
+    stage: { init: function (el) { svg = D.svg(el, 'Array and min-heap'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { topk: frames }, code: { topk: { java: JAVA, python: PY } } };
+
+})();
+</script>
+</body>
+</html>
