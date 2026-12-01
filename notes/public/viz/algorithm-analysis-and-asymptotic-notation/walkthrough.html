@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Counting operations</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var LIN_JAVA = [
+    'static int linearSearch(int[] a, int target) {',
+    '    for (int i = 0; i < a.length; i++) {',
+    '        if (a[i] == target) return i;',
+    '    }',
+    '    return -1;',
+    '}'
+  ];
+  var LIN_PY = [
+    'def linear_search(a, target):',
+    '    for i in range(len(a)):',
+    '        if a[i] == target:',
+    '            return i',
+    '    return -1'
+  ];
+  var BIN_JAVA = [
+    'static int binarySearch(int[] a, int target) {',
+    '    int lo = 0, hi = a.length - 1;',
+    '    while (lo <= hi) {',
+    '        int mid = lo + (hi - lo) / 2;',
+    '        if (a[mid] == target) return mid;',
+    '        if (a[mid] < target) lo = mid + 1;',
+    '        else hi = mid - 1;',
+    '    }',
+    '    return -1;',
+    '}'
+  ];
+  var BIN_PY = [
+    'def binary_search(a, target):',
+    '    lo, hi = 0, len(a) - 1',
+    '    while lo <= hi:',
+    '        mid = lo + (hi - lo) // 2',
+    '        if a[mid] == target:',
+    '            return mid',
+    '        if a[mid] < target:',
+    '            lo = mid + 1',
+    '        else:',
+    '            hi = mid - 1',
+    '    return -1'
+  ];
+  var PAIR_JAVA = [
+    'static boolean hasPairSum(int[] a, int target) {',
+    '    for (int i = 0; i < a.length; i++) {',
+    '        for (int j = i + 1; j < a.length; j++) {',
+    '            if (a[i] + a[j] == target) return true;',
+    '        }',
+    '    }',
+    '    return false;',
+    '}'
+  ];
+  var PAIR_PY = [
+    'def has_pair_sum(a, target):',
+    '    for i in range(len(a)):',
+    '        for j in range(i + 1, len(a)):',
+    '            if a[i] + a[j] == target:',
+    '                return True',
+    '    return False'
+  ];
+  var MAPS = {
+    lin: { java: { LOOP: 1, CMP: 2, FOUND: 2, END: 4 }, python: { LOOP: 1, CMP: 2, FOUND: 3, END: 4 } },
+    bin: { java: { INIT: 1, LOOP: 2, MID: 3, CMP: 4, FOUND: 4, LT: 5, GT: 6, END: 8 }, python: { INIT: 1, LOOP: 2, MID: 3, CMP: 4, FOUND: 5, LT: [6, 7], GT: [8, 9], END: 10 } },
+    pair: { java: { OUTER: 1, INNER: 2, CMP: 3, FOUND: 3, END: 6 }, python: { OUTER: 1, INNER: 2, CMP: 3, FOUND: 4, END: 5 } }
+  };
+  function arr(n) { var a = []; for (var i = 1; i <= n; i++) a.push(2 * i); return a; }
+  function worst(mode, n) {
+    if (mode === 'lin') return n;
+    if (mode === 'bin') return Math.floor(Math.log2(n)) + 1;
+    return n * (n - 1) / 2;
+  }
+
+  function linFrames(a, t) {
+    var F = [], c = 0, n = a.length;
+    function push(o) { o.mode = 'lin'; o.n = n; o.c = c; F.push(o); }
+    for (var i = 0; i < n; i++) {
+      c++;
+      push({ lines: ['LOOP', 'CMP'], i: i, cap: 'Compare a[' + i + '] = ' + a[i] + ' with ' + t + '. That is comparison number ' + c + '.' });
+      if (a[i] === t) { push({ lines: ['FOUND'], i: i, done: true, found: true, result: i, cap: 'Match at index ' + i + ' after ' + c + ' comparison' + (c > 1 ? 's' : '') + '.' }); return F; }
+    }
+    push({ lines: ['END'], i: null, done: true, result: -1, cap: 'Every element was checked and none matched: ' + c + ' comparisons for n = ' + n + '.' });
+    return F;
+  }
+  function binFrames(a, t) {
+    var F = [], c = 0, n = a.length, lo = 0, hi = n - 1;
+    function push(o) { o.mode = 'bin'; o.n = n; o.c = c; o.lo = lo; o.hi = hi; F.push(o); }
+    push({ lines: ['INIT'], i: null, cap: 'Candidates are indices ' + lo + ' to ' + hi + '. Every comparison will rule out half of them.' });
+    while (lo <= hi) {
+      var mid = lo + Math.floor((hi - lo) / 2); c++;
+      push({ lines: ['LOOP', 'MID', 'CMP'], i: mid, cap: 'mid = ' + mid + ', a[mid] = ' + a[mid] + '. Comparison number ' + c + '.' });
+      if (a[mid] === t) { push({ lines: ['FOUND'], i: mid, done: true, found: true, result: mid, cap: 'Match at index ' + mid + ' after ' + c + ' comparison' + (c > 1 ? 's' : '') + '.' }); return F; }
+      if (a[mid] < t) { push({ lines: ['LT'], i: mid, cap: a[mid] + ' < ' + t + ': discard mid and everything to its left.' }); lo = mid + 1; }
+      else { push({ lines: ['GT'], i: mid, cap: a[mid] + ' > ' + t + ': discard mid and everything to its right.' }); hi = mid - 1; }
+    }
+    push({ lines: ['END'], i: null, done: true, result: -1, cap: 'The range is empty: not found, after only ' + c + ' comparisons for n = ' + n + '.' });
+    return F;
+  }
+  function pairFrames(a, t) {
+    var F = [], c = 0, n = a.length;
+    function push(o) { o.mode = 'pair'; o.n = n; o.c = c; F.push(o); }
+    for (var i = 0; i < n; i++) {
+      push({ lines: ['OUTER'], i: i, j: null, cap: 'Fix i = ' + i + ' (a[i] = ' + a[i] + '). Pair it with every later element.' });
+      for (var j = i + 1; j < n; j++) {
+        c++;
+        push({ lines: ['INNER', 'CMP'], i: i, j: j, cap: a[i] + ' + ' + a[j] + ' = ' + (a[i] + a[j]) + ' versus ' + t + '. Pair check number ' + c + '.' });
+        if (a[i] + a[j] === t) { push({ lines: ['FOUND'], i: i, j: j, done: true, found: true, result: true, cap: 'Found a pair after ' + c + ' checks.' }); return F; }
+      }
+    }
+    push({ lines: ['END'], i: null, j: null, done: true, result: false, cap: 'No pair sums to ' + t + '. All ' + c + ' pairs were checked: n(n-1)/2 for n = ' + n + '.' });
+    return F;
+  }
+
+  var svg, built = null, row, pI, pJ, tx = {};
+  function build(n, mode) {
+    var key = n + mode; if (built === key) return; built = key;
+    var W = Math.max(660, n * 56 + 60), cw = n > 10 ? 46 : 56;
+    D.reset(svg, W, 290);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    tx.c = D.text(svg, 24, 270, '', 'm', 'start');
+    row = D.row(svg, { vals: arr(n), y: 115, W: W, cw: cw, idx: true });
+    pI = D.ptr(svg, { label: mode === 'pair' ? 'i' : (mode === 'bin' ? 'mid' : 'i'), y: 62 });
+    pJ = D.ptr(svg, { label: 'j', y: 175, dir: 'up' });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = ctx.input.n, mode = ctx.mode;
+    build(n, mode);
+    for (var k = 0; k < n; k++) {
+      var st = '';
+      if (mode === 'bin') st = (k >= f.lo && k <= f.hi) ? 'win' : 'dim';
+      if (mode === 'pair' && f.j != null && k === f.j) st = 'on';
+      if (f.i === k) st = 'on';
+      if (f.done && f.found && (k === f.i || k === f.j)) st = 'found';
+      row.set(k, st);
+    }
+    pI.at(f.i == null ? null : row.cx(f.i));
+    pJ.at(mode === 'pair' && f.j != null ? row.cx(f.j) : null);
+    tx.a.textContent = 'n = ' + n + ',  target = ' + ctx.input.target;
+    tx.b.textContent = (mode === 'pair' ? 'pair checks: ' : 'comparisons: ') + f.c;
+    tx.c.textContent = 'Worst case for n = ' + n + ': ' + worst(mode, n) + (mode === 'pair' ? ' pair checks, n(n-1)/2' : (mode === 'bin' ? ' comparisons, floor(log2 n) + 1' : ' comparisons, n'));
+  }
+  function parse(v) {
+    var n = Number(v.n), t = Number(v.target);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 1 || n > 12) return { ok: false, error: 'n must be a whole number from 1 to 12.' };
+    if (v.target.trim() === '' || !isFinite(t) || t !== Math.floor(t)) return { ok: false, error: 'The target must be a whole number.' };
+    return { ok: true, input: { n: n, target: t } };
+  }
+  function inp(label, presets) { return { fields: [{ id: 'n', label: 'n (1 to 12)', value: '8', width: '5em' }, { id: 'target', label: label, value: presets[0].values.target, width: '5em' }], presets: presets, parse: parse }; }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'lin', label: 'Linear search, O(n)', code: { java: LIN_JAVA, python: LIN_PY }, lineMap: MAPS.lin,
+        frames: function (i) { return linFrames(arr(i.n), i.target); },
+        input: inp('Target', [{ label: 'Last element', values: { n: '8', target: '16' } }, { label: 'Not present', values: { n: '8', target: '7' } }, { label: 'First element', values: { n: '8', target: '2' } }]),
+        summary: function (i) { var F = linFrames(arr(i.n), i.target); return 'Linear search made ' + F[F.length - 1].c + ' comparisons. Double n and the worst case doubles.'; } },
+      { id: 'bin', label: 'Binary search, O(log n)', code: { java: BIN_JAVA, python: BIN_PY }, lineMap: MAPS.bin,
+        frames: function (i) { return binFrames(arr(i.n), i.target); },
+        input: inp('Target', [{ label: 'Not present', values: { n: '8', target: '7' } }, { label: 'Last element', values: { n: '8', target: '16' } }, { label: 'Middle element', values: { n: '8', target: '8' } }]),
+        summary: function (i) { var F = binFrames(arr(i.n), i.target); return 'Binary search made ' + F[F.length - 1].c + ' comparisons. Doubling n adds only one more.'; } },
+      { id: 'pair', label: 'All pairs, O(n²)', code: { java: PAIR_JAVA, python: PAIR_PY }, lineMap: MAPS.pair,
+        frames: function (i) { return pairFrames(arr(i.n), i.target); },
+        input: inp('Target sum', [{ label: 'No pair', values: { n: '8', target: '1' } }, { label: 'Late pair', values: { n: '8', target: '30' } }, { label: 'Early pair', values: { n: '8', target: '6' } }]),
+        summary: function (i) { var F = pairFrames(arr(i.n), i.target); return 'All-pairs search made ' + F[F.length - 1].c + ' pair checks. Double n and the worst case roughly quadruples.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Counting basic operations'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { lin: linFrames, bin: binFrames, pair: pairFrames, arr: arr }, code: { lin: { java: LIN_JAVA, python: LIN_PY }, bin: { java: BIN_JAVA, python: BIN_PY }, pair: { java: PAIR_JAVA, python: PAIR_PY } } };
+
+})();
+</script>
+</body>
+</html>

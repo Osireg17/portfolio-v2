@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Growth rates</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<style>
+  :root { --c0:#6b7280; --c1:#0e9f6e; --c2:#2563eb; --c3:#9333ea; --c4:#d97706; --c5:#dc2626; --c6:#111827; }
+  :root[data-theme='dark'] { --c0:#9ca3af; --c1:#34d399; --c2:#60a5fa; --c3:#c084fc; --c4:#fbbf24; --c5:#f87171; --c6:#f9fafb; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme]) { --c0:#9ca3af; --c1:#34d399; --c2:#60a5fa; --c3:#c084fc; --c4:#fbbf24; --c5:#f87171; --c6:#f9fafb; } }
+  svg { width: 100%; height: auto; display: block; }
+  .ax { stroke: var(--border); stroke-width: 1; }
+  .gl { stroke: var(--border); stroke-width: 1; opacity: .5; stroke-dasharray: 2 4; }
+  .tk { fill: var(--muted); font-size: 11px; }
+  .curve { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+  .curve.off { opacity: .12; }
+  .mark { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
+  .legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin-top: 8px; }
+  .lg { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; font: inherit; color: var(--text); text-align: left; }
+  .lg.off { opacity: .45; }
+  .sw { width: 14px; height: 4px; border-radius: 2px; flex: none; }
+  .lg .nm { font-weight: 600; font-size: 13px; }
+  .lg .vl { margin-left: auto; font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <label class="ctl">n <input id="n" type="range" min="2" max="60" value="20"> <b id="nv">20</b></label>
+  <span><button class="btn on" id="lin" type="button">Linear scale</button> <button class="btn" id="log" type="button">Log scale</button></span>
+</div>
+<svg id="chart" viewBox="0 0 720 360" role="img" aria-label="Growth of common running-time functions against input size n"></svg>
+<div class="legend" id="legend"></div>
+<p class="hint" id="hint"></p>
+<script src="/notes/viz/shared/viz.js"></script>
+<script>
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  function fact(n) { var r = 1; for (var i = 2; i <= n; i++) r *= i; return r; }
+  var F = [
+    { id: 'c0', name: 'O(1)', f: function () { return 1; } },
+    { id: 'c1', name: 'O(log n)', f: function (n) { return Math.log2(n); } },
+    { id: 'c2', name: 'O(n)', f: function (n) { return n; } },
+    { id: 'c3', name: 'O(n log n)', f: function (n) { return n * Math.log2(n); } },
+    { id: 'c4', name: 'O(n²)', f: function (n) { return n * n; } },
+    { id: 'c5', name: 'O(2ⁿ)', f: function (n) { return Math.pow(2, n); } },
+    { id: 'c6', name: 'O(n!)', f: fact }
+  ];
+  var on = {}, N = 20, mode = 'lin';
+  F.forEach(function (c) { on[c.id] = true; });
+  var svg = document.getElementById('chart');
+  var L = 56, R = 700, T = 16, B = 320, W = R - L, H = B - T;
+  function el(tag, attrs, txt) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (txt != null) e.textContent = txt; return e; }
+  function fmt(v) {
+    if (v >= 1e6) { var e = Math.floor(Math.log10(v)); return (v / Math.pow(10, e)).toFixed(1) + '×10' + String(e).replace(/\d/g, function (d) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]; }); }
+    return v >= 100 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toString();
+  }
+  function draw() {
+    svg.textContent = '';
+    var linMax = Math.max(4 * N, 10), logMax = 12; // log scale shows 10^0 .. 10^12
+    function X(n) { return L + (n - 1) / (N - 1) * W; }
+    function Y(v) {
+      if (mode === 'lin') return B - Math.min(v, linMax) / linMax * H;
+      return B - Math.min(Math.max(Math.log10(Math.max(v, 1)), 0), logMax) / logMax * H;
+    }
+    // grid + y labels
+    var ticks = mode === 'lin' ? [0, .25, .5, .75, 1].map(function (p) { return p * linMax; }) : [0, 2, 4, 6, 8, 10, 12].map(function (e) { return Math.pow(10, e); });
+    ticks.forEach(function (v) {
+      var y = Y(v);
+      svg.appendChild(el('line', { x1: L, x2: R, y1: y, y2: y, 'class': 'gl' }));
+      svg.appendChild(el('text', { x: L - 8, y: y + 4, 'text-anchor': 'end', 'class': 'tk' }, mode === 'lin' ? fmt(v) : (v === 1 ? '1' : '10' + String(Math.round(Math.log10(v))).replace(/\d/g, function (d) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]; }))));
+    });
+    var xt = 5; for (var i = 0; i <= xt; i++) { var n = Math.round(1 + i * (N - 1) / xt); svg.appendChild(el('text', { x: X(n), y: B + 18, 'text-anchor': 'middle', 'class': 'tk' }, n)); }
+    svg.appendChild(el('line', { x1: L, x2: R, y1: B, y2: B, 'class': 'ax' }));
+    svg.appendChild(el('line', { x1: L, x2: L, y1: T, y2: B, 'class': 'ax' }));
+    svg.appendChild(el('text', { x: (L + R) / 2, y: B + 38, 'text-anchor': 'middle', 'class': 'tk' }, 'input size n'));
+    svg.appendChild(el('text', { x: 14, y: (T + B) / 2, 'text-anchor': 'middle', 'class': 'tk', transform: 'rotate(-90 14 ' + (T + B) / 2 + ')' }, 'operations'));
+    // curves: stop each one where it crosses the top of the chart instead of clamping it
+    var top = mode === 'lin' ? linMax : Math.pow(10, logMax);
+    function V(c, nn) { return c.id === 'c6' ? Math.exp(lgamma(nn + 1)) : c.f(nn); }
+    F.forEach(function (c) {
+      var d = '', prev = null;
+      for (var k = 0; k <= 160; k++) {
+        var nn = 1 + k / 160 * (N - 1), v = V(c, nn);
+        if (v > top) {
+          if (prev) { var t = (top - prev.v) / (v - prev.v), cx = prev.n + t * (nn - prev.n); d += 'L' + X(cx).toFixed(1) + ' ' + Y(top).toFixed(1); }
+          break;
+        }
+        d += (k ? 'L' : 'M') + X(nn).toFixed(1) + ' ' + Y(v).toFixed(1);
+        prev = { n: nn, v: v };
+      }
+      svg.appendChild(el('path', { d: d, 'class': 'curve' + (on[c.id] ? '' : ' off'), stroke: 'var(--' + c.id + ')' }));
+    });
+    var mx = X(N); // marker at the right edge = current n
+    svg.appendChild(el('line', { x1: mx, x2: mx, y1: T, y2: B, 'class': 'mark' }));
+    F.forEach(function (c) { if (on[c.id] && V(c, N) <= top) svg.appendChild(el('circle', { cx: mx, cy: Y(V(c, N)), r: 4, fill: 'var(--' + c.id + ')' })); });
+    document.getElementById('hint').textContent = mode === 'lin'
+      ? 'Linear scale: the y-axis stops at ' + fmt(linMax) + ' operations, so fast-growing curves leave the top of the chart almost at once. A curve with no dot has gone off the chart; its value is in the legend.'
+      : 'Log scale: each gridline is ten times the one below. Polynomial curves bend gently here, exponential and factorial ones keep climbing.';
+    legend();
+  }
+  function lgamma(x) { // Stirling-based, good enough to draw n! between integers
+    var c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+    var y = x, t = x + 5.5; t -= (x + 0.5) * Math.log(t); var s = 1.000000000190015;
+    for (var j = 0; j < 6; j++) s += c[j] / ++y;
+    return -t + Math.log(2.5066282746310005 * s / x);
+  }
+  function V(c, nn) { return c.id === 'c6' ? Math.exp(lgamma(nn + 1)) : c.f(nn); }
+  function legend() {
+    var box = document.getElementById('legend'); box.textContent = '';
+    F.forEach(function (c) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'lg' + (on[c.id] ? '' : ' off');
+      b.setAttribute('aria-pressed', String(on[c.id]));
+      b.innerHTML = '<span class="sw" style="background:var(--' + c.id + ')"></span><span class="nm"></span><span class="vl"></span>';
+      b.querySelector('.nm').textContent = c.name; b.querySelector('.vl').textContent = fmt(V(c, N));
+      b.onclick = function () { on[c.id] = !on[c.id]; draw(); };
+      box.appendChild(b);
+    });
+  }
+  document.getElementById('n').oninput = function () { N = +this.value; document.getElementById('nv').textContent = N; draw(); };
+  function setMode(m) { mode = m; document.getElementById('lin').classList.toggle('on', m === 'lin'); document.getElementById('log').classList.toggle('on', m === 'log'); draw(); }
+  document.getElementById('lin').onclick = function () { setMode('lin'); };
+  document.getElementById('log').onclick = function () { setMode('log'); };
+  draw();
+})();
+</script>
+</body>
+</html>

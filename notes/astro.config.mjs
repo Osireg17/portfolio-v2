@@ -66,7 +66,14 @@ export default defineConfig({
             { label: '8. Design trade-offs', collapsed: true, autogenerate: { directory: 'system-design/trade-offs' } },
           ],
         },
-        { label: 'Data Structures & Algorithms', collapsed: true, items: [{ label: 'Start here', slug: 'dsa' }] },
+        {
+          label: 'Data Structures & Algorithms',
+          collapsed: true,
+          items: [
+            { label: 'Start here', slug: 'dsa' },
+            { label: '1. Foundations', collapsed: true, autogenerate: { directory: 'dsa/foundations' } },
+          ],
+        },
         { label: 'LeetCode Patterns', collapsed: true, autogenerate: { directory: 'leetcode-patterns' } },
       ],
     }),

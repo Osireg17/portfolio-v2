@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Amortised cost</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var DYN_JAVA = [
+    'static long appendAll(int n) {',
+    '    int[] data = new int[1];',
+    '    int size = 0;',
+    '    long cost = 0;',
+    '    for (int v = 1; v <= n; v++) {',
+    '        if (size == data.length) {',
+    '            data = Arrays.copyOf(data, 2 * data.length);',
+    '            cost += size;          // copy every existing element',
+    '        }',
+    '        data[size++] = v;',
+    '        cost++;                    // the insertion itself',
+    '    }',
+    '    return cost;',
+    '}'
+  ];
+  var DYN_PY = [
+    'def append_all(n):',
+    '    data = [None] * 1',
+    '    size = 0',
+    '    cost = 0',
+    '    for v in range(1, n + 1):',
+    '        if size == len(data):',
+    '            data = data + [None] * len(data)',
+    '            cost += size            # copy every existing element',
+    '        data[size] = v',
+    '        size += 1',
+    '        cost += 1                   # the insertion itself',
+    '    return cost'
+  ];
+  var CTR_JAVA = [
+    'static int incrementAll(int n) {',
+    '    int[] bits = new int[5];',
+    '    int cost = 0;',
+    '    for (int t = 0; t < n; t++) {',
+    '        int i = 0;',
+    '        while (i < bits.length && bits[i] == 1) {',
+    '            bits[i] = 0; cost++; i++;',
+    '        }',
+    '        if (i < bits.length) { bits[i] = 1; cost++; }',
+    '    }',
+    '    return cost;',
+    '}'
+  ];
+  var CTR_PY = [
+    'def increment_all(n):',
+    '    bits = [0] * 5',
+    '    cost = 0',
+    '    for _ in range(n):',
+    '        i = 0',
+    '        while i < len(bits) and bits[i] == 1:',
+    '            bits[i] = 0',
+    '            cost += 1',
+    '            i += 1',
+    '        if i < len(bits):',
+    '            bits[i] = 1',
+    '            cost += 1',
+    '    return cost'
+  ];
+  var MAPS = {
+    dyn: { java: { INIT: [1, 2, 3], LOOP: 4, FULL: 5, GROW: [6, 7], PUT: [9, 10], RET: 12 }, python: { INIT: [1, 2, 3], LOOP: 4, FULL: 5, GROW: [6, 7], PUT: [8, 9, 10], RET: 11 } },
+    ctr: { java: { INIT: [1, 2], LOOP: [3, 4], CARRY: [5, 6], SET: 8, RET: 10 }, python: { INIT: [1, 2], LOOP: [3, 4], CARRY: [5, 6, 7, 8], SET: [9, 10, 11], RET: 12 } }
+  };
+  var NB = 5;
+
+  function dynFrames(n) {
+    var F = [], cap = 1, size = 0, total = 0, vals = [], costs = [];
+    function push(o) { o.mode = 'dyn'; o.n = n; o.cap = cap; o.vals = vals.slice(); o.costs = costs.slice(); o.total = total; F.push(o); }
+    push({ lines: ['INIT'], kind: 'init', cur: 0, cap_: 1, cap: 'An empty table with room for 1 element. We will append 1 to ' + n + ' and add up the real cost of every step.' });
+    for (var v = 1; v <= n; v++) {
+      var cur = 0;
+      push({ lines: ['LOOP'], kind: 'loop', cur: 0, cap: 'Append ' + v + '. The table holds ' + size + ' of ' + cap + ' slots.' });
+      if (size === cap) {
+        push({ lines: ['FULL'], kind: 'full', cur: 0, cap: 'Full (' + size + ' of ' + cap + '). Before inserting we must grow the table.' });
+        var ncap = cap * 2; cur += size; total += size;
+        var old = cap; cap = ncap;
+        push({ lines: ['GROW'], kind: 'grow', copied: size, oldCap: old, cur: cur, cap: 'Allocate ' + ncap + ' slots and copy all ' + size + ' elements across. That costs ' + size + '.' });
+      }
+      vals.push(v); size++; cur++; total++; costs.push(cur);
+      push({ lines: ['PUT'], kind: 'put', at: size - 1, cur: cur, last: true, cap: 'Insert ' + v + ' (cost 1). This append cost ' + cur + ' in total. Running total: ' + total + ', which is ' + (total / v).toFixed(2) + ' per append.' });
+    }
+    push({ lines: ['RET'], kind: 'end', done: true, result: total, cur: 0, cap: n + ' appends cost ' + total + ' in total: ' + (total / n).toFixed(2) + ' per append. The bound is 3n = ' + (3 * n) + '.' });
+    return F;
+  }
+  function ctrFrames(n) {
+    var F = [], bits = [0, 0, 0, 0, 0], total = 0, costs = [];
+    function push(o) { o.mode = 'ctr'; o.n = n; o.bits = bits.slice(); o.costs = costs.slice(); o.total = total; F.push(o); }
+    function val() { var x = 0; for (var i = 0; i < NB; i++) x += bits[i] << i; return x; }
+    push({ lines: ['INIT'], kind: 'init', cur: 0, cap: 'A 5-bit counter at 0. Each increment costs the number of bits it flips.' });
+    for (var t = 1; t <= n; t++) {
+      var cur = 0, i = 0;
+      push({ lines: ['LOOP'], kind: 'loop', cur: 0, cap: 'Increment number ' + t + ': the counter is ' + val() + '.' });
+      while (i < NB && bits[i] === 1) {
+        bits[i] = 0; cur++; total++;
+        push({ lines: ['CARRY'], kind: 'carry', at: i, cur: cur, cap: 'Bit ' + i + ' is 1, so it flips to 0 and carries. Cost so far: ' + cur + '.' });
+        i++;
+      }
+      if (i < NB) { bits[i] = 1; cur++; total++; }
+      costs.push(cur);
+      push({ lines: ['SET'], kind: 'set', at: i < NB ? i : null, cur: cur, last: true, cap: 'Bit ' + i + ' flips to 1. Counter = ' + val() + '. This increment cost ' + cur + '. Running total: ' + total + ' (' + (total / t).toFixed(2) + ' per increment).' });
+    }
+    push({ lines: ['RET'], kind: 'end', done: true, result: total, cur: 0, cap: n + ' increments flipped ' + total + ' bits: under 2n = ' + (2 * n) + '. Cost per increment is below 2.' });
+    return F;
+  }
+
+  var svg, built = null, row, bars = [], tx = {}, W = 660, BASE = 318, SC;
+  function build(mode, n) {
+    var key = mode + n; if (built === key) return; built = key;
+    D.reset(svg, W, 350);
+    tx.a = D.text(svg, 24, 26, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 26, '', 'm', 'end');
+    if (mode === 'dyn') row = D.row(svg, { vals: new Array(16).fill(''), y: 52, W: W, cw: 36, gap: 4, h: 44, idx: true });
+    else row = D.row(svg, { vals: ['', '', '', '', ''], y: 52, W: W, cw: 56, gap: 8, h: 44 });
+    if (mode === 'ctr') { for (var q = 0; q < NB; q++) D.text(svg, row.cx(q), 118, '2' + String(NB - 1 - q).replace(/\d/g, function (d) { return '⁰¹²³⁴'[d]; }), 'm', 'middle'); }
+    var mx = mode === 'dyn' ? 1 : 1, f = mode === 'dyn' ? dynFrames(n) : ctrFrames(n); f.forEach(function (x) { x.costs.forEach(function (c) { if (c > mx) mx = c; }); });
+    SC = 110 / Math.max(mx, 4);
+    D.text(svg, 24, 168, 'cost of each operation', 'm', 'start');
+    svg.appendChild(D.mk('line', { x1: 24, x2: W - 24, y1: BASE, y2: BASE, stroke: 'var(--w-line)', 'stroke-width': 1 }));
+    bars = []; var bw = Math.min(30, (W - 80) / n - 6), x0 = 40;
+    for (var k = 0; k < n; k++) {
+      var x = x0 + k * (bw + 6);
+      var r = D.mk('rect', { x: x, y: BASE, width: bw, height: 0, rx: 3 }, svg); r.style.fill = 'var(--w-cell-line)';
+      var t = D.text(svg, x + bw / 2, BASE - 6, '', 'm', 'middle');
+      var l = D.text(svg, x + bw / 2, BASE + 15, k + 1, 'ix', 'middle');
+      bars.push({ r: r, t: t, bw: bw, x: x });
+    }
+    tx.avg = D.text(svg, W - 24, 168, '', 'm', 'end');
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; var mode = ctx.mode, n = ctx.input.n; build(mode, n);
+    var k;
+    if (mode === 'dyn') {
+      for (k = 0; k < 16; k++) {
+        var st = 'base', tx2 = '';
+        if (k >= f.cap) st = 'dim';
+        else if (k < f.vals.length) { st = 'win'; tx2 = String(f.vals[k]); }
+        if (f.kind === 'grow') { if (k < f.copied) { st = 'on'; tx2 = String(f.vals[k]); } else if (k < f.cap) st = 'base'; }
+        if (f.kind === 'full' && k < f.cap) st = 'bad';
+        if (f.kind === 'put' && k === f.at) st = 'found';
+        row.set(k, st, tx2);
+      }
+      tx.a.textContent = 'capacity ' + f.cap + ',  size ' + f.vals.length;
+    } else {
+      for (k = 0; k < NB; k++) {
+        var bi = NB - 1 - k, b = f.bits[bi], s2 = b ? 'win' : 'base';
+        if (f.kind === 'carry' && f.at === bi) s2 = 'bad';
+        if (f.kind === 'set' && f.at === bi) s2 = 'found';
+        row.set(k, s2, String(b));
+      }
+      var v = 0; for (k = 0; k < NB; k++) v += f.bits[k] << k;
+      tx.a.textContent = 'counter = ' + v;
+    }
+    tx.b.textContent = 'cost this op: ' + f.cur + '   total: ' + f.total;
+    var done = f.costs.length, cur = f.last ? done - 1 : -1;
+    for (k = 0; k < n; k++) {
+      var b2 = bars[k], c = k < done ? f.costs[k] : 0, live = !f.last && k === done && f.cur > 0;
+      if (live) c = f.cur;
+      var h = c * SC;
+      b2.r.setAttribute('height', h); b2.r.setAttribute('y', BASE - h);
+      b2.r.style.fill = (k === cur || live) ? 'var(--w-on)' : (c > 2 && mode === 'dyn' ? 'var(--w-lit)' : 'var(--w-cell-line)');
+      b2.t.setAttribute('y', BASE - h - 6); b2.t.textContent = c > 0 ? c : '';
+    }
+    tx.avg.textContent = done ? 'average so far: ' + (f.total / done).toFixed(2) + ' per operation' : '';
+  }
+  function parse(v) {
+    var n = Number(v.n);
+    if (!isFinite(n) || n !== Math.floor(n) || n < 1 || n > 16) return { ok: false, error: 'n must be a whole number from 1 to 16.' };
+    return { ok: true, input: { n: n } };
+  }
+  function inp(ps) { return { fields: [{ id: 'n', label: 'Operations (1 to 16)', value: String(ps[0]), width: '5em' }], presets: ps.map(function (p) { return { label: 'n = ' + p, values: { n: String(p) } }; }), parse: parse }; }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'dyn', label: 'Doubling array', code: { java: DYN_JAVA, python: DYN_PY }, lineMap: MAPS.dyn, frames: function (i) { return dynFrames(i.n); }, input: inp([9, 16, 5]),
+        summary: function (i) { var F = dynFrames(i.n); var r = F[F.length - 1].result; return i.n + ' appends cost ' + r + ' real operations, at most 3n = ' + (3 * i.n) + '. The expensive copies are rare, and each one pays for itself.'; } },
+      { id: 'ctr', label: 'Binary counter', code: { java: CTR_JAVA, python: CTR_PY }, lineMap: MAPS.ctr, frames: function (i) { return ctrFrames(i.n); }, input: inp([8, 16, 5]),
+        summary: function (i) { var F = ctrFrames(i.n); var r = F[F.length - 1].result; return i.n + ' increments flipped ' + r + ' bits, below 2n = ' + (2 * i.n) + '.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Cost of each operation in a sequence'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { dyn: dynFrames, ctr: ctrFrames }, code: { dyn: { java: DYN_JAVA, python: DYN_PY }, ctr: { java: CTR_JAVA, python: CTR_PY } } };
+
+})();
+</script>
+</body>
+</html>
