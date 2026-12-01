@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strings walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var CAT_JAVA = [
+    'static String build(String text) {',
+    '    String s = "";',
+    '    for (char c : text.toCharArray()) {',
+    '        s = s + c;      // new String, every char copied',
+    '    }',
+    '    return s;',
+    '}'
+  ];
+  var CAT_PY = [
+    'def build(text):',
+    '    s = ""',
+    '    for c in text:',
+    '        s = s + c      # new str, every char copied',
+    '    return s'
+  ];
+  var SB_JAVA = [
+    'static String buildFast(String text) {',
+    '    StringBuilder sb = new StringBuilder(2);   // starting capacity 2, so growth shows up',
+    '    for (char c : text.toCharArray()) {',
+    '        sb.append(c);   // copies only when full',
+    '    }',
+    '    return sb.toString();',
+    '}'
+  ];
+  var SB_PY = [
+    'def build_fast(text):',
+    '    parts = []',
+    '    for c in text:',
+    '        parts.append(c)       # amortised O(1), like a dynamic array',
+    '    return "".join(parts)     # one pass at the end'
+  ];
+  var CP_JAVA = [
+    '// count characters the way a person would, not the way length() does',
+    'static int countCodePoints(String s) {',
+    '    int count = 0;',
+    '    for (int i = 0; i < s.length(); i += Character.charCount(s.codePointAt(i)))',
+    '        count++;',
+    '    return count;',
+    '}'
+  ];
+  var CP_PY = [
+    '# Python strings index by code point already; this decodes UTF-16 units to show what Java sees',
+    'def count_code_points(s):',
+    '    units = s.encode("utf-16-le")',
+    '    n = len(units) // 2                          # number of UTF-16 code units',
+    '    count, i = 0, 0',
+    '    while i < n:',
+    '        u = int.from_bytes(units[2 * i:2 * i + 2], "little")',
+    '        i += 2 if 0xD800 <= u <= 0xDBFF else 1   # a high surrogate starts a pair',
+    '        count += 1',
+    '    return count'
+  ];
+  var MAPS = {
+    cat: { java: { CALL: 0, INIT: 1, LOOP: 2, CONCAT: 3, RET: 5 }, python: { CALL: 0, INIT: 1, LOOP: 2, CONCAT: 3, RET: 4 } },
+    sb: { java: { CALL: 0, INIT: 1, LOOP: 2, APPEND: 3, RET: 5 }, python: { CALL: 0, INIT: 1, LOOP: 2, APPEND: 3, RET: 4 } },
+    cp: { java: { CALL: 1, INIT: 2, LOOP: 3, COUNT: 4, RET: 5 }, python: { CALL: 1, INIT: [2, 3, 4], LOOP: 5, COUNT: [6, 7, 8], RET: 9 } }
+  };
+
+  function catFrames(inp) {
+    var t = Array.from(inp.text), F = [], s = [], total = 0, k;
+    function P(lines, cap, o) { var f = { mode: 'cat', lines: lines, cap: cap, s: s.slice(), total: total, text: t }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['CALL'], 'Build the string "' + t.join('') + '" one character at a time with s = s + c. Count how many characters get copied.', {});
+    P(['INIT'], 's starts as the empty string.', {});
+    for (k = 0; k < t.length; k++) {
+      var old = s.slice();
+      P(['LOOP'], 'c = ' + t[k] + '.', { old: old, c: k });
+      s = old.concat([t[k]]); total += s.length;
+      P(['CONCAT'], 'The old string cannot be changed, so a new one of ' + s.length + ' character' + (s.length === 1 ? '' : 's') + ' is allocated: ' + old.length + ' copied from the old s and 1 for ' + t[k] + '. That is ' + s.length + ' copies this step, ' + total + ' in total.', { old: old, c: k, made: true });
+    }
+    P(['RET'], 'Return the string. ' + total + ' characters were copied to build ' + t.length + ': that is n(n+1)/2, so this loop is quadratic.', { old: s.slice(), made: false });
+    var l = F[F.length - 1]; l.done = true; l.result = { s: s.join(''), copies: total };
+    return F;
+  }
+  function sbFrames(inp) {
+    var t = Array.from(inp.text), F = [], cap = 2, size = 0, copies = 0, arr = [null, null], k;
+    function P(lines, cap2, o) { var f = { mode: 'sb', lines: lines, cap: cap2, arr: arr.slice(), size: size, copies: copies, text: t }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['CALL'], 'Build "' + t.join('') + '" with a StringBuilder. It keeps spare capacity, like a dynamic array.', {});
+    P(['INIT'], 'An empty builder with capacity 2. Nothing is copied yet.', {});
+    for (k = 0; k < t.length; k++) {
+      P(['LOOP'], 'c = ' + t[k] + '.', { c: k });
+      if (size === cap) {
+        var nc = 2 * cap + 2, na = []; for (var q = 0; q < nc; q++) na.push(q < size ? arr[q] : null);
+        copies += size; arr = na;
+        P(['APPEND'], 'Full: ' + size + ' of ' + cap + ' used. The builder allocates a bigger array (capacity ' + nc + ', the 2 x capacity + 2 rule used by OpenJDK) and copies ' + size + ' characters. ' + copies + ' copied so far.', { c: k, grown: true });
+        cap = nc;
+      }
+      arr = arr.slice(); arr[size] = t[k]; size++;
+      P(['APPEND'], 'Write ' + t[k] + ' into slot ' + (size - 1) + '. There was room, so no other character moved.', { c: k, written: size - 1 });
+    }
+    P(['RET'], 'toString() copies the ' + size + ' characters into a String once. The appends copied ' + copies + ' characters in total, far fewer than the quadratic loop.', {});
+    var l = F[F.length - 1]; l.done = true; l.result = { s: t.join(''), copies: copies };
+    return F;
+  }
+  function hex(u) { return u.toString(16).toUpperCase().padStart(4, '0'); }
+  function cpFrames(inp) {
+    var cps = Array.from(inp.text), units = [], owner = [], k, i, F = [], count = 0;
+    cps.forEach(function (ch, q) { var c = ch.codePointAt(0); if (c > 0xFFFF) { var v = c - 0x10000; units.push(0xD800 + (v >> 10), 0xDC00 + (v & 0x3FF)); owner.push(q, q); } else { units.push(c); owner.push(q); } });
+    function P(lines, cap, o) { var f = { mode: 'cp', lines: lines, cap: cap, cps: cps, units: units, owner: owner, count: count }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['CALL'], 'The string has ' + cps.length + ' character' + (cps.length === 1 ? '' : 's') + ' but length() reports ' + units.length + ', because Java stores UTF-16 code units. A character above U+FFFF takes two units, called a surrogate pair.', {});
+    P(['INIT'], 'count starts at 0.', {});
+    i = 0;
+    while (i < units.length) {
+      P(['LOOP'], 'i = ' + i + ' is below length() = ' + units.length + ', so there is another character.', { i: i });
+      var w = (units[i] >= 0xD800 && units[i] <= 0xDBFF) ? 2 : 1;
+      count++;
+      P(['COUNT'], 'codePointAt(' + i + ') reads ' + (w === 2 ? 'the pair at ' + i + ' and ' + (i + 1) + ' as one character' : 'one unit') + '. count = ' + count + '. Move i on by charCount = ' + w + '.', { i: i, w: w });
+      i += w;
+    }
+    P(['LOOP'], 'i = ' + i + ' equals length(), so the loop ends.', { i: null });
+    P(['RET'], 'Return ' + count + ': ' + cps.length + ' characters in ' + units.length + ' UTF-16 units.', {});
+    var l = F[F.length - 1]; l.done = true; l.result = { count: count, units: units.length };
+    return F;
+  }
+
+  var svg, built = null, rA, rB, rC, tx = {};
+  function build(f) {
+    var key, W = 760;
+    if (f.mode === 'cat') { var n = f.text.length; key = 'cat' + n; if (built === key) return; built = key; D.reset(svg, W, 250);
+      tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+      D.text(svg, 24, 62, 's before the step (the old String)', 'm', 'start');
+      var cw = Math.min(54, Math.floor((W - 48) / n) - 6);
+      rA = D.row(svg, { vals: Array(n).fill(''), y: 72, cw: cw, gap: 6, h: 48, W: W, x0: 24 });
+      D.text(svg, 24, 156, 'the new String that s = s + c allocates', 'm', 'start');
+      rB = D.row(svg, { vals: Array(n).fill(''), y: 166, cw: cw, gap: 6, h: 48, W: W, x0: 24 });
+    } else if (f.mode === 'sb') { key = 'sb'; if (built === key + (f.arr.length)) return; built = key + f.arr.length; D.reset(svg, W, 190);
+      tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+      D.text(svg, 24, 62, 'the builder’s internal array', 'm', 'start');
+      var cw2 = Math.min(48, Math.floor((W - 48) / f.arr.length) - 6);
+      rC = D.row(svg, { vals: Array(f.arr.length).fill(''), y: 74, cw: cw2, gap: 6, h: 48, W: W, idx: true, x0: 24 });
+    } else { key = 'cp' + f.units.length; if (built === key) return; built = key; D.reset(svg, W, 290);
+      tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+      D.text(svg, 24, 62, 'what a person sees: characters (code points)', 'm', 'start');
+      var cwa = Math.min(60, Math.floor((W - 48) / f.cps.length) - 8);
+      rA = D.row(svg, { vals: Array(f.cps.length).fill(''), y: 72, cw: cwa, gap: 8, h: 48, W: W, x0: 24 });
+      D.text(svg, 24, 168, 'what Java stores: UTF-16 code units (hex)', 'm', 'start');
+      var cwu = Math.min(62, Math.floor((W - 48) / f.units.length) - 6);
+      rB = D.row(svg, { vals: Array(f.units.length).fill(''), y: 178, cw: cwu, gap: 6, h: 48, W: W, idx: true, x0: 24 });
+    }
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; build(f); var k, n;
+    if (f.mode === 'cat') {
+      n = f.text.length;
+      for (k = 0; k < n; k++) rA.set(k, k < (f.old || f.s).length && (f.old || f.s).length > 0 ? 'base' : 'dim', k < (f.old || f.s).length ? (f.old || f.s)[k] : '');
+      var cur = f.made ? f.s : [];
+      for (k = 0; k < n; k++) rB.set(k, k < cur.length ? (k === cur.length - 1 ? 'win' : 'found') : 'dim', k < cur.length ? cur[k] : '');
+      tx.a.textContent = 's = "' + f.s.join('') + '"'; tx.b.textContent = 'characters copied: ' + f.total;
+    } else if (f.mode === 'sb') {
+      for (k = 0; k < f.arr.length; k++) rC.set(k, f.written === k ? 'win' : (f.arr[k] === null ? 'dim' : (f.grown ? 'found' : 'base')), f.arr[k] === null ? '' : f.arr[k]);
+      tx.a.textContent = 'size = ' + f.size + '   capacity = ' + f.arr.length; tx.b.textContent = 'characters copied by growth: ' + f.copies;
+    } else {
+      for (k = 0; k < f.cps.length; k++) rA.set(k, (f.i != null && f.owner[f.i] === k) ? 'on' : 'base', f.cps[k]);
+      for (k = 0; k < f.units.length; k++) rB.set(k, (f.i != null && f.owner[f.i] === k) ? 'on' : 'base', hex(f.units[k]));
+      tx.a.textContent = 'count = ' + f.count; tx.b.textContent = 'length() = ' + f.units.length;
+    }
+  }
+  function parseWord(v) {
+    var t = String(v.text).trim();
+    if (!t) return { ok: false, error: 'Enter some text.' };
+    if (!/^[A-Za-z0-9]+$/.test(t)) return { ok: false, error: 'Use letters and digits only.' };
+    if (t.length > 10) return { ok: false, error: 'Use at most 10 characters.' };
+    return { ok: true, input: { text: t } };
+  }
+  function parseCp(v) {
+    var t = String(v.text);
+    if (!t.trim()) return { ok: false, error: 'Enter some text.' };
+    if (Array.from(t).length > 6) return { ok: false, error: 'Use at most 6 characters.' };
+    return { ok: true, input: { text: t } };
+  }
+  function wordInput(def) { return { fields: [{ id: 'text', label: 'Text', value: def, width: '10em' }], presets: [{ label: 'algorithm', values: { text: 'algorithm' } }, { label: 'abcdef', values: { text: 'abcdef' } }, { label: 'a', values: { text: 'a' } }], parse: parseWord }; }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'cat', label: 'Build with +', code: { java: CAT_JAVA, python: CAT_PY }, lineMap: MAPS.cat, frames: catFrames, input: wordInput('algorithm'), summary: function (i) { return 'Step k copies k characters, so ' + i.text.length + ' steps copy ' + (i.text.length * (i.text.length + 1) / 2) + ' in all: O(n²).'; } },
+      { id: 'sb', label: 'Build with a builder', code: { java: SB_JAVA, python: SB_PY }, lineMap: MAPS.sb, frames: sbFrames, input: wordInput('algorithm'), summary: function () { return 'Growth copies are rare and geometric, so the total is O(n): each append is O(1) amortised.'; } },
+      { id: 'cp', label: 'Characters vs code units', code: { java: CP_JAVA, python: CP_PY }, lineMap: MAPS.cp, frames: cpFrames,
+        input: { fields: [{ id: 'text', label: 'Text', value: 'a😀b', width: '10em' }], presets: [{ label: 'a😀b', values: { text: 'a😀b' } }, { label: 'plain: hello', values: { text: 'hello' } }, { label: 'two emoji', values: { text: '😀🚀' } }], parse: parseCp },
+        summary: function () { return 'length() counts UTF-16 units, not characters. A character outside the first 65,536 takes two units.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Strings'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { cat: function (t) { return catFrames({ text: t }); }, sb: function (t) { return sbFrames({ text: t }); }, cp: function (t) { return cpFrames({ text: t }); } }, code: { cat: { java: CAT_JAVA, python: CAT_PY }, sb: { java: SB_JAVA, python: SB_PY }, cp: { java: CP_JAVA, python: CP_PY } } };
+
+})();
+</script>
+</body>
+</html>

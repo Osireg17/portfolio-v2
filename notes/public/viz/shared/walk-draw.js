@@ -35,7 +35,7 @@
   var STATE = {
     base: { fill: '--w-cell', text: '', op: 1 }, on: { fill: '--w-on', text: '--w-on-text', op: 1 },
     found: { fill: '--w-found', text: '#fff', op: 1 }, win: { fill: '--w-win', text: '', op: 1 },
-    bad: { fill: '--bad', text: '#fff', op: 1 }, dim: { fill: '--w-cell', text: '', op: 0.28 }
+    bad: { fill: '--bad', text: '#fff', op: 1 }, dim: { fill: '--w-cell', text: '', op: 0.28 }, gone: { fill: '--w-cell', text: '', op: 0 }
   };
   D.STATE = STATE;
   D.setCell = function (c, state, text) {
@@ -163,12 +163,13 @@
     var arrows = mk('g', {}, svg);
     return {
       cx: cx, y: y, h: h, cw: cw, n: n,
-      set: function (k, state) { if (els[k] && !els[k].isNull) D.setCell(els[k], state); },
+      set: function (k, state, text) { if (els[k] && !els[k].isNull) D.setCell(els[k], state, text); },
       draw: function (links) {
         arrows.textContent = '';
         links.forEach(function (l) {
           var x1 = cx(l.from), x2 = cx(l.to), my = y + h / 2, d;
-          if (l.to === l.from + 1) d = 'M' + (x1 + cw / 2) + ',' + (my - 7) + ' L' + (x2 - cw / 2 - 4) + ',' + (my - 7);
+          if (l.to === l.from) d = 'M' + (x1 - 12) + ',' + (y + h) + ' C' + (x1 - 46) + ',' + (y + h + 58) + ' ' + (x1 + 46) + ',' + (y + h + 58) + ' ' + (x1 + 12) + ',' + (y + h + 4);
+          else if (l.to === l.from + 1) d = 'M' + (x1 + cw / 2) + ',' + (my - 7) + ' L' + (x2 - cw / 2 - 4) + ',' + (my - 7);
           else if (l.to === l.from - 1) d = 'M' + (x1 - cw / 2) + ',' + (my + 9) + ' L' + (x2 + cw / 2 + 4) + ',' + (my + 9);
           else if (l.to > l.from) d = 'M' + x1 + ',' + y + ' C' + x1 + ',' + (y - 46) + ' ' + x2 + ',' + (y - 46) + ' ' + x2 + ',' + (y - 4);
           else d = 'M' + x1 + ',' + (y + h) + ' C' + x1 + ',' + (y + h + 50) + ' ' + x2 + ',' + (y + h + 50) + ' ' + x2 + ',' + (y + h + 4);

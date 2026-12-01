@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ring buffer deque walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, DEQUE = true, CAP0 = 4;
+  var QJ = [
+    '// methods of RingQueue (fields: int[] q = new int[4], int head, int size)',
+    'void enqueue(int x) {',
+    '    if (size == q.length) grow();                   // full: double, unwrapping',
+    '    q[(head + size) % q.length] = x;                // next free slot, wrapping round',
+    '    size++;',
+    '}',
+    '',
+    'int dequeue() {',
+    '    if (size == 0) throw new IllegalStateException("empty");',
+    '    int x = q[head];',
+    '    head = (head + 1) % q.length;                   // front moves on, wrapping round',
+    '    size--;',
+    '    return x;',
+    '}',
+    '',
+    'void grow() {',
+    '    int[] bigger = new int[2 * q.length];',
+    '    for (int k = 0; k < size; k++) bigger[k] = q[(head + k) % q.length];   // logical order',
+    '    q = bigger;',
+    '    head = 0;',
+    '}'
+  ];
+  var QP = [
+    '# methods of RingQueue (fields: q = [0] * 4, head = 0, size = 0)',
+    'def enqueue(self, x):',
+    '    if self.size == len(self.q):',
+    '        self.grow()                                 # full: double, unwrapping',
+    '    self.q[(self.head + self.size) % len(self.q)] = x   # next free slot, wrapping round',
+    '    self.size += 1',
+    '',
+    'def dequeue(self):',
+    '    if self.size == 0:',
+    '        raise ValueError("empty")',
+    '    x = self.q[self.head]',
+    '    self.head = (self.head + 1) % len(self.q)       # front moves on, wrapping round',
+    '    self.size -= 1',
+    '    return x',
+    '',
+    'def grow(self):',
+    '    bigger = [0] * (2 * len(self.q))',
+    '    for k in range(self.size):',
+    '        bigger[k] = self.q[(self.head + k) % len(self.q)]   # logical order',
+    '    self.q = bigger',
+    '    self.head = 0'
+  ];
+  var DJ = [
+    '// methods of RingDeque (fields: int[] q = new int[4], int head, int size)',
+    'void addLast(int x) {',
+    '    if (size == q.length) grow();',
+    '    q[(head + size) % q.length] = x;',
+    '    size++;',
+    '}',
+    '',
+    'void addFirst(int x) {',
+    '    if (size == q.length) grow();',
+    '    head = (head - 1 + q.length) % q.length;        // step back, wrapping round',
+    '    q[head] = x;',
+    '    size++;',
+    '}',
+    '',
+    'int removeFirst() {',
+    '    if (size == 0) throw new IllegalStateException("empty");',
+    '    int x = q[head];',
+    '    head = (head + 1) % q.length;',
+    '    size--;',
+    '    return x;',
+    '}',
+    '',
+    'int removeLast() {',
+    '    if (size == 0) throw new IllegalStateException("empty");',
+    '    int x = q[(head + size - 1) % q.length];        // the last item, wrapping round',
+    '    size--;',
+    '    return x;',
+    '}',
+    '',
+    'void grow() {',
+    '    int[] bigger = new int[2 * q.length];',
+    '    for (int k = 0; k < size; k++) bigger[k] = q[(head + k) % q.length];',
+    '    q = bigger;',
+    '    head = 0;',
+    '}'
+  ];
+  var DP = [
+    '# methods of RingDeque (fields: q = [0] * 4, head = 0, size = 0)',
+    'def add_last(self, x):',
+    '    if self.size == len(self.q):',
+    '        self.grow()',
+    '    self.q[(self.head + self.size) % len(self.q)] = x',
+    '    self.size += 1',
+    '',
+    'def add_first(self, x):',
+    '    if self.size == len(self.q):',
+    '        self.grow()',
+    '    self.head = (self.head - 1) % len(self.q)       # step back, wrapping round',
+    '    self.q[self.head] = x',
+    '    self.size += 1',
+    '',
+    'def remove_first(self):',
+    '    if self.size == 0:',
+    '        raise ValueError("empty")',
+    '    x = self.q[self.head]',
+    '    self.head = (self.head + 1) % len(self.q)',
+    '    self.size -= 1',
+    '    return x',
+    '',
+    'def remove_last(self):',
+    '    if self.size == 0:',
+    '        raise ValueError("empty")',
+    '    x = self.q[(self.head + self.size - 1) % len(self.q)]   # the last item, wrapping round',
+    '    self.size -= 1',
+    '    return x',
+    '',
+    'def grow(self):',
+    '    bigger = [0] * (2 * len(self.q))',
+    '    for k in range(self.size):',
+    '        bigger[k] = self.q[(self.head + k) % len(self.q)]',
+    '    self.q = bigger',
+    '    self.head = 0'
+  ];
+  function at(code, snip, nth) { var c = 0; for (var r = 0; r < code.length; r++) if (code[r].indexOf(snip) >= 0 && c++ === (nth || 0)) return r; throw new Error('no line: ' + snip); }
+  function mapQ(j, p) {
+    return {
+      java: { AL_CALL: at(j, 'void enqueue'), AL_FULL: at(j, 'size == q.length'), AL_WRITE: at(j, 'q[(head + size)'), AL_SIZE: at(j, 'size++'), RF_CALL: at(j, 'int dequeue'), RF_EMPTY: at(j, 'size == 0'), RF_READ: at(j, 'int x = q[head]'), RF_ADV: at(j, 'head = (head + 1)'), RF_SIZE: [at(j, 'size--'), at(j, 'return x', 0)], G_ALLOC: at(j, 'new int[2'), G_COPY: at(j, 'for (int k'), G_SWAP: [at(j, 'q = bigger'), at(j, 'head = 0')] },
+      python: { AL_CALL: at(p, 'def enqueue'), AL_FULL: [at(p, 'if self.size == len'), at(p, 'self.grow()')], AL_WRITE: at(p, 'self.q[(self.head + self.size)'), AL_SIZE: at(p, 'self.size += 1'), RF_CALL: at(p, 'def dequeue'), RF_EMPTY: [at(p, 'if self.size == 0'), at(p, 'raise')], RF_READ: at(p, 'x = self.q[self.head]'), RF_ADV: at(p, 'self.head = (self.head + 1)'), RF_SIZE: [at(p, 'self.size -= 1'), at(p, 'return x')], G_ALLOC: at(p, 'bigger = [0]'), G_COPY: [at(p, 'for k in range'), at(p, 'bigger[k]')], G_SWAP: [at(p, 'self.q = bigger'), at(p, 'self.head = 0')] }
+    };
+  }
+  function mapD(j, p) {
+    return {
+      java: { AL_CALL: at(j, 'void addLast'), AL_FULL: at(j, 'size == q.length', 0), AL_WRITE: at(j, 'q[(head + size)'), AL_SIZE: at(j, 'size++', 0), AF_CALL: at(j, 'void addFirst'), AF_FULL: at(j, 'size == q.length', 1), AF_HEAD: at(j, 'head = (head - 1'), AF_WRITE: at(j, 'q[head] = x'), AF_SIZE: at(j, 'size++', 1), RF_CALL: at(j, 'int removeFirst'), RF_EMPTY: at(j, 'size == 0', 0), RF_READ: at(j, 'int x = q[head]'), RF_ADV: at(j, 'head = (head + 1)'), RF_SIZE: [at(j, 'size--', 0), at(j, 'return x', 0)], RL_CALL: at(j, 'int removeLast'), RL_EMPTY: at(j, 'size == 0', 1), RL_READ: at(j, 'q[(head + size - 1)'), RL_SIZE: [at(j, 'size--', 1), at(j, 'return x', 1)], G_ALLOC: at(j, 'new int[2'), G_COPY: at(j, 'for (int k'), G_SWAP: [at(j, 'q = bigger'), at(j, 'head = 0')] },
+      python: { AL_CALL: at(p, 'def add_last'), AL_FULL: [at(p, 'if self.size == len', 0), at(p, 'self.grow()', 0)], AL_WRITE: at(p, 'self.q[(self.head + self.size)'), AL_SIZE: at(p, 'self.size += 1', 0), AF_CALL: at(p, 'def add_first'), AF_FULL: [at(p, 'if self.size == len', 1), at(p, 'self.grow()', 1)], AF_HEAD: at(p, 'self.head = (self.head - 1)'), AF_WRITE: at(p, 'self.q[self.head] = x'), AF_SIZE: at(p, 'self.size += 1', 1), RF_CALL: at(p, 'def remove_first'), RF_EMPTY: [at(p, 'if self.size == 0', 0), at(p, 'raise', 0)], RF_READ: at(p, 'x = self.q[self.head]'), RF_ADV: at(p, 'self.head = (self.head + 1)'), RF_SIZE: [at(p, 'self.size -= 1', 0), at(p, 'return x', 0)], RL_CALL: at(p, 'def remove_last'), RL_EMPTY: [at(p, 'if self.size == 0', 1), at(p, 'raise', 1)], RL_READ: at(p, 'x = self.q[(self.head + self.size - 1)'), RL_SIZE: [at(p, 'self.size -= 1', 1), at(p, 'return x', 1)], G_ALLOC: at(p, 'bigger = [0]'), G_COPY: [at(p, 'for k in range'), at(p, 'bigger[k]')], G_SWAP: [at(p, 'self.q = bigger'), at(p, 'self.head = 0')] }
+    };
+  }
+  var CODE = DEQUE ? { java: DJ, python: DP } : { java: QJ, python: QP };
+  var MAP = DEQUE ? mapD(DJ, DP) : mapQ(QJ, QP);
+  var NAME = DEQUE ? { al: 'addLast', af: 'addFirst', rf: 'removeFirst', rl: 'removeLast' } : { al: 'enqueue', rf: 'dequeue' };
+
+  function frames(inp) {
+    var q = [], head = 0, size = 0, F = [], out = [], k;
+    for (k = 0; k < CAP0; k++) q.push(null);
+    function P(lines, cap, o) { var f = { lines: lines, cap: cap, q: q.slice(), head: head, size: size, out: out.slice() }; for (var z in o) f[z] = o[z]; F.push(f); }
+    function grow(owner) {
+      var n = q.length, nq = []; for (k = 0; k < 2 * n; k++) nq.push(null);
+      P(['G_ALLOC'], 'grow(): allocate a new array of ' + (2 * n) + ' slots. The old array is still live.', { newLen: 2 * n });
+      var temp = nq.slice();
+      for (k = 0; k < size; k++) {
+        var src = (head + k) % n; temp[k] = q[src];
+        P(['G_COPY'], 'Copy item ' + q[src] + ' from slot ' + src + ' of the old array to slot ' + k + ' of the new one. Reading from (head + ' + k + ') % ' + n + ' = ' + src + ' puts the items in logical order, so the wrap-around is gone.', { src: src, nq: temp.slice(), dst: k, newLen: 2 * n });
+      }
+      q = temp; head = 0;
+      P(['G_SWAP'], 'q = bigger and head = 0. The queue now starts at slot 0 with no wrap.', { swapped: true });
+    }
+    P([DEQUE ? 'AL_CALL' : 'AL_CALL'], 'An empty ' + (DEQUE ? 'deque' : 'queue') + ' on a ring buffer of ' + CAP0 + ' slots. head is the slot of the front item, and size says how many items there are. Run the operations in turn.', {});
+    inp.ops.forEach(function (op) {
+      var len = q.length;
+      if (op.t === 'al') {
+        P(['AL_CALL'], NAME.al + '(' + op.x + ').', {});
+        if (size === q.length) { P(['AL_FULL'], 'size (' + size + ') equals the length (' + q.length + '): the ring is full, so grow it first.', { full: true }); grow(); }
+        else P(['AL_FULL'], 'size (' + size + ') is below the length (' + q.length + '): there is room.', {});
+        var slot = (head + size) % q.length;
+        q[slot] = op.x; size++;
+        P(['AL_WRITE'], 'The back is at (head + size) % length = (' + head + ' + ' + (size - 1) + ') % ' + q.length + ' = ' + slot + '. ' + (slot < head ? 'That wrapped past the end of the array to the start. ' : '') + 'Write ' + op.x + ' there.', { fresh: slot });
+        P(['AL_SIZE'], 'size is now ' + size + '.', { fresh: slot });
+      } else if (op.t === 'af') {
+        P(['AF_CALL'], NAME.af + '(' + op.x + ').', {});
+        if (size === q.length) { P(['AF_FULL'], 'size equals the length: full, so grow first.', { full: true }); grow(); }
+        else P(['AF_FULL'], 'size (' + size + ') is below the length (' + q.length + '): there is room.', {});
+        var nh = (head - 1 + q.length) % q.length;
+        head = nh;
+        P(['AF_HEAD'], 'Step the head back one slot, wrapping round: (head - 1 + length) % length = ' + head + '. ' + (head === q.length - 1 ? 'It wrapped from the start to the end of the array. ' : ''), {});
+        q[head] = op.x; size++;
+        P(['AF_WRITE'], 'Write ' + op.x + ' into q[' + head + '], now the front.', { fresh: head });
+        P(['AF_SIZE'], 'size is now ' + size + '.', { fresh: head });
+      } else if (op.t === 'rf') {
+        P(['RF_CALL'], NAME.rf + '().', {});
+        if (size === 0) { out.push('!'); P(['RF_EMPTY'], 'size is 0: there is nothing to remove, so this fails with "empty".', { bad: true }); return; }
+        P(['RF_EMPTY'], 'size is ' + size + ', so the ' + (DEQUE ? 'deque' : 'queue') + ' is not empty.', {});
+        var x = q[head]; out.push(x);
+        P(['RF_READ'], 'The front is q[head] = q[' + head + '] = ' + x + '.', { read: head });
+        var oh = head; head = (head + 1) % q.length;
+        P(['RF_ADV'], 'The head moves on to (head + 1) % length = ' + head + '. ' + (head < oh ? 'It wrapped round to the start. ' : '') + 'Nothing is shifted: only the head index changes.', { read: oh });
+        size--;
+        P(['RF_SIZE'], 'size is now ' + size + '; return ' + x + '. The old slot keeps a stale copy, but it is outside the live range.', { read: oh });
+      } else {
+        P(['RL_CALL'], NAME.rl + '().', {});
+        if (size === 0) { out.push('!'); P(['RL_EMPTY'], 'size is 0: there is nothing to remove, so this fails with "empty".', { bad: true }); return; }
+        P(['RL_EMPTY'], 'size is ' + size + ', so the deque is not empty.', {});
+        var li = (head + size - 1) % q.length, y = q[li]; out.push(y);
+        P(['RL_READ'], 'The back is at (head + size - 1) % length = (' + head + ' + ' + (size - 1) + ') % ' + q.length + ' = ' + li + ', holding ' + y + '.', { read: li });
+        size--;
+        P(['RL_SIZE'], 'size is now ' + size + '; return ' + y + '. Only the count changed. No other item moved.', { read: li });
+      }
+    });
+    var l = F[F.length - 1]; l.done = true;
+    var items = []; for (k = 0; k < size; k++) items.push(q[(head + k) % q.length]);
+    l.result = { items: items, cap: q.length, out: out.slice() };
+    return F;
+  }
+
+  var svg, built = null, row, rowN, pHead, pTail, tx = {};
+  function build(f) {
+    var n = f.q.length, nn = f.newLen || 0, key = n + '/' + nn; if (built === key) return; built = key;
+    var W = 760, mx = Math.max(n, nn), cw = Math.min(48, Math.floor((W - 48) / mx) - 6);
+    D.reset(svg, W, nn ? 330 : 300);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    D.text(svg, 24, 70, nn ? 'old array' : 'ring buffer: head is the front, tail is the next free slot', 'm', 'start');
+    row = D.row(svg, { vals: Array(n).fill(''), y: 108, cw: cw, gap: 6, h: 52, W: W, idx: true, x0: 24 });
+    rowN = null;
+    if (nn) { D.text(svg, 24, 220, 'new array', 'm', 'start'); rowN = D.row(svg, { vals: Array(nn).fill(''), y: 232, cw: cw, gap: 6, h: 52, W: W, x0: 24 }); }
+    else { pHead = D.ptr(svg, { label: 'head', y: 190, dir: 'up', len: 30 }); pTail = D.ptr(svg, { label: 'tail', y: 190, dir: 'up', len: 30 }); }
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; build(f); var n = f.q.length, k, live = {}, i;
+    for (i = 0; i < f.size; i++) live[(f.head + i) % n] = 1;
+    for (k = 0; k < n; k++) {
+      var st = live[k] ? 'base' : 'dim';
+      if (f.fresh === k) st = 'win'; else if (f.read === k) st = 'found'; else if (f.src === k) st = 'found'; else if (f.bad && false) st = 'bad';
+      row.set(k, st, f.q[k] === null ? '' : f.q[k]);
+    }
+    if (rowN) for (k = 0; k < rowN.n; k++) rowN.set(k, f.dst === k ? 'win' : (f.nq && f.nq[k] !== null ? 'base' : 'dim'), f.nq && f.nq[k] !== null ? f.nq[k] : '');
+    else {
+      var tail = (f.head + f.size) % n, same = tail === f.head;
+      pHead.at(row.cx(f.head), same ? -30 : 0); pTail.at(row.cx(tail), same ? 30 : 0);
+    }
+    tx.a.textContent = 'head = ' + f.head + ',  size = ' + f.size + ',  length = ' + n;
+    tx.b.textContent = f.out.length ? 'returned: ' + f.out.join(', ') : '';
+  }
+  function parse(v) {
+    var toks = String(v.ops).trim().split(/\s+/).filter(Boolean), ops = [];
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i], m;
+      if (t === '-') ops.push({ t: 'rf' });
+      else if (DEQUE && t === '~') ops.push({ t: 'rl' });
+      else if ((m = /^\+(-?\d+)$/.exec(t))) ops.push({ t: 'al', x: Number(m[1]) });
+      else if (DEQUE && (m = /^\^(-?\d+)$/.exec(t))) ops.push({ t: 'af', x: Number(m[1]) });
+      else return { ok: false, error: DEQUE ? 'Use +5 (add last), ^5 (add first), - (remove first), ~ (remove last), separated by spaces.' : 'Use +5 to add 5 at the back and - to remove from the front, separated by spaces.' };
+    }
+    if (!ops.length) return { ok: false, error: 'Enter at least one operation.' };
+    if (ops.length > 14) return { ok: false, error: 'Use at most 14 operations.' };
+    return { ok: true, input: { ops: ops } };
+  }
+  var presets = DEQUE
+    ? [{ label: 'Both ends', values: { ops: '+1 +2 ^3 ^4 - ~' } }, { label: 'Wrap at the front', values: { ops: '+1 +2 ^3 ^4' } }, { label: 'Grow while wrapped', values: { ops: '+1 +2 +3 +4 - - +5 +6 ^7 ^8' } }, { label: 'Empty', values: { ops: '- ~' } }]
+    : [{ label: 'Wrap around', values: { ops: '+1 +2 +3 +4 - - +5 +6' } }, { label: 'Grow while wrapped', values: { ops: '+1 +2 +3 +4 - - +5 +6 +7' } }, { label: 'Fill and drain', values: { ops: '+1 +2 +3 - - -' } }, { label: 'Empty', values: { ops: '-' } }];
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{ id: 'ops', label: DEQUE ? 'both ends' : 'enqueue and dequeue', code: CODE, lineMap: MAP, frames: frames,
+      input: { fields: [{ id: 'ops', label: 'Operations', value: DEQUE ? '+1 +2 ^3 ^4 - ~' : '+1 +2 +3 +4 - - +5 +6', width: '17em' }], presets: presets, parse: parse },
+      summary: function () { return DEQUE ? 'Every end operation moves one index modulo the length: O(1), and no item is ever shifted.' : 'Enqueue and dequeue each change one index and one counter: O(1). Growing copies the items once, in logical order.'; } }],
+    stage: { init: function (el) { svg = D.svg(el, DEQUE ? 'Ring buffer deque' : 'Ring buffer queue'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { ops: function (ops) { return frames({ ops: ops }); } }, code: { ops: CODE } };
+
+})();
+</script>
+</body>
+</html>

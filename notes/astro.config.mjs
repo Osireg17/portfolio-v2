@@ -72,6 +72,15 @@ export default defineConfig({
           items: [
             { label: 'Start here', slug: 'dsa' },
             { label: '1. Foundations', collapsed: true, autogenerate: { directory: 'dsa/foundations' } },
+            {
+              label: '2. Data structures',
+              collapsed: true,
+              items: [
+                { label: 'Arrays and strings', collapsed: true, autogenerate: { directory: 'dsa/data-structures/arrays-and-strings' } },
+                { label: 'Linked lists', collapsed: true, autogenerate: { directory: 'dsa/data-structures/linked-lists' } },
+                { label: 'Stacks and queues', collapsed: true, autogenerate: { directory: 'dsa/data-structures/stacks-and-queues' } },
+              ],
+            },
           ],
         },
         { label: 'LeetCode Patterns', collapsed: true, autogenerate: { directory: 'leetcode-patterns' } },

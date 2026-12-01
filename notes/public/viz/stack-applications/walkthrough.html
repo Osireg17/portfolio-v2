@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stack applications walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var BR_JAVA = [
+    'static boolean balanced(String s) {',
+    '    Deque<Character> stack = new ArrayDeque<>();',
+    '    for (char c : s.toCharArray()) {',
+    '        if ("([{".indexOf(c) >= 0) {',
+    '            stack.push(c);                       // opener: remember it',
+    '        } else if (")]}".indexOf(c) >= 0) {',
+    '            if (stack.isEmpty() || "([{".indexOf(stack.pop()) != ")]}".indexOf(c))',
+    '                return false;                    // closer with no matching opener',
+    '        }',
+    '    }',
+    '    return stack.isEmpty();                      // leftovers are unmatched openers',
+    '}'
+  ];
+  var BR_PY = [
+    'def balanced(s):',
+    '    stack = []',
+    '    for c in s:',
+    '        if c in "([{":',
+    '            stack.append(c)                  # opener: remember it',
+    '        elif c in ")]}":',
+    '            if not stack or "([{".index(stack.pop()) != ")]}".index(c):',
+    '                return False                 # closer with no matching opener',
+    '    return not stack                         # leftovers are unmatched openers'
+  ];
+  var PF_JAVA = [
+    'static int evalPostfix(String[] tokens) {',
+    '    Deque<Integer> stack = new ArrayDeque<>();',
+    '    for (String t : tokens) {',
+    '        if ("+-*/".contains(t)) {',
+    '            int b = stack.pop(), a = stack.pop();    // the right operand comes off first',
+    '            stack.push(apply(t, a, b));',
+    '        } else {',
+    '            stack.push(Integer.parseInt(t));',
+    '        }',
+    '    }',
+    '    return stack.pop();',
+    '}',
+    '',
+    'static int apply(String op, int a, int b) {',
+    '    return switch (op) { case "+" -> a + b; case "-" -> a - b; case "*" -> a * b; default -> a / b; };',
+    '}'
+  ];
+  var PF_PY = [
+    'def eval_postfix(tokens):',
+    '    stack = []',
+    '    for t in tokens:',
+    '        if t in ("+", "-", "*", "/"):',
+    '            b = stack.pop()                  # the right operand comes off first',
+    '            a = stack.pop()',
+    '            stack.append(apply(t, a, b))',
+    '        else:',
+    '            stack.append(int(t))',
+    '    return stack.pop()',
+    '',
+    'def apply(op, a, b):',
+    '    if op == "+": return a + b',
+    '    if op == "-": return a - b',
+    '    if op == "*": return a * b',
+    '    return int(a / b)                        # truncate toward zero, like Java'
+  ];
+  var MAPS = {
+    br: { java: { CALL: 0, INIT: 1, LOOP: 2, OPEN: [3, 4], CLOSE: [5, 6], FALSE: [6, 7], RET: 10 }, python: { CALL: 0, INIT: 1, LOOP: 2, OPEN: [3, 4], CLOSE: [5, 6], FALSE: [6, 7], RET: 8 } },
+    pf: { java: { CALL: 0, INIT: 1, LOOP: 2, OP: 3, POP: 4, APPLY: 5, NUM: [6, 7], RET: 10 }, python: { CALL: 0, INIT: 1, LOOP: 2, OP: 3, POP: [4, 5], APPLY: 6, NUM: [7, 8], RET: 9 } }
+  };
+
+  function brFrames(inp) {
+    var cs = Array.from(inp.s), st = [], F = [], i, c;
+    function P(lines, cap, o) { var f = { mode: 'br', lines: lines, cap: cap, toks: cs, stack: st.slice() }; for (var q in o) f[q] = o[q]; F.push(f); }
+    function fin(v) { var l = F[F.length - 1]; l.done = true; l.result = { ok: v }; }
+    P(['CALL'], 'Check whether every bracket in "' + cs.join('') + '" is closed by the right kind, in the right order.', {});
+    P(['INIT'], 'The stack starts empty. It will hold openers that are still waiting for their closer.', {});
+    for (i = 0; i < cs.length; i++) {
+      c = cs[i];
+      P(['LOOP'], 'Next character: ' + c + '.', { i: i });
+      if ('([{'.indexOf(c) >= 0) {
+        st.push(c);
+        P(['OPEN'], c + ' is an opener, so push it. The most recent opener is on top, and it is the first one that must be closed.', { i: i, pushed: true });
+      } else if (')]}'.indexOf(c) >= 0) {
+        if (!st.length) { P(['FALSE'], c + ' is a closer but the stack is empty: nothing is waiting to be closed. Return false.', { i: i, bad: true }); fin(false); return F; }
+        var top = st.pop(), want = ')]}'['([{'.indexOf(top)];
+        if (want !== c) { P(['FALSE'], c + ' is a closer, so pop the top (' + top + '). It needs ' + want + ', not ' + c + ': the brackets cross. Return false.', { i: i, bad: true, popped: top }); fin(false); return F; }
+        P(['CLOSE'], c + ' is a closer, so pop the top (' + top + '). ' + top + ' and ' + c + ' match, so they cancel.', { i: i, popped: top });
+      } else {
+        P(['LOOP'], c + ' is not a bracket, so it is ignored.', { i: i });
+      }
+    }
+    var ok = st.length === 0;
+    P(['RET'], ok ? 'The whole string is read and the stack is empty: every opener was closed. Return true.' : 'The string ended with ' + st.length + ' opener' + (st.length === 1 ? '' : 's') + ' still on the stack, so they were never closed. Return false.', { i: null, bad: !ok });
+    fin(ok);
+    return F;
+  }
+  function apply(op, a, b) { return op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : Math.trunc(a / b); }
+  function pfFrames(inp) {
+    var ts = inp.tokens, st = [], F = [], i;
+    function P(lines, cap, o) { var f = { mode: 'pf', lines: lines, cap: cap, toks: ts, stack: st.slice() }; for (var q in o) f[q] = o[q]; F.push(f); }
+    P(['CALL'], 'Evaluate the postfix expression ' + ts.join(' ') + '. Operators come after their operands, so no brackets or precedence rules are needed.', {});
+    P(['INIT'], 'The stack starts empty. It holds values that have not yet been used by an operator.', {});
+    for (i = 0; i < ts.length; i++) {
+      var t = ts[i], isOp = '+-*/'.indexOf(t) >= 0 && t.length === 1;
+      P(['LOOP'], 'Next token: ' + t + '.', { i: i });
+      if (isOp) {
+        P(['OP'], t + ' is an operator, so it needs two values from the stack.', { i: i });
+        var b = st.pop(), a = st.pop();
+        P(['POP'], 'Pop b = ' + b + ' first (the right operand), then a = ' + a + '.', { i: i, b: b, a: a });
+        var r = apply(t, a, b); st.push(r);
+        P(['APPLY'], 'Compute ' + a + ' ' + t + ' ' + b + ' = ' + r + ' and push the result back.', { i: i, pushed: true });
+      } else {
+        st.push(Number(t));
+        P(['NUM'], t + ' is a number, so push it.', { i: i, pushed: true });
+      }
+    }
+    var v = st.pop();
+    P(['RET'], 'Pop the last value: ' + v + '. That is the result.', { i: null, value: v });
+    var l = F[F.length - 1]; l.done = true; l.result = { value: v };
+    return F;
+  }
+
+  var svg, built = null, rowT, stk, pI, tx = {};
+  function build(f) {
+    var n = f.toks.length, key = f.mode + n; if (built === key) return; built = key;
+    var W = 760, H = 345; D.reset(svg, W, H);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    var cw = Math.min(44, Math.floor(560 / Math.max(n, 1)) - 6);
+    rowT = D.row(svg, { vals: Array(n).fill(''), y: 104, cw: cw, gap: 6, h: 48, W: W, x0: 24, idx: true });
+    pI = D.ptr(svg, { label: 'next', y: 50 });
+    stk = D.boxes(svg, { x: 620, y: 300, dir: 'v', w: 110, h: 32, gap: 6, title: 'Stack (top is up)', titleY: 326, anchor: 'start', empty: '(empty)' });
+    tx.c = D.text(svg, 24, 220, '', 'm', 'start'); tx.d = D.text(svg, 24, 250, '', 'm', 'start');
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; build(f); var k;
+    for (k = 0; k < f.toks.length; k++) rowT.set(k, f.i === k ? (f.bad ? 'bad' : 'on') : (f.i != null && k < f.i ? 'win' : 'base'), f.toks[k]);
+    pI.at(f.i == null ? null : rowT.cx(f.i));
+    stk.set(f.stack.map(function (v, q) { return { t: v, cls: q === f.stack.length - 1 && f.pushed ? 'win' : '' }; }));
+    tx.a.textContent = f.mode === 'br' ? 'stack depth = ' + f.stack.length : (f.value != null ? 'result = ' + f.value : 'values on the stack = ' + f.stack.length);
+    tx.b.textContent = '';
+    tx.c.textContent = f.popped ? 'popped: ' + f.popped : (f.b != null ? 'b = ' + f.b + ',  a = ' + f.a : '');
+    tx.d.textContent = '';
+  }
+  function parseBr(v) {
+    var s = String(v.s).trim();
+    if (!s) return { ok: false, error: 'Enter some text.' };
+    if (Array.from(s).length > 12) return { ok: false, error: 'Use at most 12 characters.' };
+    var depth = 0, mx = 0; Array.from(s).forEach(function (c) { if ('([{'.indexOf(c) >= 0) mx = Math.max(mx, ++depth); else if (')]}'.indexOf(c) >= 0) depth = Math.max(0, depth - 1); });
+    if (mx > 6) return { ok: false, error: 'Use at most 6 nested openers.' };
+    return { ok: true, input: { s: s } };
+  }
+  function parsePf(v) {
+    var ts = String(v.e).trim().split(/\s+/).filter(Boolean), depth = 0;
+    if (!ts.length) return { ok: false, error: 'Enter some tokens.' };
+    if (ts.length > 11) return { ok: false, error: 'Use at most 11 tokens.' };
+    for (var i = 0; i < ts.length; i++) {
+      var t = ts[i];
+      if (t.length === 1 && '+-*/'.indexOf(t) >= 0) { if (depth < 2) return { ok: false, error: 'The operator ' + t + ' at position ' + (i + 1) + ' has fewer than two values before it.' }; depth--; }
+      else if (/^-?\d+$/.test(t)) depth++;
+      else return { ok: false, error: 'Use whole numbers and the operators + - * /, separated by spaces.' };
+    }
+    if (depth !== 1) return { ok: false, error: 'The expression should leave exactly one value, but it leaves ' + depth + '.' };
+    // reject division by zero
+    var st = [];
+    for (i = 0; i < ts.length; i++) { t = ts[i]; if (t.length === 1 && '+-*/'.indexOf(t) >= 0) { var b = st.pop(), a = st.pop(); if (t === '/' && b === 0) return { ok: false, error: 'Division by zero.' }; st.push(apply(t, a, b)); } else st.push(Number(t)); }
+    return { ok: true, input: { tokens: ts } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'br', label: 'Balanced brackets', code: { java: BR_JAVA, python: BR_PY }, lineMap: MAPS.br, frames: brFrames,
+        input: { fields: [{ id: 's', label: 'Text', value: '{[()]}', width: '12em' }], presets: [{ label: '{[()]}', values: { s: '{[()]}' } }, { label: '([)]', values: { s: '([)]' } }, { label: '((]', values: { s: '((]' } }, { label: '(()', values: { s: '(()' } }, { label: '())', values: { s: '())' } }], parse: parseBr },
+        summary: function () { return 'Each character is pushed or popped at most once: O(n) time, and the stack holds at most n openers: O(n) space.'; } },
+      { id: 'pf', label: 'Postfix evaluation', code: { java: PF_JAVA, python: PF_PY }, lineMap: MAPS.pf, frames: pfFrames,
+        input: { fields: [{ id: 'e', label: 'Postfix', value: '3 2 4 * +', width: '14em' }], presets: [{ label: '3 2 4 * +', values: { e: '3 2 4 * +' } }, { label: '3 2 + 4 *', values: { e: '3 2 + 4 *' } }, { label: '5 1 2 + 4 * + 3 -', values: { e: '5 1 2 + 4 * + 3 -' } }], parse: parsePf },
+        summary: function () { return 'Each token is pushed or popped a constant number of times: O(n). Postfix needs no precedence rules or brackets.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Stack applications'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { br: function (s) { return brFrames({ s: s }); }, pf: function (t) { return pfFrames({ tokens: t }); } }, code: { br: { java: BR_JAVA, python: BR_PY }, pf: { java: PF_JAVA, python: PF_PY } } };
+
+})();
+</script>
+</body>
+</html>

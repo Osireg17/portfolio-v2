@@ -22,10 +22,38 @@ Read these in order. Everything later cites them.
 | [Mathematical Foundations](/notes/dsa/foundations/mathematical-foundations/) | Logarithms, summations, induction, counting, modular arithmetic |
 | [Problem-Solving Techniques](/notes/dsa/foundations/problem-solving-techniques/) | A repeatable method from specification to tested solution |
 
+## 2. Data structures
+
+Each page covers the representation, the invariants, how each operation works, the cost with a derivation, the edge cases and where it shows up in interviews. Every structure has a walkthrough that runs the real operation.
+
+### Arrays and strings
+
+| Page | What it covers |
+|------|----------------|
+| [Arrays](/notes/dsa/data-structures/arrays-and-strings/arrays/) | Contiguous memory and O(1) access, the cost of shifting, row-major order and cache locality |
+| [Dynamic Arrays](/notes/dsa/data-structures/arrays-and-strings/dynamic-arrays/) | Doubling, shrinking at a quarter, why append is amortised O(1) |
+| [Strings](/notes/dsa/data-structures/arrays-and-strings/strings/) | Immutability, why `s = s + c` in a loop is O(n²), builders, UTF-16 code units |
+
+### Linked lists
+
+| Page | What it covers |
+|------|----------------|
+| [Singly Linked List](/notes/dsa/data-structures/linked-lists/singly-linked-list/) | Order in `next` references, the predecessor rule, insert, remove and search, why `removeLast` is O(n) |
+| [Doubly Linked List](/notes/dsa/data-structures/linked-lists/doubly-linked-list/) | The `prev` link, O(1) removal of a held node, the four-write insert, the CLRS sentinel version |
+| [Circular Linked List](/notes/dsa/data-structures/linked-lists/circular-linked-list/) | A ring with only a tail reference, O(1) at both ends and rotate, the Josephus problem |
+
+### Stacks and queues
+
+| Page | What it covers |
+|------|----------------|
+| [Stacks](/notes/dsa/data-structures/stacks-and-queues/stacks/) | LIFO, array and linked stacks, overflow and underflow, balanced brackets and postfix evaluation |
+| [Queues](/notes/dsa/data-structures/stacks-and-queues/queues/) | FIFO, the circular buffer, the linked queue, head and size versus head and tail |
+| [Deques](/notes/dsa/data-structures/stacks-and-queues/deques/) | Both ends in O(1), stepping the head backwards, sliding-window uses |
+
 ## Still to come
 
 | Part | Covers |
 |------|--------|
-| Data structures | Arrays and strings, linked lists, stacks and queues, hashing, trees, heaps, tries, graphs and union-find |
+| Data structures, continued | Hashing, trees, heaps, tries, graphs and union-find, advanced structures |
 | Algorithms | Searching, sorting, paradigms, graph, string, mathematical and complexity |
 | Quick reference | Complexity cheat sheets and templates |

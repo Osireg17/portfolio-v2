@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Circular linked list walkthrough</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw;
+  var AF_JAVA = [
+    '// methods of CircularList (one field: tail; the head is tail.next)',
+    'void addFirst(int x) {',
+    '    Node node = new Node(x, null);',
+    '    if (tail == null) {',
+    '        node.next = node;               // a one-node ring points at itself',
+    '        tail = node;',
+    '    } else {',
+    '        node.next = tail.next;          // new node points at the old head',
+    '        tail.next = node;               // tail points at the new node',
+    '    }',
+    '    size++;',
+    '}'
+  ];
+  var AF_PY = [
+    '# methods of CircularList (one field: tail; the head is tail.next)',
+    'def add_first(self, x):',
+    '    node = Node(x)',
+    '    if self.tail is None:',
+    '        node.next = node                # a one-node ring points at itself',
+    '        self.tail = node',
+    '    else:',
+    '        node.next = self.tail.next      # new node points at the old head',
+    '        self.tail.next = node           # tail points at the new node',
+    '    self.size += 1'
+  ];
+  var AL_JAVA = AF_JAVA.concat(['', 'void addLast(int x) {', '    addFirst(x);', '    tail = tail.next;                   // the new node becomes the tail', '}']);
+  var AL_PY = AF_PY.concat(['', 'def add_last(self, x):', '    self.add_first(x)', '    self.tail = self.tail.next          # the new node becomes the tail']);
+  var RF_JAVA = [
+    '// method of CircularList',
+    'int removeFirst() {',
+    '    Node first = tail.next;',
+    '    if (first == tail) tail = null;     // it was the only node',
+    '    else tail.next = first.next;',
+    '    size--;',
+    '    return first.item;',
+    '}'
+  ];
+  var RF_PY = [
+    '# method of CircularList',
+    'def remove_first(self):',
+    '    first = self.tail.next',
+    '    if first is self.tail:',
+    '        self.tail = None                # it was the only node',
+    '    else:',
+    '        self.tail.next = first.next',
+    '    self.size -= 1',
+    '    return first.item'
+  ];
+  var JO_JAVA = [
+    '// method of CircularList (consumes the ring)',
+    'int survivor(int k) {',
+    '    Node pred = tail;                   // pred.next is the first person',
+    '    while (pred.next != pred) {',
+    '        for (int s = 1; s < k; s++) pred = pred.next;',
+    '        pred.next = pred.next.next;     // remove the k-th person',
+    '    }',
+    '    return pred.item;',
+    '}'
+  ];
+  var JO_PY = [
+    '# method of CircularList (consumes the ring)',
+    'def survivor(self, k):',
+    '    pred = self.tail                    # pred.next is the first person',
+    '    while pred.next is not pred:',
+    '        for _ in range(k - 1):',
+    '            pred = pred.next',
+    '        pred.next = pred.next.next      # remove the k-th person',
+    '    return pred.item'
+  ];
+  function ix(code, snippet, nth) { var c = 0; for (var r = 0; r < code.length; r++) if (code[r].indexOf(snippet) >= 0 && c++ === (nth || 0)) return r; throw new Error('no line: ' + snippet); }
+  function afJ(c) { return { AF_CALL: ix(c, 'void addFirst'), AF_NEW: ix(c, 'Node node = new Node'), AF_IF: ix(c, 'if (tail == null)'), AF_SELF: ix(c, 'node.next = node'), AF_TAILSET: ix(c, 'tail = node;', 0), AF_NN: ix(c, 'node.next = tail.next'), AF_TN: ix(c, 'tail.next = node;'), AF_SIZE: ix(c, 'size++') }; }
+  function afP(c) { return { AF_CALL: ix(c, 'def add_first'), AF_NEW: ix(c, 'node = Node(x)'), AF_IF: ix(c, 'if self.tail is None'), AF_SELF: ix(c, 'node.next = node'), AF_TAILSET: ix(c, 'self.tail = node', 0), AF_NN: ix(c, 'node.next = self.tail.next'), AF_TN: ix(c, 'self.tail.next = node'), AF_SIZE: ix(c, 'self.size += 1') }; }
+  var MAPS = {
+    af: { java: afJ(AF_JAVA), python: afP(AF_PY) },
+    al: { java: (function () { var m = afJ(AL_JAVA); m.AL_CALL = ix(AL_JAVA, 'void addLast'); m.AL_ADD = ix(AL_JAVA, 'addFirst(x);'); m.AL_TAIL = ix(AL_JAVA, 'tail = tail.next'); return m; })(),
+      python: (function () { var m = afP(AL_PY); m.AL_CALL = ix(AL_PY, 'def add_last'); m.AL_ADD = ix(AL_PY, 'self.add_first(x)'); m.AL_TAIL = ix(AL_PY, 'self.tail = self.tail.next'); return m; })() },
+    rf: { java: { CALL: ix(RF_JAVA, 'int removeFirst'), FIRST: ix(RF_JAVA, 'Node first'), ONLY: ix(RF_JAVA, 'first == tail'), REST: ix(RF_JAVA, 'else tail.next'), SIZE: ix(RF_JAVA, 'size--'), RET: ix(RF_JAVA, 'return first.item') },
+      python: { CALL: ix(RF_PY, 'def remove_first'), FIRST: ix(RF_PY, 'first = self.tail.next'), ONLY: [ix(RF_PY, 'if first is self.tail'), ix(RF_PY, 'self.tail = None')], REST: [ix(RF_PY, 'else:'), ix(RF_PY, 'self.tail.next = first.next')], SIZE: ix(RF_PY, 'self.size -= 1'), RET: ix(RF_PY, 'return first.item') } },
+    jo: { java: { CALL: ix(JO_JAVA, 'int survivor'), INIT: ix(JO_JAVA, 'Node pred = tail'), LOOP: ix(JO_JAVA, 'while (pred.next != pred)'), COUNT: ix(JO_JAVA, 'for (int s'), REMOVE: ix(JO_JAVA, 'pred.next = pred.next.next'), RET: ix(JO_JAVA, 'return pred.item') },
+      python: { CALL: ix(JO_PY, 'def survivor'), INIT: ix(JO_PY, 'pred = self.tail'), LOOP: ix(JO_PY, 'while pred.next'), COUNT: [ix(JO_PY, 'for _ in range'), ix(JO_PY, 'pred = pred.next')], REMOVE: ix(JO_PY, 'pred.next = pred.next.next'), RET: ix(JO_PY, 'return pred.item') } }
+  };
+
+  // slots 0..m-1; nx[k] is the next slot or -1 for null; tail is a slot or -1
+  function mkState(vals, pres, order) {
+    var m = vals.length, nx = [], k;
+    for (k = 0; k < m; k++) nx[k] = -1;
+    for (k = 0; k < order.length; k++) nx[order[k]] = order[(k + 1) % order.length];
+    return { vals: vals, m: m, pres: pres.slice(), rem: vals.map(function () { return false; }), nx: nx, tail: order.length ? order[order.length - 1] : -1, size: order.length, steps: 0, showTail: true };
+  }
+  function ring(st) { var out = [], k = st.tail < 0 ? -1 : st.nx[st.tail], g = 0; if (k < 0) return out; do { out.push(st.vals[k]); k = st.nx[k]; } while (k !== st.nx[st.tail] && g++ < 40); return out; }
+  function snap(st, lines, cap, o) {
+    var f = { lines: lines, cap: cap, m: st.m, vals: st.vals, pres: st.pres.slice(), rem: st.rem.slice(), nx: st.nx.slice(), tail: st.tail, size: st.size, steps: st.steps, showTail: st.showTail };
+    for (var k in o) f[k] = o[k];
+    return f;
+  }
+  function nm(st, k) { return k < 0 ? 'null' : String(st.vals[k]); }
+  function finish(F, st, extra) { var l = F[F.length - 1]; l.done = true; l.result = { ring: ring(st), size: st.size, tail: st.tail < 0 ? null : st.vals[st.tail] }; for (var k in extra) l.result[k] = extra[k]; }
+
+  function addFrames(inp, last) {
+    var a = inp.a, x = inp.x, n = a.length, F = [], k, nw = last ? n : 0, order = [];
+    var vals = last ? a.concat([x]) : [x].concat(a);
+    for (k = 0; k < n; k++) order.push(last ? k : k + 1);
+    var st = mkState(vals, vals.map(function (_, q) { return q !== nw; }), order);
+    function P(lines, cap, o) { F.push(snap(st, lines, cap, o || {})); }
+    var pre = last ? 'AL_' : 'AF_', af = function (id) { return id; };
+    void pre; void af;
+    if (last) P(['AL_CALL'], 'addLast(' + x + '): add at the front, then move tail forward one node. The ring has no real "end", so the new head and the new tail are made the same way.');
+    if (last) P(['AL_ADD'], 'First call addFirst(' + x + ').');
+    P(['AF_CALL'], 'addFirst(' + x + ') on a ring of ' + n + ' node' + (n === 1 ? '' : 's') + '. In a circular list only tail is stored; the head is tail.next.');
+    st.pres[nw] = true; st.nx[nw] = -1;
+    P(['AF_NEW'], 'Create the new node ' + x + ' with next = null for now.', { nw: nw });
+    if (st.tail < 0) {
+      P(['AF_IF'], 'tail is null, so the list is empty.', { nw: nw });
+      st.nx[nw] = nw; P(['AF_SELF'], 'A one-node ring: the node points at itself.', { nw: nw, hot: nw });
+      st.tail = nw; P(['AF_TAILSET'], 'tail = node. The head is tail.next, which is the node itself.', { nw: nw });
+    } else {
+      P(['AF_IF'], 'tail is not null, so link the node in between the tail and the old head.', { nw: nw });
+      var oldHead = st.nx[st.tail];
+      st.nx[nw] = oldHead; P(['AF_NN'], 'node.next = tail.next: the new node points at the old head (' + nm(st, oldHead) + ').', { nw: nw, hot: nw });
+      st.nx[st.tail] = nw; P(['AF_TN'], 'tail.next = node: the tail now points at the new node, so the new node is the head. Two writes, no walk.', { nw: nw, hot: st.tail });
+    }
+    st.size++;
+    P(['AF_SIZE'], 'size is now ' + st.size + '.', { nw: nw });
+    if (last) { st.tail = nw; P(['AL_TAIL'], 'tail = tail.next moves the tail pointer onto the new node. The ring did not change; only which node counts as the end did.', { nw: nw }); }
+    finish(F, st);
+    F[F.length - 1].cap += ' Reading from the head: ' + ring(st).join(', ') + '.';
+    return F;
+  }
+  function addFirstFrames(i) { return addFrames(i, false); }
+  function addLastFrames(i) { return addFrames(i, true); }
+
+  function rfFrames(inp) {
+    var a = inp.a, n = a.length, F = [], k, order = [];
+    for (k = 0; k < n; k++) order.push(k);
+    var st = mkState(a.slice(), a.map(function () { return true; }), order);
+    function P(lines, cap, o) { F.push(snap(st, lines, cap, o || {})); }
+    P(['CALL'], 'removeFirst() on a ring of ' + n + ' node' + (n === 1 ? '' : 's') + '.');
+    var first = st.nx[st.tail], ret = st.vals[first];
+    P(['FIRST'], 'first = tail.next, the head (' + ret + ').', { cur: first });
+    if (first === st.tail) {
+      st.tail = -1; st.rem[first] = true;
+      P(['ONLY'], 'first is the tail, so it is the only node. tail = null and the list is empty.', { cur: first });
+    } else {
+      st.nx[st.tail] = st.nx[first]; st.rem[first] = true;
+      P(['REST'], 'tail.next = first.next: the tail now points at the second node (' + nm(st, st.nx[st.tail]) + '), which becomes the head.', { cur: first, hot: st.tail });
+    }
+    st.size--;
+    P(['SIZE'], 'size is now ' + st.size + '.', { cur: first });
+    P(['RET'], 'Return ' + ret + '.', { cur: first });
+    finish(F, st, { ret: ret });
+    return F;
+  }
+
+  function joFrames(inp) {
+    var a = inp.a, k = inp.k, n = a.length, F = [], q, order = [];
+    for (q = 0; q < n; q++) order.push(q);
+    var st = mkState(a.slice(), a.map(function () { return true; }), order);
+    st.showTail = false;
+    var out = [];
+    function P(lines, cap, o) { F.push(snap(st, lines, cap, o || {})); }
+    P(['CALL'], 'survivor(' + k + '): ' + n + ' people stand in a ring. Starting from the first, every ' + (k === 1 ? '' : k + (k === 2 ? 'nd' : k === 3 ? 'rd' : 'th') + ' ') + 'person is removed' + (k === 1 ? ' in turn' : '') + ' until one is left.');
+    var pred = st.tail;
+    P(['INIT'], 'pred starts at the tail (' + nm(st, pred) + '), so pred.next is the first person, who counts as 1.', { pred: pred, cnt: st.nx[pred], out: out.slice() });
+    while (true) {
+      if (st.nx[pred] === pred) { P(['LOOP'], 'pred.next is pred: only one node is left, so the loop ends.', { pred: pred, out: out.slice() }); break; }
+      P(['LOOP'], st.size + ' people remain, so keep going.', { pred: pred, cnt: st.nx[pred], out: out.slice() });
+      for (q = 1; q < k; q++) {
+        pred = st.nx[pred]; st.steps++;
+        P(['COUNT'], 'Count ' + (q + 1) + ': pred moves on, and pred.next is ' + nm(st, st.nx[pred]) + '.', { pred: pred, cnt: st.nx[pred], out: out.slice() });
+      }
+      var victim = st.nx[pred];
+      st.nx[pred] = st.nx[victim]; st.rem[victim] = true; st.size--; out.push(st.vals[victim]);
+      P(['REMOVE'], 'Person ' + nm(st, victim) + ' is the ' + k + (k === 1 ? 'st' : k === 2 ? 'nd' : k === 3 ? 'rd' : 'th') + ' in the count, so remove them: pred.next skips over. The next count starts at ' + nm(st, st.nx[pred]) + '.', { pred: pred, hot: pred, tgt: victim, out: out.slice() });
+    }
+    P(['RET'], 'Return ' + nm(st, pred) + ', the survivor.', { pred: pred, out: out.slice(), win: pred });
+    finish(F, st, { survivor: st.vals[pred], order: out });
+    return F;
+  }
+
+  var svg, built = null, ll, pPred, pCur, pTail, tx = {};
+  function build(m) {
+    if (built === m) return; built = m;
+    var W = Math.max(700, m * 104 + 60), slots = [];
+    for (var k = 0; k < m; k++) slots.push({ t: '', kind: 'node' });
+    D.reset(svg, W, 340);
+    tx.a = D.text(svg, 24, 28, '', 'big', 'start'); tx.b = D.text(svg, W - 24, 28, '', 'm', 'end');
+    ll = D.linked(svg, { slots: slots, y: 140, W: W, cw: 56, gap: Math.min(56, Math.max(30, (W - 80 - m * 56) / Math.max(1, m - 1))) });
+    pPred = D.ptr(svg, { label: 'pred', y: 56 }); pCur = D.ptr(svg, { label: 'first', y: 56 });
+    pTail = D.ptr(svg, { label: 'tail', y: 200, dir: 'up' });
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant; build(f.m); var k;
+    for (k = 0; k < f.m; k++) {
+      var st = 'base';
+      if (!f.pres[k]) st = 'gone';
+      else if (f.rem[k]) st = f.tgt === k ? 'bad' : 'dim';
+      else if (f.win === k) st = 'found';
+      else if (f.nw === k) st = 'win';
+      else if (f.cnt === k) st = 'win';
+      else if (f.pred === k || f.cur === k) st = 'on';
+      ll.set(k, st, f.vals[k]);
+    }
+    var links = [];
+    for (k = 0; k < f.m; k++) if (f.pres[k] && !f.rem[k] && f.nx[k] >= 0) links.push({ from: k, to: f.nx[k], cls: f.hot === k ? 'hot' : '' });
+    ll.draw(links);
+    pPred.at(f.pred == null ? null : ll.cx(f.pred));
+    pCur.at(f.cur == null ? null : ll.cx(f.cur));
+    pTail.at(f.showTail && f.tail >= 0 ? ll.cx(f.tail) : null);
+    tx.a.textContent = 'size = ' + f.size;
+    tx.b.textContent = f.out && f.out.length ? 'removed in order: ' + f.out.join(', ') : (f.showTail ? 'head = tail.next' : '');
+  }
+  function nums(s, allowEmpty) {
+    var a = String(s).split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(Number);
+    if ((!a.length && !allowEmpty) || a.some(function (v) { return !isFinite(v) || v !== Math.floor(v); })) return null;
+    return a;
+  }
+  function parseAdd(v) {
+    var a = nums(v.list, true), x = Number(v.x);
+    if (!a) return { ok: false, error: 'List: whole numbers separated by commas (or leave it empty).' };
+    if (a.length > 6) return { ok: false, error: 'Use at most 6 nodes.' };
+    if (!isFinite(x) || x !== Math.floor(x) || String(v.x).trim() === '') return { ok: false, error: 'x must be a whole number.' };
+    return { ok: true, input: { a: a, x: x } };
+  }
+  function parseList(v) {
+    var a = nums(v.list, false);
+    if (!a) return { ok: false, error: 'List: whole numbers separated by commas.' };
+    if (a.length > 8) return { ok: false, error: 'Use at most 8 nodes.' };
+    return { ok: true, input: { a: a } };
+  }
+  function parseJo(v) {
+    var r = parseList(v), k = Number(v.k);
+    if (!r.ok) return r;
+    if (!isFinite(k) || k !== Math.floor(k) || k < 1 || k > 9 || String(v.k).trim() === '') return { ok: false, error: 'k must be a whole number from 1 to 9.' };
+    r.input.k = k; return r;
+  }
+  var L = { id: 'list', label: 'Ring', value: '7, 9, 4, 3', width: '11em' };
+  var X = { id: 'x', label: 'x', value: '6', width: '3em' };
+  var addInput = { fields: [L, X], presets: [{ label: '7, 9, 4, 3', values: { list: '7, 9, 4, 3', x: '6' } }, { label: 'Empty ring', values: { list: '', x: '5' } }, { label: 'One node', values: { list: '8', x: '5' } }], parse: parseAdd };
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      { id: 'af', label: 'addFirst(x)', code: { java: AF_JAVA, python: AF_PY }, lineMap: MAPS.af, frames: addFirstFrames, input: addInput, summary: function () { return 'Two pointer writes: O(1). The head is never stored, because tail.next is the head.'; } },
+      { id: 'al', label: 'addLast(x)', code: { java: AL_JAVA, python: AL_PY }, lineMap: MAPS.al, frames: addLastFrames, input: addInput, summary: function () { return 'Insert at the front, then advance tail by one. O(1), with no special case for the end.'; } },
+      { id: 'rf', label: 'removeFirst()', code: { java: RF_JAVA, python: RF_PY }, lineMap: MAPS.rf, frames: rfFrames,
+        input: { fields: [L], presets: [{ label: '7, 9, 4, 3', values: { list: '7, 9, 4, 3' } }, { label: 'One node', values: { list: '8' } }], parse: parseList }, summary: function () { return 'The tail already points at the head, so removing the head is one write: O(1).'; } },
+      { id: 'jo', label: 'Round robin (every k-th)', code: { java: JO_JAVA, python: JO_PY }, lineMap: MAPS.jo, frames: joFrames,
+        input: { fields: [{ id: 'list', label: 'People', value: '1, 2, 3, 4, 5, 6, 7', width: '14em' }, { id: 'k', label: 'k', value: '3', width: '3em' }], presets: [{ label: '7 people, every 3rd', values: { list: '1, 2, 3, 4, 5, 6, 7', k: '3' } }, { label: '5 people, every 2nd', values: { list: '1, 2, 3, 4, 5', k: '2' } }, { label: 'k = 1', values: { list: '1, 2, 3, 4', k: '1' } }], parse: parseJo },
+        summary: function (i) { return 'A ring never ends, so a counting game needs no wrap-around code. Total work is about n * k pointer moves for ' + i.a.length + ' people.'; } }
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Circular linked list'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { af: function (a, x) { return addFrames({ a: a, x: x }, false); }, al: function (a, x) { return addFrames({ a: a, x: x }, true); }, rf: function (a) { return rfFrames({ a: a }); }, jo: function (a, k) { return joFrames({ a: a, k: k }); } },
+    code: { af: { java: AF_JAVA, python: AF_PY }, al: { java: AL_JAVA, python: AL_PY }, rf: { java: RF_JAVA, python: RF_PY }, jo: { java: JO_JAVA, python: JO_PY } } };
+
+})();
+</script>
+</body>
+</html>
