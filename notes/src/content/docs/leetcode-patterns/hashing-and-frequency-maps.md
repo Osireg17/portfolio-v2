@@ -1,23 +1,11 @@
 ---
 title: Hashing and Frequency Maps
-description: Membership, complements, grouping, duplicates and counts with a hash map, with an interactive trace and Java and Python.
+description: Membership, complements, grouping, duplicates and counts with a hash map, with an interactive trace and Java.
 sidebar:
   order: 4
 ---
 
 Trade O(n) memory for O(1) lookups. A hash map answers "have I seen this?" and "how many times?" without a second pass or a nested loop.
-
-## Revision
-
-| Recall | Check |
-|--------|-------|
-| Recognise | Repeated membership, complement, or frequency lookup |
-| Avoid when | Order or range relations matter more than exact keys, or the domain is so small that an array is simpler. |
-| Template | Look up first; update the map second. |
-| Cost | O(n) expected / O(n) |
-| Pitfall | Hash lookup is expected O(1), not a worst-case guarantee. |
-
-## Learning
 
 :::note[Correctness invariant]
 Before processing index `i`, the map contains only earlier positions. A complement hit therefore uses two distinct indices.
@@ -28,10 +16,6 @@ Before processing index `i`, the map contains only earlier positions. A compleme
 - Membership, complements (Two Sum), duplicates, or counts.
 - Grouping items by a computed key (anagrams share a sorted or counted key).
 - Any nested loop whose inner loop only checks "does a matching value exist?".
-
-### Why the algorithm follows
-
-Replace the inner search with a map of earlier values. Query the complement first so the current element cannot pair with itself; then store it.
 
 ## Worked example
 
@@ -57,19 +41,6 @@ public static int[] twoSum(int[] a, int target) {
 }
 ```
 
-### Python equivalent
-
-```python
-def two_sum(values, target):
-    seen = {}
-    for i, value in enumerate(values):
-        need = target - value
-        if need in seen:
-            return [seen[need], i]
-        seen[value] = i
-    return []
-```
-
 ## Complexity
 
 Expected O(n) time and O(n) extra space under suitable hashing.
@@ -82,18 +53,7 @@ Expected O(n) time and O(n) extra space under suitable hashing.
 
 ## LeetCode connections
 
-These stages describe a learning progression, not LeetCode’s official difficulty.
-
-### Fundamentals
-
 - Two Sum (1)
-- Valid Anagram (242)
-
-### Intermediate
-
 - Group Anagrams (49)
 - Longest Consecutive Sequence (128)
-
-### Advanced
-
-- Minimum Window Substring (76), combined with sliding window
+- Valid Anagram (242)

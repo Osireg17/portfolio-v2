@@ -1,23 +1,11 @@
 ---
 title: Linked List Reversal
-description: Reversing a whole list or a sublist in place by rewiring next pointers, with an interactive trace and Java and Python.
+description: Reversing a whole list or a sublist in place by rewiring next pointers, with an interactive trace and Java.
 sidebar:
   order: 11
 ---
 
 Reverse the direction of each `next` pointer as you walk the list. No nodes are copied and no extra list is built.
-
-## Revision
-
-| Recall | Check |
-|--------|-------|
-| Recognise | In-place reversal of all or part of a linked list |
-| Avoid when | The input is an array, or the task requires preserving every original next pointer without a copy. |
-| Template | Save next; point current to previous; advance. |
-| Cost | O(n) / O(1) |
-| Pitfall | Save next before overwriting it. |
-
-## Learning
 
 :::note[Correctness invariant]
 `prev` is the reversed prefix that has already been processed, and `curr` is the first unprocessed node. Save `curr.next` before you overwrite it.
@@ -28,10 +16,6 @@ Reverse the direction of each `next` pointer as you walk the list. No nodes are 
 - Reverse a whole list, or a sublist between two positions.
 - Reorder or rotate a list, or check a palindrome, by reversing half of it.
 - Any problem that says "in place" for a linked list.
-
-### Why the algorithm follows
-
-Split the list conceptually into a reversed prefix and untouched suffix. Save the next node, redirect the current edge, then advance both boundaries.
 
 ## Worked example
 
@@ -68,23 +52,6 @@ public static Node reverse(Node head) {
 }
 ```
 
-### Python equivalent
-
-```python
-class Node:
-    def __init__(self, value, next=None):
-        self.value = value
-        self.next = next
-
-def reverse(head):
-    prev, curr = None, head
-    while curr is not None:
-        next_node = curr.next
-        curr.next = prev
-        prev, curr = curr, next_node
-    return prev
-```
-
 ## Complexity
 
 O(n) time and O(1) auxiliary space on an acyclic list.
@@ -97,17 +64,7 @@ O(n) time and O(1) auxiliary space on an acyclic list.
 
 ## LeetCode connections
 
-These stages describe a learning progression, not LeetCode’s official difficulty.
-
-### Fundamentals
-
 - Reverse Linked List (206)
-
-### Intermediate
-
 - Reverse Linked List II (92)
 - Reorder List (143)
-
-### Advanced
-
 - Reverse Nodes in k-Group (25)
