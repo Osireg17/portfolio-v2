@@ -1,11 +1,23 @@
 ---
 title: Tree DFS and Subtree Recursion
-description: Root-to-leaf paths, heights, subtree aggregation and BST checks by recursion, with an interactive trace and Java.
+description: Root-to-leaf paths, heights, subtree aggregation and BST checks by recursion, with an interactive trace and Java and Python.
 sidebar:
   order: 12
 ---
 
 Solve a tree problem by asking each subtree one question and combining the answers. The recursion visits every node once, depth first.
+
+## Revision
+
+| Recall | Check |
+|--------|-------|
+| Recognise | Each subtree can return a summary to its parent |
+| Avoid when | The task is a shortest path in an unweighted graph, or a deep skewed tree risks stack overflow. |
+| Template | Choose the return meaning and base case before recursing. |
+| Cost | O(n) / O(h) stack |
+| Pitfall | Keep depth-in-nodes and height-in-edges consistent. |
+
+## Learning
 
 :::note[Correctness invariant]
 A recursive call's return value must describe exactly the subtree rooted at its argument. A null subtree has depth zero, and a non-null subtree has depth one plus the larger child depth.
@@ -16,6 +28,10 @@ A recursive call's return value must describe exactly the subtree rooted at its 
 - Root-to-leaf paths and path sums.
 - Heights, depths and diameters.
 - Subtree aggregation, and BST validity checks.
+
+### Why the algorithm follows
+
+Define exactly what one call returns. For depth, null returns 0; a node returns 1 plus the maximum child depth. The parent needs only those child summaries.
 
 ## Worked example
 
@@ -42,6 +58,21 @@ public static int maxDepth(Node root) {
 }
 ```
 
+### Python equivalent
+
+```python
+class Node:
+    def __init__(self, value, left=None, right=None):
+        self.value = value
+        self.left = left
+        self.right = right
+
+def max_depth(root):
+    if root is None:
+        return 0
+    return 1 + max(max_depth(root.left), max_depth(root.right))
+```
+
 ## Complexity
 
 O(n) time and O(h) call stack, where h is the tree height in nodes.
@@ -54,7 +85,18 @@ O(n) time and O(h) call stack, where h is the tree height in nodes.
 
 ## LeetCode connections
 
+These stages describe a learning progression, not LeetCode’s official difficulty.
+
+### Fundamentals
+
 - Maximum Depth of Binary Tree (104)
-- Diameter of Binary Tree (543)
 - Path Sum (112)
+
+### Intermediate
+
+- Diameter of Binary Tree (543)
 - Validate Binary Search Tree (98)
+
+### Advanced
+
+- Binary Tree Maximum Path Sum (124)

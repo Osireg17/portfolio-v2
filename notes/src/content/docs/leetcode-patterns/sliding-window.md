@@ -1,11 +1,23 @@
 ---
 title: Sliding Window
-description: Contiguous subarray and substring problems with a fixed or a maintainably valid window, with an interactive trace and Java.
+description: Contiguous subarray and substring problems with a fixed or a maintainably valid window, with an interactive trace and Java and Python.
 sidebar:
   order: 2
 ---
 
 A window `[left, right]` slides over the input. You update an aggregate as elements enter and leave instead of recomputing it, which turns an O(n·k) rescan into O(n).
+
+## Revision
+
+| Recall | Check |
+|--------|-------|
+| Recognise | Contiguous range with a maintained aggregate or validity rule |
+| Avoid when | Validity is not monotone as the window expands or shrinks; negative numbers can break sum thresholds. |
+| Template | Expand right; repair or shrink left; record at the correct point. |
+| Cost | O(n) expected / O(alphabet) for unique characters |
+| Pitfall | A contiguous range alone does not justify a variable window. |
+
+## Learning
 
 :::note[Correctness invariant]
 A fixed window removes exactly the outgoing element. A variable window for the longest unique substring shrinks until all characters are distinct. No earlier invalid start can become valid by extending right.
@@ -16,6 +28,10 @@ A fixed window removes exactly the outgoing element. A variable window for the l
 - The question is about a contiguous substring or subarray.
 - The window length is fixed, or validity can be maintained as the window grows and shrinks.
 - You are asked for the longest, shortest or best such window.
+
+### Why the algorithm follows
+
+Move `right` once per item. For a longest valid window, remove from `left` until valid, then record its length. For a minimum covering window, record before shrinking while valid.
 
 ## Worked example
 
@@ -49,6 +65,21 @@ public static int longestUnique(String s) {
 }
 ```
 
+### Python equivalent
+
+```python
+def longest_unique(s):
+    seen = set()
+    left = best = 0
+    for right, char in enumerate(s):
+        while char in seen:
+            seen.remove(s[left])
+            left += 1
+        seen.add(char)
+        best = max(best, right - left + 1)
+    return best
+```
+
 ## Complexity
 
 Expected O(n) time and O(min(n, alphabet size)) space. Each pointer moves at most n times. A Java `char` is a UTF-16 code unit.
@@ -74,12 +105,46 @@ public static long maxWindowSum(int[] a, int k) {
 }
 ```
 
+### Python equivalent
+
+```python
+def max_window_sum(values, k):
+    if not 1 <= k <= len(values):
+        raise ValueError('invalid k')
+    total = sum(values[:k])
+    best = total
+    for right in range(k, len(values)):
+        total += values[right] - values[right - k]
+        best = max(best, total)
+    return best
+```
+
 O(n) time and O(1) space. Negative values are fine for fixed-size windows.
 
 The variable-window loop is: add the incoming item, shrink from the left while the window is invalid, then update the best. It fits longest-valid-window problems, not every sliding-window task.
 
+## Compare: Sliding Window vs Prefix Sum
+
+| Question | Choose | Reason |
+|----------|--------|--------|
+| Longest or shortest contiguous range with maintainable validity | Sliding window | Move boundaries while preserving a window invariant. |
+| Exact subarray sum with negative values | [Prefix sum and a map](/notes/leetcode-patterns/prefix-sums-and-difference-arrays/) | A variable sum window is not monotone. |
+| Many static range-sum queries | Prefix sum | Subtract two precomputed prefixes in O(1) per query. |
+| One fixed-length maximum sum | Sliding window | Update the running sum as one item enters and one leaves. |
+
 ## LeetCode connections
 
-- Longest Substring Without Repeating Characters (3)
-- Minimum Window Substring (76)
+These stages describe a learning progression, not LeetCode’s official difficulty.
+
+### Fundamentals
+
 - Maximum Average Subarray I (643)
+- Minimum Size Subarray Sum (209)
+
+### Intermediate
+
+- Longest Substring Without Repeating Characters (3)
+
+### Advanced
+
+- Minimum Window Substring (76)
