@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binary search tree</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script src="/notes/viz/shared/walk-tree.js"></script>
+<script>
+(function () {
+  var D = Draw, TD = TreeDraw, W = 760;
+  var CJ = '// methods of Bst (the node has key, left and right; root is the field)';
+  var CP = '# methods of Bst (a node has key, left and right; self.root is the field)';
+  var INS = {
+    java: [CJ, 'void insert(int k) {', '    Node parent = null, x = root;', '    while (x != null) {', '        parent = x;', '        if (k == x.key) return;              // already present', '        x = k < x.key ? x.left : x.right;', '    }', '    Node z = new Node(k);', '    if (parent == null) root = z;', '    else if (k < parent.key) parent.left = z;', '    else parent.right = z;', '}'],
+    python: [CP, 'def insert(self, k):', '    parent, x = None, self.root', '    while x is not None:', '        parent = x', '        if k == x.key:', '            return                       # already present', '        x = x.left if k < x.key else x.right', '    z = Node(k)', '    if parent is None:', '        self.root = z', '    elif k < parent.key:', '        parent.left = z', '    else:', '        parent.right = z'],
+    map: { java: { INS: 1, INIT: 2, LOOP: 3, PAR: 4, DUP: 5, STEP: 6, NEW: 8, ROOT: 9, LEFT: 10, RIGHT: 11 }, python: { INS: 1, INIT: 2, LOOP: 3, PAR: 4, DUP: [5, 6], STEP: 7, NEW: 8, ROOT: [9, 10], LEFT: [11, 12], RIGHT: [13, 14] } }
+  };
+  var SRC = {
+    java: [CJ, 'boolean contains(int k) {', '    Node x = root;', '    while (x != null && k != x.key)', '        x = k < x.key ? x.left : x.right;', '    return x != null;', '}'],
+    python: [CP, 'def contains(self, k):', '    x = self.root', '    while x is not None and k != x.key:', '        x = x.left if k < x.key else x.right', '    return x is not None'],
+    map: { java: { SRC: 1, INIT: 2, LOOP: 3, STEP: 4, RET: 5 }, python: { SRC: 1, INIT: 2, LOOP: 3, STEP: 4, RET: 5 } }
+  };
+  var DEL = {
+    java: [CJ, 'Node delete(Node x, int k) {', '    if (x == null) return null;                 // k is not in the tree', '    if (k < x.key) x.left = delete(x.left, k);', '    else if (k > x.key) x.right = delete(x.right, k);', '    else {', '        if (x.left == null) return x.right;     // no left child: promote the right', '        if (x.right == null) return x.left;     // no right child: promote the left', '        Node s = x.right;                       // two children: find the successor,', '        while (s.left != null) s = s.left;      // the leftmost node of the right subtree', '        x.key = s.key;                          // copy its key up', '        x.right = delete(x.right, s.key);       // then delete the successor', '    }', '    return x;', '}'],
+    python: [CP, 'def delete(x, k):', '    if x is None:', '        return None                      # k is not in the tree', '    if k < x.key:', '        x.left = delete(x.left, k)', '    elif k > x.key:', '        x.right = delete(x.right, k)', '    else:', '        if x.left is None:', '            return x.right               # no left child: promote the right', '        if x.right is None:', '            return x.left                # no right child: promote the left', '        s = x.right                      # two children: find the successor,', '        while s.left is not None:        # the leftmost node of the right subtree', '            s = s.left', '        x.key = s.key                    # copy its key up', '        x.right = delete(x.right, s.key) # then delete the successor', '    return x'],
+    map: { java: { DEL: 1, NULL: 2, LT: 3, GT: 4, CASE: 5, NOL: 6, NOR: 7, SUCC: 8, MIN: 9, COPY: 10, RDEL: 11, RET: 13 }, python: { DEL: 1, NULL: [2, 3], LT: [4, 5], GT: [6, 7], CASE: 8, NOL: [9, 10], NOR: [11, 12], SUCC: 13, MIN: [14, 15], COPY: 16, RDEL: 17, RET: 18 } }
+  };
+
+  var nextId;
+  function insSilent(H, k) {
+    var z = { k: k, id: nextId++, l: null, r: null };
+    if (!H.root) { H.root = z; return; }
+    var x = H.root;
+    for (;;) {
+      if (k === x.k) return;
+      if (k < x.k) { if (!x.l) { x.l = z; return; } x = x.l; } else { if (!x.r) { x.r = z; return; } x = x.r; }
+    }
+  }
+  function build(keys) { nextId = 0; var H = { root: null }; keys.forEach(function (k) { insSilent(H, k); }); return H; }
+  function inorder(n, o) { if (n) { inorder(n.l, o); o.push(n.k); inorder(n.r, o); } return o; }
+  function depthOf(n) { return n ? 1 + Math.max(depthOf(n.l), depthOf(n.r)) : 0; }
+  function ser(n) { return n ? n.k + '(' + ser(n.l) + ',' + ser(n.r) + ')' : ''; }
+  function mkP(H, F, base) {
+    return function (lines, cap, o) {
+      var f = { lines: lines, cap: cap, root: TD.clone(H.root) }; for (var q in base) f[q] = base[q]; for (var p in o) f[p] = o[p]; F.push(f);
+    };
+  }
+  function finish(F, H, extra) { var l = F[F.length - 1]; l.done = true; l.result = { inorder: inorder(H.root, []), shape: ser(H.root) }; for (var q in extra) l.result[q] = extra[q]; return F; }
+
+  function insFrames(inp) {
+    var H = build(inp.keys), F = [], k = inp.key, P = mkP(H, F, { key: k, op: 'insert' }), path = [];
+    P(['INS'], 'A search tree built by inserting ' + inp.keys.join(', ') + '. Now insert(' + k + ').', {});
+    var parent = null, x = H.root;
+    P(['INIT'], 'x starts at the root. parent will trail one step behind x, so when x falls off the tree we still know where to attach.', { cur: x ? x.id : null });
+    while (x) {
+      P(['LOOP', 'PAR'], 'x is ' + x.k + ', not null, so keep going. parent = ' + x.k + '.', { cur: x.id, path: path.slice() });
+      parent = x;
+      if (k === x.k) { P(['DUP'], k + ' equals ' + x.k + ': it is already in the tree, so insert does nothing.', { cur: x.id, path: path.slice(), found: x.id }); return finish(F, H, { inserted: false }); }
+      var left = k < x.k, nx = left ? x.l : x.r;
+      P(['STEP'], k + (left ? ' < ' : ' > ') + x.k + ': go ' + (left ? 'left' : 'right') + (nx ? ', to ' + nx.k + '.' : ', and there is nothing there.'), { cur: x.id, path: path.slice() });
+      path.push(x.id); x = nx;
+    }
+    P(['LOOP', 'NEW'], 'x is null: this empty spot is where ' + k + ' belongs. Make a new node z.', { path: path.slice() });
+    var z = { k: k, id: nextId++, l: null, r: null };
+    if (!parent) { H.root = z; P(['ROOT'], 'parent is null, so the tree was empty: z becomes the root.', { found: z.id }); }
+    else if (k < parent.k) { parent.l = z; P(['LEFT'], k + ' < ' + parent.k + ': z becomes the left child of ' + parent.k + '. Nothing else moves.', { found: z.id, path: path.slice() }); }
+    else { parent.r = z; P(['RIGHT'], k + ' > ' + parent.k + ': z becomes the right child of ' + parent.k + '. Nothing else moves.', { found: z.id, path: path.slice() }); }
+    return finish(F, H, { inserted: true });
+  }
+
+  function srcFrames(inp) {
+    var H = build(inp.keys), F = [], k = inp.key, P = mkP(H, F, { key: k, op: 'search' }), path = [], x = H.root;
+    P(['SRC'], 'A search tree built by inserting ' + inp.keys.join(', ') + '. contains(' + k + ')?', {});
+    P(['INIT'], 'Start at the root.', { cur: x ? x.id : null });
+    while (x && k !== x.k) {
+      P(['LOOP'], 'x is ' + x.k + ', which is not ' + k + '.', { cur: x.id, path: path.slice() });
+      var left = k < x.k;
+      P(['STEP'], k + (left ? ' < ' : ' > ') + x.k + ', so ' + k + ' can only be in the ' + (left ? 'left' : 'right') + ' subtree. The other subtree is skipped.', { cur: x.id, path: path.slice() });
+      path.push(x.id); x = left ? x.l : x.r;
+    }
+    if (x) P(['LOOP', 'RET'], 'x is ' + x.k + ', which equals ' + k + '. Found after ' + (path.length + 1) + ' comparison' + (path.length ? 's' : '') + '. Return true.', { found: x.id, path: path.slice() });
+    else P(['LOOP', 'RET'], 'x is null, so ' + k + ' is not in the tree. Return false after ' + path.length + ' comparison' + (path.length === 1 ? '' : 's') + '.', { path: path.slice(), miss: true });
+    return finish(F, H, { found: !!x });
+  }
+
+  function delFrames(inp) {
+    var H = build(inp.keys), F = [], k0 = inp.key, P = mkP(H, F, { key: k0, op: 'delete' }), path = [], removed = false;
+    P(['DEL'], 'A search tree built by inserting ' + inp.keys.join(', ') + '. Now delete(' + k0 + ').', {});
+    function del(x, k) {
+      if (!x) { P(['NULL'], 'x is null: ' + k + ' is not in the tree, so there is nothing to delete.', { path: path.slice(), miss: true }); return null; }
+      if (k < x.k || k > x.k) {
+        var left = k < x.k;
+        P([left ? 'LT' : 'GT'], k + (left ? ' < ' : ' > ') + x.k + ': recurse into the ' + (left ? 'left' : 'right') + ' subtree.', { cur: x.id, path: path.slice() });
+        path.push(x.id);
+        var old = left ? x.l : x.r, nu = del(old, k);
+        path.pop();
+        if (left) x.l = nu; else x.r = nu;
+        if (nu !== old) P([left ? 'LT' : 'GT'], 'Back at ' + x.k + ': its ' + (left ? 'left' : 'right') + ' pointer is set to what the call returned, which unlinks the deleted node.', { cur: x.id, path: path.slice(), found: nu ? nu.id : null });
+        return x;
+      }
+      P(['CASE'], 'x is ' + x.k + ', equal to ' + k + ': this is the node to delete. How we remove it depends on its children.', { cur: x.id, path: path.slice(), found: x.id });
+      if (!x.l) { P(['NOL'], x.k + ' has no left child. Return its right child' + (x.r ? ' (' + x.r.k + ')' : ' (null, so it was a leaf)') + ' so the parent skips over it.', { path: path.slice(), bad: x.id }); removed = true; return x.r; }
+      if (!x.r) { P(['NOR'], x.k + ' has a left child but no right child. Return the left child (' + x.l.k + ') so the parent skips over ' + x.k + '.', { path: path.slice(), bad: x.id }); removed = true; return x.l; }
+      var s = x.r;
+      P(['SUCC'], x.k + ' has two children, so it cannot just be unlinked. Its successor, the next larger key, is the leftmost node of the right subtree. Start s at ' + s.k + '.', { cur: x.id, path: path.slice(), found: x.id, probe: s.id });
+      while (s.l) { P(['MIN'], s.k + ' has a left child, so go left.', { cur: x.id, path: path.slice(), found: x.id, probe: s.id }); s = s.l; P(['MIN'], 's is now ' + s.k + '.', { cur: x.id, path: path.slice(), found: x.id, probe: s.id }); }
+      P(['MIN'], s.k + ' has no left child: it is the successor. It is the smallest key larger than ' + x.k + ', so putting it in x keeps the order.', { cur: x.id, path: path.slice(), found: x.id, probe: s.id });
+      var oldKey = x.k; x.k = s.k;
+      P(['COPY'], 'Copy ' + s.k + ' into x. The tree is ordered again, but ' + s.k + ' now appears twice: the old ' + oldKey + ' is gone, and the successor node still holds ' + s.k + '.', { cur: x.id, path: path.slice(), probe: s.id, bad: s.id });
+      P(['RDEL'], 'Delete ' + s.k + ' from the right subtree. That node has no left child, so this is one of the easy cases.', { cur: x.id, path: path.slice(), bad: s.id });
+      path.push(x.id); var o2 = x.r, n2 = del(x.r, s.k); path.pop(); x.r = n2;
+      if (n2 !== o2) P(['RDEL'], 'Back at ' + x.k + ': the successor node is unlinked from its right subtree.', { cur: x.id, path: path.slice(), found: x.id });
+      return x;
+    }
+    H.root = del(H.root, k0);
+    P(['RET'], removed ? 'Done. ' + k0 + ' is gone, and an inorder walk still gives sorted keys.' : 'Done. ' + k0 + ' was not in the tree, so nothing changed.', {});
+    return finish(F, H, { removed: removed });
+  }
+
+  var svg;
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var H = TD.height(depthOf(f.root) - 1, 28);
+    D.reset(svg, W, H);
+    var st = {};
+    (f.path || []).forEach(function (id) { st[id] = 'win'; });
+    if (f.probe != null) st[f.probe] = 'on';
+    if (f.cur != null) st[f.cur] = 'on';
+    if (f.found != null) st[f.found] = 'found';
+    if (f.bad != null) st[f.bad] = 'bad';
+    var bottom = TD.draw(svg, f.root, { W: W, top: 40, st: st });
+    D.text(svg, 24, 26, f.op + ' ' + f.key + (f.miss ? '   (not in the tree)' : ''), 'big', 'start');
+    D.text(svg, W - 24, 26, 'inorder: ' + inorder(f.root, []).join(' '), 'm', 'end');
+    void bottom;
+  }
+
+  function parseKeys(s, min, max) {
+    var t = String(s).trim().split(/[\s,]+/).filter(Boolean), r = [];
+    for (var i = 0; i < t.length; i++) { if (!/^\d{1,2}$/.test(t[i])) return null; r.push(Number(t[i])); }
+    return r.length < min || r.length > max ? null : r;
+  }
+  function parseFn(needKey) {
+    return function (v) {
+      var keys = parseKeys(v.keys, 1, 12); if (!keys) return { ok: false, error: 'Enter 1 to 12 keys, each 0 to 99, separated by spaces.' };
+      var o = { keys: keys };
+      if (needKey) { var k = parseKeys(v.key, 1, 1); if (!k) return { ok: false, error: 'Enter one key, 0 to 99.' }; o.key = k[0]; }
+      return { ok: true, input: o };
+    };
+  }
+  var KEYS = '8 3 10 1 6 14 4 7 13';
+  function mode(id, label, spec, frames, presets, keyLabel, keyVal, summary) {
+    return { id: id, label: label, code: { java: spec.java, python: spec.python }, lineMap: spec.map, frames: frames,
+      input: { fields: [{ id: 'keys', label: 'Tree built by inserting', value: KEYS, width: '15em' }, { id: 'key', label: keyLabel, value: keyVal, width: '3em' }], presets: presets, parse: parseFn(true) },
+      summary: function () { return summary; } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('insert', 'insert', INS, insFrames, [{ label: 'New leaf', values: { keys: KEYS, key: '5' } }, { label: 'Duplicate', values: { keys: KEYS, key: '6' } }, { label: 'Sorted input: a chain', values: { keys: '1 2 3 4 5 6', key: '7' } }], 'Insert', '5', 'Insertion walks one path down and attaches a leaf. The cost is the length of that path: the height of the tree, which depends on the order the keys arrived in.'),
+      mode('search', 'search', SRC, srcFrames, [{ label: 'Hit', values: { keys: KEYS, key: '7' } }, { label: 'Miss', values: { keys: KEYS, key: '5' } }, { label: 'Root', values: { keys: KEYS, key: '8' } }], 'Search for', '7', 'Each comparison throws away one whole subtree. That is binary search, but on a linked structure.'),
+      mode('delete', 'delete', DEL, delFrames, [{ label: 'Leaf', values: { keys: KEYS, key: '4' } }, { label: 'One child', values: { keys: KEYS, key: '14' } }, { label: 'Two children', values: { keys: KEYS, key: '3' } }, { label: 'Root', values: { keys: KEYS, key: '8' } }, { label: 'Not present', values: { keys: KEYS, key: '5' } }], 'Delete', '3', 'Three cases. A node with at most one child is spliced out. A node with two children takes its successor\'s key, and the successor, which has no left child, is removed instead.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Binary search tree'); }, render: render }
+  });
+  window.__viz = { api: api, build: build, ser: ser, gen: { insert: insFrames, search: srcFrames, 'delete': delFrames }, code: { insert: INS, search: SRC, 'delete': DEL } };
+})();
+</script>
+</body>
+</html>

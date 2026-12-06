@@ -58,10 +58,20 @@ Each page covers the representation, the invariants, how each operation works, t
 | [Separate Chaining](/notes/dsa/data-structures/hashing/separate-chaining/) | A linked list per bucket, the load factor, resizing, expected O(1 + α) |
 | [Open Addressing](/notes/dsa/data-structures/hashing/open-addressing/) | Probing, linear probing and clusters, deletion without tombstones, double hashing |
 
+### Trees
+
+| Page | What it covers |
+|------|----------------|
+| [Binary Trees](/notes/dsa/data-structures/trees/binary-trees/) | Terminology, height, the four traversals in recursive and iterative form, the array layout of a complete tree |
+| [Binary Search Trees](/notes/dsa/data-structures/trees/binary-search-trees/) | The ordering invariant, search, insert, the three delete cases, successor, why height is the whole story |
+| [AVL Trees](/notes/dsa/data-structures/trees/avl-trees/) | Balance factors, the four rotation cases, the Fibonacci height bound, at most one rebalancing per insert |
+| [Red-Black Trees](/notes/dsa/data-structures/trees/red-black-trees/) | The five colour rules, the 2 lg(n + 1) bound, insertion in three cases, comparison with AVL |
+| [B-Trees](/notes/dsa/data-structures/trees/b-trees/) | Many keys per node, splitting full nodes on the way down, the height bound for disk-based search |
+
 ## Still to come
 
 | Part | Covers |
 |------|--------|
-| Data structures, continued | Trees, heaps, tries, graphs and union-find, advanced structures |
+| Data structures, continued | Heaps, tries, graphs and union-find, advanced structures |
 | Algorithms | Searching, sorting, paradigms, graph, string, mathematical and complexity |
 | Quick reference | Complexity cheat sheets and templates |
