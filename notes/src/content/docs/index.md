@@ -16,5 +16,5 @@ Personal revision notes. Use the search box (or press `/`) to jump to any topic.
 ## Quick starts
 
 - Revising before a system design interview: the [Design Trade-offs Cheat Sheet](/notes/system-design/trade-offs/design-trade-offs-cheat-sheet/).
-- Looking for a coding pattern: start with [Two Pointers](/notes/leetcode-patterns/two-pointers/), or browse all 27 on the [LeetCode Patterns](/notes/leetcode-patterns/) page.
+- Looking for a coding pattern: start with [Two Pointers](/notes/leetcode-patterns/two-pointers/), or browse all 30 on the [LeetCode Patterns](/notes/leetcode-patterns/) page.
 - New to complexity analysis: read [Algorithm Analysis and Asymptotic Notation](/notes/dsa/foundations/algorithm-analysis-and-asymptotic-notation/) first.

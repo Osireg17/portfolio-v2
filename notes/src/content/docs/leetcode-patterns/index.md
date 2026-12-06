@@ -40,3 +40,6 @@ This section is separate from [Data Structures & Algorithms](/notes/dsa/), which
 | [Greedy Patterns](/notes/leetcode-patterns/greedy-patterns/) | Safe local choices, reachability, scheduling |
 | [Trie and Prefix Search](/notes/leetcode-patterns/trie-and-prefix-search/) | Shared prefixes, dictionary lookup, autocomplete |
 | [Bit Manipulation](/notes/leetcode-patterns/bit-manipulation/) | XOR cancellation, masks, parity, binary state |
+| [Greedy or Dynamic Programming?](/notes/leetcode-patterns/greedy-vs-dynamic-programming/) | Deciding whether a local choice is safe, with counter-examples |
+| [Sliding Window or Prefix Sum?](/notes/leetcode-patterns/sliding-window-vs-prefix-sums/) | Subarray sums: monotone windows versus any-value prefix sums |
+| [Heap or Sort?](/notes/leetcode-patterns/heap-vs-sorting/) | Top K, kth element and streams: sort, heap or quickselect |
