@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Red-black tree insertion</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script src="/notes/viz/shared/walk-tree.js"></script>
+<script>
+(function () {
+  var D = Draw, TD = TreeDraw, W = 760;
+  var JAVA = ['// methods of RedBlackTree (nodes have a parent pointer; null children count as black)', 'void insert(int k) {', '    Node parent = null, x = root;', '    while (x != null) {                       // an ordinary BST descent', '        parent = x;', '        if (k == x.key) return;', '        x = k < x.key ? x.left : x.right;', '    }', '    Node z = new Node(k);                     // a new node is red', '    z.parent = parent;', '    if (parent == null) root = z;', '    else if (k < parent.key) parent.left = z;', '    else parent.right = z;', '    fixInsert(z);', '}', '',
+    'void fixInsert(Node z) {', '    while (isRed(z.parent)) {                 // red parent: two reds in a row', '        Node p = z.parent, g = p.parent;', '        if (p == g.left) {', '            Node uncle = g.right;', '            if (isRed(uncle)) {               // case 1: red uncle', '                p.color = BLACK; uncle.color = BLACK;', '                g.color = RED;', '                z = g;                        // the problem may now be at g', '            } else {', '                if (z == p.right) {           // case 2: z is an inner child', '                    z = p; rotateLeft(z); p = z.parent;', '                }', '                p.color = BLACK; g.color = RED;   // case 3: z is an outer child', '                rotateRight(g);', '            }', '        } else {                          // symmetric: left and right swapped', '            ...', '        }', '    }', '    root.color = BLACK;                       // case 1 may have painted the root red', '}'];
+  var PY = ['# methods of RedBlackTree (nodes have a parent pointer; None children count as black)', 'def insert(self, k):', '    parent, x = None, self.root', '    while x is not None:                      # an ordinary BST descent', '        parent = x', '        if k == x.key:', '            return', '        x = x.left if k < x.key else x.right', '    z = Node(k)                               # a new node is red', '    z.parent = parent', '    if parent is None:', '        self.root = z', '    elif k < parent.key:', '        parent.left = z', '    else:', '        parent.right = z', '    self.fix_insert(z)', '',
+    'def fix_insert(self, z):', '    while is_red(z.parent):                   # red parent: two reds in a row', '        p = z.parent', '        g = p.parent', '        if p is g.left:', '            uncle = g.right', '            if is_red(uncle):                 # case 1: red uncle', '                p.color = BLACK; uncle.color = BLACK', '                g.color = RED', '                z = g                         # the problem may now be at g', '            else:', '                if z is p.right:              # case 2: z is an inner child', '                    z = p; self.rotate_left(z); p = z.parent', '                p.color = BLACK; g.color = RED   # case 3: z is an outer child', '                self.rotate_right(g)', '        else:                             # symmetric: left and right swapped', '            ...', '    self.root.color = BLACK                   # case 1 may have painted the root red'];
+  var MAP = {
+    java: { INS: 1, DESC: 3, DUP: 5, STEP: 6, NEW: 8, ROOT0: 10, LEFT: 11, RIGHT: 12, FIX: 13, LOOP: 17, PG: 18, SIDE: 19, UNC: 20, C1: 21, C1A: [22, 23], C1B: 24, C2: 26, C2A: 27, C3: 29, C3A: 30, END: 36 },
+    python: { INS: 1, DESC: 3, DUP: [5, 6], STEP: 7, NEW: 8, ROOT0: [10, 11], LEFT: [12, 13], RIGHT: [14, 15], FIX: 16, LOOP: 19, PG: [20, 21], SIDE: 22, UNC: 23, C1: 24, C1A: [25, 26], C1B: 27, C2: 29, C2A: 30, C3: 31, C3A: 32, END: 35 }
+  };
+
+  var nextId;
+  function red(n) { return !!n && n.c === 'R'; }
+  function rotL(H, x) { var y = x.r; x.r = y.l; if (y.l) y.l.p = x; y.p = x.p; if (!x.p) H.root = y; else if (x === x.p.l) x.p.l = y; else x.p.r = y; y.l = x; x.p = y; }
+  function rotR(H, y) { var x = y.l; y.l = x.r; if (x.r) x.r.p = y; x.p = y.p; if (!y.p) H.root = x; else if (y === y.p.l) y.p.l = x; else y.p.r = x; x.r = y; y.p = x; }
+  function ser(n) { return n ? n.k + (n.c === 'R' ? 'r' : 'b') + '(' + ser(n.l) + ',' + ser(n.r) + ')' : ''; }
+  function inorder(n, o) { if (n) { inorder(n.l, o); o.push(n.k); inorder(n.r, o); } return o; }
+  function th(n) { return n ? 1 + Math.max(th(n.l), th(n.r)) : -1; }
+  function depthOf(n) { return n ? 1 + Math.max(depthOf(n.l), depthOf(n.r)) : 0; }
+
+  function insert(H, k, em) {
+    var parent = null, x = H.root;
+    if (em) em.P(['INS'], 'insert(' + k + '). A red-black tree is a binary search tree whose nodes are coloured so that no red node has a red child and every path to a leaf has the same number of black nodes.', {});
+    while (x) {
+      if (k === x.k) { if (em) em.P(['DESC', 'DUP'], k + ' equals ' + x.k + ': it is already in the tree, so insert does nothing.', { ring: [[x.id, 'found']] }); return false; }
+      var left = k < x.k;
+      if (em) em.P(['DESC', 'STEP'], k + (left ? ' < ' : ' > ') + x.k + ': go ' + (left ? 'left' : 'right') + '.', { ring: [[x.id, 'on']] });
+      parent = x; x = left ? x.l : x.r;
+    }
+    var z = { k: k, id: nextId++, c: 'R', l: null, r: null, p: parent };
+    if (!parent) H.root = z; else if (k < parent.k) parent.l = z; else parent.r = z;
+    if (em) em.P(['NEW', !parent ? 'ROOT0' : (k < parent.k ? 'LEFT' : 'RIGHT')], 'Attach the new node ' + k + ' as a RED leaf. Red is chosen because a red node changes no black count, so only the "no red child of a red node" rule can break.', { ring: [[z.id, 'found']] });
+    while (red(z.p)) {
+      var p = z.p, g = p.p, pl = p === g.l, u = pl ? g.r : g.l, mirror = pl ? '' : ' (The mirror image: left and right are swapped.)';
+      if (em) em.P(['FIX', 'LOOP', 'PG'], z.k + ' and its parent ' + p.k + ' are both red. That breaks the rule, so look at the uncle, the other child of the grandparent ' + g.k + '.' + mirror, { ring: [[z.id, 'found'], [p.id, 'bad'], [g.id, 'on']].concat(u ? [[u.id, 'on']] : []) });
+      if (red(u)) {
+        if (em) em.P(['UNC', 'C1'], 'Case 1: the uncle ' + u.k + ' is red. Both children of ' + g.k + ' are red, so ' + g.k + ' can hand its black down: paint ' + p.k + ' and ' + u.k + ' black and ' + g.k + ' red. Every path still has the same black count.' + mirror, { ring: [[p.id, 'bad'], [u.id, 'bad'], [g.id, 'on']] });
+        p.c = 'B'; u.c = 'B'; g.c = 'R'; z = g;
+        if (em) em.P(['C1A', 'C1B'], 'Recoloured. Now ' + g.k + ' is red, so the same problem may have moved up: repeat with z = ' + g.k + '.', { ring: [[g.id, 'found']] });
+      } else {
+        if (pl ? z === p.r : z === p.l) {
+          if (em) em.P(['UNC', 'C2'], 'Case 2: the uncle is black (or missing) and ' + z.k + ' is an inner child (a ' + (pl ? 'right' : 'left') + ' child of a ' + (pl ? 'left' : 'right') + ' child). Rotate ' + p.k + ' ' + (pl ? 'left' : 'right') + ' to turn the zig-zag into a straight line.' + mirror, { ring: [[z.id, 'found'], [p.id, 'bad'], [g.id, 'on']] });
+          z = p; if (pl) rotL(H, z); else rotR(H, z); p = z.p;
+          if (em) em.P(['C2A'], 'Rotated. Now ' + z.k + ' is the outer child of ' + p.k + ', which is case 3.', { ring: [[z.id, 'found'], [p.id, 'bad'], [g.id, 'on']] });
+        } else if (em) em.P(['UNC', 'C3'], 'Case 3: the uncle is black (or missing) and ' + z.k + ' is an outer child, so one rotation will fix it.' + mirror, { ring: [[z.id, 'found'], [p.id, 'bad'], [g.id, 'on']] });
+        p.c = 'B'; g.c = 'R'; if (pl) rotR(H, g); else rotL(H, g);
+        if (em) em.P(['C3', 'C3A'], 'Paint ' + p.k + ' black and ' + g.k + ' red, then rotate ' + g.k + ' ' + (pl ? 'right' : 'left') + '. ' + p.k + ' is now the root of this subtree, with two red children. The red-red pair is gone and no black count changed, so the loop ends.' + mirror, { ring: [[p.id, 'on']] });
+      }
+    }
+    var wasRed = H.root.c === 'R'; H.root.c = 'B';
+    if (em) em.P(['END'], wasRed ? 'The root was painted red by case 1, so paint it black. This is the only step that adds one to every path\'s black count.' : 'No red node has a red child, and the root is black. The tree is a valid red-black tree.', { ring: [[H.root.id, 'on']] });
+    return true;
+  }
+  function build(keys) { nextId = 0; var H = { root: null }; keys.forEach(function (k) { insert(H, k, null); }); return H; }
+  function clone(n) { return TD.clone(n); }
+  function insFrames(inp) {
+    var H = build(inp.keys), F = [], k = inp.key;
+    var em = { P: function (lines, cap, o) { var f = { lines: lines, cap: cap, root: clone(H.root), key: k, ring: {} }; ((o && o.ring) || []).forEach(function (r) { f.ring[r[0]] = r[1]; }); F.push(f); } };
+    insert(H, k, em);
+    var l = F[F.length - 1]; l.done = true; l.result = { shape: ser(H.root), inorder: inorder(H.root, []), height: th(H.root) };
+    return F;
+  }
+
+  var svg;
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var Hh = TD.height(depthOf(f.root) - 1, 36);
+    D.reset(svg, W, Hh);
+    var bottom = TD.draw(svg, f.root, { W: W, top: 40, ring: f.ring });
+    D.text(svg, 24, 26, 'insert ' + f.key, 'big', 'start');
+    D.text(svg, W - 24, 26, 'height ' + th(f.root) + ', ' + inorder(f.root, []).length + ' nodes', 'm', 'end');
+    D.text(svg, 24, bottom + 34, 'red node = red fill,  black node = dark fill', 'm', 'start');
+  }
+
+  function parseKeys(s, min, max) {
+    var t = String(s).trim().split(/[\s,]+/).filter(Boolean), r = [];
+    for (var i = 0; i < t.length; i++) { if (!/^\d{1,2}$/.test(t[i])) return null; r.push(Number(t[i])); }
+    return r.length < min || r.length > max ? null : r;
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{
+      id: 'insert', label: 'insert', code: { java: JAVA, python: PY }, lineMap: MAP, frames: insFrames,
+      input: {
+        fields: [{ id: 'keys', label: 'Tree built by inserting', value: '10 5 15 3 7', width: '15em' }, { id: 'key', label: 'Insert', value: '1', width: '3em' }],
+        presets: [{ label: 'Case 1: red uncle', values: { keys: '10 5 15 3 7', key: '1' } }, { label: 'Case 3: one rotation', values: { keys: '10 5', key: '1' } }, { label: 'Case 2 then 3: two rotations', values: { keys: '10 5', key: '7' } }, { label: 'Mirror image', values: { keys: '10 15', key: '20' } }, { label: 'Sorted keys', values: { keys: '1 2 3 4 5 6', key: '7' } }, { label: 'No fix needed', values: { keys: '10 5 15', key: '3' } }],
+        parse: function (v) {
+          var keys = parseKeys(v.keys, 1, 12); if (!keys) return { ok: false, error: 'Enter 1 to 12 keys, each 0 to 99, separated by spaces.' };
+          var k = parseKeys(v.key, 1, 1); if (!k) return { ok: false, error: 'Enter one key, 0 to 99.' };
+          return { ok: true, input: { keys: keys, key: k[0] } };
+        }
+      },
+      summary: function () { return 'Insert a red leaf, then fix a red-red pair by recolouring (and moving the problem up two levels) or by at most two rotations. Nothing is ever recomputed from the bottom: the work follows one path.'; }
+    }],
+    stage: { init: function (el) { svg = D.svg(el, 'Red-black tree'); }, render: render }
+  });
+  window.__viz = { api: api, build: build, ser: ser, gen: { insert: insFrames }, code: { insert: { java: JAVA, python: PY, map: MAP } } };
+})();
+</script>
+</body>
+</html>

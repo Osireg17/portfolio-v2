@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B-tree insertion</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760;
+  var JAVA = ['// methods of BTree (t = minimum degree; a node is full when it holds 2t - 1 keys)', 'void insert(int k) {', '    if (root.n == 2 * t - 1) {                 // full root: the only way the tree gets taller', '        Node s = new Node(false);', '        s.child[0] = root; root = s;', '        splitChild(s, 0);', '    }', '    insertNonFull(root, k);', '}', '',
+    'void insertNonFull(Node x, int k) {        // x is never full here', '    int i = x.n - 1;', '    if (x.leaf) {', '        while (i >= 0 && k < x.keys[i]) { x.keys[i + 1] = x.keys[i]; i--; }   // shift larger keys right', '        x.keys[i + 1] = k; x.n++;', '    } else {', '        while (i >= 0 && k < x.keys[i]) i--;', '        i++;                                   // child i covers k', '        if (x.child[i].n == 2 * t - 1) {       // split a full child before going down', '            splitChild(x, i);', '            if (k > x.keys[i]) i++;            // the median moved up: which side is k on?', '        }', '        insertNonFull(x.child[i], k);', '    }', '}', '',
+    'void splitChild(Node x, int i) {           // x.child[i] is full', '    Node y = x.child[i], z = new Node(y.leaf);', '    z.n = t - 1;', '    for (int j = 0; j < t - 1; j++) z.keys[j] = y.keys[j + t];     // top half of y', '    if (!y.leaf) for (int j = 0; j < t; j++) z.child[j] = y.child[j + t];', '    for (int j = x.n; j > i; j--) x.child[j + 1] = x.child[j];     // make room in x', '    x.child[i + 1] = z;', '    for (int j = x.n - 1; j >= i; j--) x.keys[j + 1] = x.keys[j];', '    x.keys[i] = y.keys[t - 1];                 // the median moves up', '    y.n = t - 1; x.n++;', '}'];
+  var PY = ['# methods of BTree (t = minimum degree; a node is full when it holds 2t - 1 keys)', 'def insert(self, k):', '    if len(self.root.keys) == 2 * self.t - 1:   # full root: the only way the tree gets taller', '        s = Node(False)', '        s.child.append(self.root); self.root = s', '        self.split_child(s, 0)', '    self.insert_nonfull(self.root, k)', '',
+    'def insert_nonfull(self, x, k):             # x is never full here', '    i = len(x.keys) - 1', '    if x.leaf:', '        x.keys.append(0)', '        while i >= 0 and k < x.keys[i]:        # shift larger keys right', '            x.keys[i + 1] = x.keys[i]; i -= 1', '        x.keys[i + 1] = k', '    else:', '        while i >= 0 and k < x.keys[i]:', '            i -= 1', '        i += 1                                 # child i covers k', '        if len(x.child[i].keys) == 2 * self.t - 1:   # split a full child before going down', '            self.split_child(x, i)', '            if k > x.keys[i]:                  # the median moved up: which side is k on?', '                i += 1', '        self.insert_nonfull(x.child[i], k)', '',
+    'def split_child(self, x, i):                # x.child[i] is full', '    t = self.t', '    y = x.child[i]', '    z = Node(y.leaf)', '    z.keys = y.keys[t:]                        # top half of y', '    if not y.leaf:', '        z.child = y.child[t:]; y.child = y.child[:t]', '    x.child.insert(i + 1, z)', '    x.keys.insert(i, y.keys[t - 1])            # the median moves up', '    y.keys = y.keys[:t - 1]'];
+  var MAP = {
+    java: { INS: 1, RFULL: 2, RNEW: [3, 4], RSPLIT: 5, RECUR: 7, NF: 10, LEAFSHIFT: 13, LEAFPUT: 14, DESC: [16, 17], CFULL: 18, CSPLIT: 19, SIDE: 20, DOWN: 22, SPLIT: 26, ZNEW: [27, 28], ZKEYS: [29, 30], XROOM: [31, 32, 33], MED: 34, CNT: 35 },
+    python: { INS: 1, RFULL: 2, RNEW: [3, 4], RSPLIT: 5, RECUR: 6, NF: 8, LEAFSHIFT: [12, 13], LEAFPUT: 14, DESC: [16, 17, 18], CFULL: 19, CSPLIT: 20, SIDE: [21, 22], DOWN: 23, SPLIT: 25, ZNEW: [26, 27, 28], ZKEYS: [29, 30, 31], XROOM: 32, MED: 33, CNT: 34 }
+  };
+
+  var nextId, T;
+  function node(leaf) { return { id: nextId++, keys: [], kids: [], leaf: leaf }; }
+  function clone(n) { return { id: n.id, keys: n.keys.slice(), leaf: n.leaf, kids: n.kids.map(clone) }; }
+  function ser(n) { return '[' + n.keys.join(' ') + ']' + (n.leaf ? '' : '(' + n.kids.map(ser).join(',') + ')'); }
+  function walk(n, o) { n.keys.forEach(function (k, i) { if (!n.leaf) walk(n.kids[i], o); o.push(k); }); if (!n.leaf) walk(n.kids[n.keys.length], o); return o; }
+  function heightOf(n) { var h = 0; while (!n.leaf) { n = n.kids[0]; h++; } return h; }
+  function has(n, k) { for (;;) { var i = 0; while (i < n.keys.length && k > n.keys[i]) i++; if (i < n.keys.length && n.keys[i] === k) return true; if (n.leaf) return false; n = n.kids[i]; } }
+
+  function splitChild(x, i, em) {
+    var y = x.kids[i], z = node(y.leaf), t = T;
+    if (em) em.P(['CSPLIT', 'SPLIT'], 'Split ' + '[' + y.keys.join(' ') + ']. The median key ' + y.keys[t - 1] + ' will move up into the parent, the top ' + (t - 1) + ' key' + (t - 1 === 1 ? '' : 's') + ' go to a new node, and the bottom ' + (t - 1) + ' stay.', { hi: [[y.id, 'bad']], x: x.id, med: y.keys[t - 1] });
+    z.keys = y.keys.slice(t); if (!y.leaf) { z.kids = y.kids.slice(t); y.kids = y.kids.slice(0, t); }
+    x.kids.splice(i + 1, 0, z); var m = y.keys[t - 1]; x.keys.splice(i, 0, m); y.keys = y.keys.slice(0, t - 1);
+    if (em) em.P(['ZKEYS', 'XROOM', 'MED', 'CNT'], 'Done. ' + m + ' is now in the parent between the two halves, which each hold ' + (t - 1) + ' key' + (t - 1 === 1 ? '' : 's') + '. The parent gained a key, which is why it must not have been full.', { hi: [[y.id, 'found'], [z.id, 'found'], [x.id, 'on']], med: m });
+  }
+  function insNonFull(x, k, em, path) {
+    var t = T, i = x.keys.length - 1;
+    if (x.leaf) {
+      if (em) em.P(['NF', 'LEAFSHIFT'], 'This is a leaf with room (it is not full), so ' + k + ' goes straight in, with larger keys shifted one place right.', { hi: [[x.id, 'on']], path: path });
+      x.keys.push(0); while (i >= 0 && k < x.keys[i]) { x.keys[i + 1] = x.keys[i]; i--; } x.keys[i + 1] = k;
+      if (em) em.P(['LEAFPUT'], 'Inserted. No other node changed.', { hi: [[x.id, 'found']], newKey: k, path: path });
+    } else {
+      while (i >= 0 && k < x.keys[i]) i--;
+      i++;
+      if (em) em.P(['NF', 'DESC'], '[' + x.keys.join(' ') + '] is not a leaf. ' + k + ' falls ' + (i === 0 ? 'before ' + x.keys[0] : (i === x.keys.length ? 'after ' + x.keys[x.keys.length - 1] : 'between ' + x.keys[i - 1] + ' and ' + x.keys[i])) + ', so it belongs under child ' + i + '.', { hi: [[x.id, 'on']], path: path, next: x.kids[i].id });
+      if (x.kids[i].keys.length === 2 * t - 1) {
+        if (em) em.P(['CFULL'], 'Child ' + i + ' is full (it has ' + (2 * t - 1) + ' keys). Split it now, before going in, so that there will always be room if a split has to push a key up.', { hi: [[x.kids[i].id, 'bad'], [x.id, 'on']], path: path });
+        splitChild(x, i, em);
+        if (k > x.keys[i]) { i++; if (em) em.P(['SIDE'], 'The median ' + x.keys[i - 1] + ' moved up and ' + k + ' is larger, so go to the right half.', { hi: [[x.id, 'on'], [x.kids[i].id, 'on']], path: path }); }
+        else if (em) em.P(['SIDE'], 'The median ' + x.keys[i] + ' moved up and ' + k + ' is smaller, so stay in the left half.', { hi: [[x.id, 'on'], [x.kids[i].id, 'on']], path: path });
+      }
+      if (em) em.P(['DOWN'], 'Go down to child ' + i + ', [' + x.kids[i].keys.join(' ') + '].', { hi: [[x.kids[i].id, 'on']], path: path.concat([x.id]) });
+      insNonFull(x.kids[i], k, em, path.concat([x.id]));
+    }
+  }
+  function insert(H, k, em) {
+    if (has(H.root, k)) { if (em) em.P(['INS'], k + ' is already in the tree, so nothing is inserted.', { hi: [[H.root.id, 'found']] }); return false; }
+    if (H.root.keys.length === 2 * T - 1) {
+      if (em) em.P(['RFULL'], 'The root is full (' + (2 * T - 1) + ' keys). Make a new empty root above it and split the old root: this is the only way a B-tree gets taller.', { hi: [[H.root.id, 'bad']] });
+      var s = node(false); s.kids.push(H.root); H.root = s;
+      if (em) em.P(['RNEW'], 'A new root with no keys and the old root as its only child.', { hi: [[s.id, 'on']] });
+      splitChild(s, 0, em);
+      if (em) em.P(['RSPLIT'], 'The height has grown by one. Now insert into the new root, which is not full.', { hi: [[s.id, 'on']] });
+    } else if (em) em.P(['INS'], 'insert(' + k + '): the root is not full, so go down from it.', { hi: [[H.root.id, 'on']] });
+    if (em) em.P(['RECUR'], 'insertNonFull(root, ' + k + ').', { hi: [[H.root.id, 'on']] });
+    insNonFull(H.root, k, em, []);
+    return true;
+  }
+  function build(keys) { nextId = 0; var H = { root: node(true) }; keys.forEach(function (k) { insert(H, k, null); }); return H; }
+  function insFrames(inp) {
+    T = inp.t; var H = build(inp.keys), F = [], k = inp.key;
+    var em = { P: function (lines, cap, o) { var f = { lines: lines, cap: cap, root: clone(H.root), key: k, hi: {}, t: T }; ((o && o.hi) || []).forEach(function (r) { f.hi[r[0]] = r[1]; }); if (o) { f.x = o.x; f.med = o.med; f.newKey = o.newKey; } F.push(f); } };
+    F.push({ lines: ['INS'], cap: 'A B-tree with minimum degree t = ' + T + ', built by inserting ' + inp.keys.join(', ') + '. Every node except the root holds between ' + (T - 1) + ' and ' + (2 * T - 1) + ' keys, and all leaves are at the same depth. Now insert(' + k + ').', root: clone(H.root), key: k, hi: {}, t: T });
+    insert(H, k, em);
+    var l = F[F.length - 1]; l.done = true; l.result = { shape: ser(H.root), inorder: walk(H.root, []), height: heightOf(H.root) };
+    return F;
+  }
+
+  var svg, KW = 30, PAD = 8, GAP = 14;
+  function layout(n, depth, out) {
+    n.depth = depth; n.w = Math.max(n.keys.length, 1) * KW + 2 * PAD;
+    if (n.leaf) { n.lw = n.w; } else { n.kids.forEach(function (c) { layout(c, depth + 1, out); }); n.lw = n.kids.reduce(function (s, c) { return s + c.lw; }, 0) + GAP * (n.kids.length - 1); if (n.lw < n.w) n.lw = n.w; }
+    return n;
+  }
+  function place(n, left) {
+    n.cx = left + n.lw / 2;
+    if (!n.leaf) { var x = left; n.kids.forEach(function (c) { place(c, x); x += c.lw + GAP; }); }
+  }
+  function drawNode(g, n, f, ys) {
+    var st = f.hi[n.id] || '', x0 = n.cx - n.w / 2, y = ys[n.depth];
+    var b = D.mk('g', { 'class': 'box' + (st ? ' ' + st : '') }, g);
+    D.mk('rect', { x: x0, y: y, width: n.w, height: 38, rx: 6 }, b);
+    n.keys.forEach(function (k, i) {
+      var t = D.mk('text', { x: x0 + PAD + i * KW + KW / 2, y: y + 20 }, b); t.textContent = k; t.style.fontSize = '16px';
+      if (f.med === k && (st === 'bad' || st === 'on' || st === 'found')) { t.style.textDecoration = 'underline'; }
+      if (i > 0) { var l = D.mk('line', { x1: x0 + PAD + i * KW, y1: y + 6, x2: x0 + PAD + i * KW, y2: y + 32 }, b); l.style.stroke = 'var(--w-cell-line)'; l.style.strokeWidth = 1.5; }
+    });
+    if (!n.keys.length) { var e = D.mk('text', { x: n.cx, y: y + 20 }, b); e.textContent = '...'; }
+  }
+  function drawEdges(g, n, ys) {
+    if (n.leaf) return;
+    var cnt = n.kids.length;
+    n.kids.forEach(function (c, i) {
+      var sx = n.keys.length ? n.cx - n.w / 2 + PAD + i * KW : n.cx;
+      var ln = D.mk('line', { x1: Math.min(n.cx + n.w / 2, Math.max(n.cx - n.w / 2, sx)), y1: ys[n.depth] + 38, x2: c.cx, y2: ys[c.depth] }, g);
+      ln.style.stroke = 'var(--w-cell-line)'; ln.style.strokeWidth = 2.5; void cnt;
+      drawEdges(g, c, ys);
+    });
+  }
+  function eachNode(n, fn) { fn(n); if (!n.leaf) n.kids.forEach(function (c) { eachNode(c, fn); }); }
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var root = layout(f.root, 0), h = heightOf(f.root), ys = []; for (var d = 0; d <= h; d++) ys.push(50 + d * 84);
+    var total = root.lw, scale = total > W - 40 ? (W - 40) / total : 1, Hh = ys[h] + 38 + 54;
+    var width = Math.max(W, W);
+    D.reset(svg, width, Hh);
+    D.text(svg, 24, 26, 'insert ' + f.key + '   (t = ' + f.t + ', up to ' + (2 * f.t - 1) + ' keys per node)', 'big', 'start');
+    var g = D.mk('g', {}, svg);
+    place(root, (W - total) / 2);
+    if (scale < 1) { g.setAttribute('transform', 'translate(' + (W / 2) + ',0) scale(' + scale + ') translate(' + (-W / 2) + ',0)'); }
+    drawEdges(g, root, ys);
+    eachNode(root, function (n) { drawNode(g, n, f, ys); });
+  }
+
+  function parseKeys(s, min, max) {
+    var t = String(s).trim().split(/[\s,]+/).filter(Boolean), r = [];
+    for (var i = 0; i < t.length; i++) { if (!/^\d{1,2}$/.test(t[i])) return null; r.push(Number(t[i])); }
+    return r.length < min || r.length > max ? null : r;
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{
+      id: 'insert', label: 'insert', code: { java: JAVA, python: PY }, lineMap: MAP, frames: insFrames,
+      input: {
+        fields: [{ id: 't', label: 'Minimum degree t', value: '2', width: '2.5em' }, { id: 'keys', label: 'Tree built by inserting', value: '10 20 30 40 50 60', width: '15em' }, { id: 'key', label: 'Insert', value: '25', width: '3em' }],
+        presets: [{ label: 'Leaf has room', values: { t: '2', keys: '10 20', key: '15' } }, { label: 'Full leaf: split', values: { t: '2', keys: '10 20 30 40 50 60', key: '25' } }, { label: 'Full root: tree grows', values: { t: '2', keys: '10 20 30', key: '40' } }, { label: 'Bigger nodes, t = 3', values: { t: '3', keys: '5 10 15 20 25 30 35 40 45', key: '12' } }, { label: 'Ascending keys', values: { t: '2', keys: '1 2 3 4 5 6 7 8 9 10', key: '11' } }],
+        parse: function (v) {
+          var t = Number(String(v.t).trim());
+          if (t !== 2 && t !== 3 && t !== 4) return { ok: false, error: 'Use a minimum degree t of 2, 3 or 4 so the nodes fit on screen.' };
+          var keys = parseKeys(v.keys, 1, 20); if (!keys) return { ok: false, error: 'Enter 1 to 20 keys, each 0 to 99, separated by spaces.' };
+          var k = parseKeys(v.key, 1, 1); if (!k) return { ok: false, error: 'Enter one key, 0 to 99.' };
+          return { ok: true, input: { t: t, keys: keys, key: k[0] } };
+        }
+      },
+      summary: function () { return 'Keys are packed several to a node. A full node is split on the way down, so a split never has to travel back up and the tree grows only at the root. Every leaf stays at the same depth.'; }
+    }],
+    stage: { init: function (el) { svg = D.svg(el, 'B-tree'); }, render: render }
+  });
+  window.__viz = { api: api, build: build, ser: ser, gen: { insert: insFrames }, code: { insert: { java: JAVA, python: PY, map: MAP } } };
+})();
+</script>
+</body>
+</html>

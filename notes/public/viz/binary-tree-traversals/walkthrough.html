@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binary tree traversals</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script src="/notes/viz/shared/walk-tree.js"></script>
+<script>
+(function () {
+  var D = Draw, TD = TreeDraw, W = 760;
+  function rec(name, jOut, pOut, order) {
+    var body = { pre: ['V', 'L', 'R'], 'in': ['L', 'V', 'R'], post: ['L', 'R', 'V'] }[order];
+    var jl = ['void ' + name + '(Node x, List<Integer> out) {', '    if (x == null) return;'], pl = ['def ' + name + '(x, out):', '    if x is None:', '        return'];
+    var jm = { CALL: 0, NUL: 1 }, pm = { CALL: 0, NUL: [1, 2] };
+    body.forEach(function (s) {
+      if (s === 'V') { jm.VISIT = jl.length; pm.VISIT = pl.length; jl.push('    out.add(x.key);'); pl.push('    out.append(x.key)'); }
+      else if (s === 'L') { jm.LEFT = jl.length; pm.LEFT = pl.length; jl.push('    ' + name + '(x.left, out);'); pl.push('    ' + name + '(x.left, out)'); }
+      else { jm.RIGHT = jl.length; pm.RIGHT = pl.length; jl.push('    ' + name + '(x.right, out);'); pl.push('    ' + name + '(x.right, out)'); }
+    });
+    jl.push('}');
+    return { java: jl, python: pl, map: { java: jm, python: pm } };
+  }
+  var PRE = rec('preorder', 0, 0, 'pre'), INO = rec('inorder', 0, 0, 'in'), POST = rec('postorder', 0, 0, 'post');
+  var LVL = {
+    java: ['List<Integer> levelOrder(Node root) {', '    List<Integer> out = new ArrayList<>();', '    Deque<Node> queue = new ArrayDeque<>();', '    queue.add(root);', '    while (!queue.isEmpty()) {', '        Node x = queue.remove();', '        out.add(x.key);', '        if (x.left != null) queue.add(x.left);', '        if (x.right != null) queue.add(x.right);', '    }', '    return out;', '}'],
+    python: ['def level_order(root):', '    out = []', '    queue = deque([root])', '    while queue:', '        x = queue.popleft()', '        out.append(x.key)', '        if x.left:', '            queue.append(x.left)', '        if x.right:', '            queue.append(x.right)', '    return out'],
+    map: { java: { LV: 0, INIT: [1, 2, 3], LOOP: 4, POLL: 5, OUT: 6, QL: 7, QR: 8, RET: 10 }, python: { LV: 0, INIT: [1, 2], LOOP: 3, POLL: 4, OUT: 5, QL: [6, 7], QR: [8, 9], RET: 10 } }
+  };
+
+  /* LeetCode-style level-order text: "5 3 8 - 4" with - for a missing child. */
+  function parseTree(s) {
+    var t = String(s).trim().split(/[\s,]+/).filter(Boolean);
+    if (!t.length || t.length > 25) return { error: 'Enter 1 to 25 values, for example 5 3 8 2 4 - 9.' };
+    var seen = {}, vals = [];
+    for (var i = 0; i < t.length; i++) {
+      if (/^(-|null)$/i.test(t[i])) { vals.push(null); continue; }
+      if (!/^\d{1,2}$/.test(t[i])) return { error: 'Use numbers from 0 to 99, and - for a missing child.' };
+      var v = Number(t[i]); if (seen[v]) return { error: 'Keys must be different, but ' + v + ' appears twice.' };
+      seen[v] = 1; vals.push(v);
+    }
+    if (vals[0] === null) return { error: 'The first value is the root, so it cannot be -.' };
+    var root = { k: vals[0], l: null, r: null }, q = [root], p = 1, n = 1;
+    while (q.length && p < vals.length) {
+      var x = q.shift();
+      if (p < vals.length) { if (vals[p] !== null) { x.l = { k: vals[p], l: null, r: null }; q.push(x.l); n++; } p++; }
+      if (p < vals.length) { if (vals[p] !== null) { x.r = { k: vals[p], l: null, r: null }; q.push(x.r); n++; } p++; }
+    }
+    for (var j = p; j < vals.length; j++) if (vals[j] !== null) return { error: 'A value has no parent to attach to. A missing node cannot have children.' };
+    if (n > 12) return { error: 'Use at most 12 nodes so the picture stays readable.' };
+    return { root: root, n: n };
+  }
+
+  function depthOf(n) { return n ? 1 + Math.max(depthOf(n.l), depthOf(n.r)) : 0; }
+  function seq(a) { return a.length ? a.join('  ') : '(empty)'; }
+
+  function recFrames(order, name) {
+    return function (inp) {
+      var F = [], out = [], vis = {}, stack = [], root = inp.root, nm = name;
+      function P(lines, cap, cur, extra) {
+        var f = { lines: lines, cap: cap, cur: cur, out: out.slice(), vis: JSON.parse(JSON.stringify(vis)), stack: stack.slice(), root: root };
+        for (var q in extra) f[q] = extra[q]; F.push(f);
+      }
+      var steps = { pre: ['V', 'L', 'R'], 'in': ['L', 'V', 'R'], post: ['L', 'R', 'V'] }[order];
+      function go(x) {
+        stack.push(x.k);
+        P(['CALL'], nm + '(' + x.k + ') is called. Its position in the walk depends on where the line that adds the key sits.', x.k);
+        steps.forEach(function (s) {
+          if (s === 'V') {
+            out.push(x.k); vis[x.k] = out.length;
+            P(['VISIT'], 'Add ' + x.k + ' to the output. It is number ' + out.length + '.', x.k);
+          } else {
+            var c = s === 'L' ? x.l : x.r, side = s === 'L' ? 'left' : 'right';
+            if (c) { P([s === 'L' ? 'LEFT' : 'RIGHT'], 'Call on the ' + side + ' child, ' + c.k + '.', x.k); go(c); P([s === 'L' ? 'LEFT' : 'RIGHT'], 'Back at ' + x.k + ' after the ' + side + ' subtree has finished.', x.k); }
+            else P([s === 'L' ? 'LEFT' : 'RIGHT', 'NUL'], x.k + ' has no ' + side + ' child. The call on null returns at once.', x.k);
+          }
+        });
+        stack.pop();
+      }
+      go(root);
+      stack = [];
+      P(['CALL'], 'The first call has returned. The output is ' + out.join(', ') + '.', null, { done: true });
+      F[F.length - 1].result = out.slice();
+      return F;
+    };
+  }
+  function lvlFrames(inp) {
+    var F = [], out = [], vis = {}, queue = [], root = inp.root;
+    function P(lines, cap, cur) { F.push({ lines: lines, cap: cap, cur: cur, out: out.slice(), vis: JSON.parse(JSON.stringify(vis)), queue: queue.map(function (n) { return n.k; }), root: root, stack: null }); }
+    P(['LV'], 'Level order uses a queue, not recursion, so nodes come out level by level, left to right.', null);
+    queue.push(root); P(['INIT'], 'Start with the root in the queue.', null);
+    while (queue.length) {
+      P(['LOOP'], 'The queue is not empty, so there is more to visit.', null);
+      var x = queue.shift();
+      P(['POLL'], 'Remove the oldest node from the queue: ' + x.k + '.', x.k);
+      out.push(x.k); vis[x.k] = out.length;
+      P(['OUT'], 'Add ' + x.k + ' to the output. It is number ' + out.length + '.', x.k);
+      if (x.l) { queue.push(x.l); P(['QL'], 'Queue the left child, ' + x.l.k + '. It will be visited after everything already waiting.', x.k); }
+      if (x.r) { queue.push(x.r); P(['QR'], 'Queue the right child, ' + x.r.k + '.', x.k); }
+    }
+    P(['LOOP', 'RET'], 'The queue is empty. The output is ' + out.join(', ') + '.', null);
+    F[F.length - 1].done = true; F[F.length - 1].result = out.slice();
+    return F;
+  }
+
+  var svg;
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var d = depthOf(f.root) - 1, H = TD.height(d, 74);
+    D.reset(svg, W, H);
+    var st = {}, label = {};
+    for (var k in f.vis) { st[k] = 'found'; label[k] = f.vis[k]; }
+    if (f.cur != null) st[f.cur] = 'on';
+    var bottom = TD.draw(svg, f.root, { W: W, top: 40, st: st, label: label });
+    var y = bottom + 34;
+    if (f.stack) D.text(svg, 24, y, 'call stack:  ' + (f.stack.length ? f.stack.join('  >  ') : '(empty)'), 'm', 'start');
+    else D.text(svg, 24, y, 'queue (front first):  ' + (f.queue.length ? f.queue.join('  ') : '(empty)'), 'm', 'start');
+    D.text(svg, 24, y + 24, 'output:  ' + seq(f.out), 'big', 'start');
+  }
+
+  var DEFAULT = '5 3 8 2 4 7 9', PRESETS = [{ label: 'Full', values: { tree: '5 3 8 2 4 7 9' } }, { label: 'Uneven', values: { tree: '8 3 10 1 6 - 14 - - 4 7 13' } }, { label: 'Left chain', values: { tree: '4 3 - 2 - 1' } }, { label: 'Single node', values: { tree: '7' } }];
+  function mode(id, label, spec, frames, summary) {
+    return { id: id, label: label, code: { java: spec.java, python: spec.python }, lineMap: spec.map, frames: frames,
+      input: { fields: [{ id: 'tree', label: 'Tree (level order, - for missing)', value: DEFAULT, width: '20em' }], presets: PRESETS,
+        parse: function (v) { var r = parseTree(v.tree); return r.error ? { ok: false, error: r.error } : { ok: true, input: { root: r.root, n: r.n } }; } },
+      summary: function () { return summary; } };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('inorder', 'Inorder', INO, recFrames('in', 'inorder'), 'Left subtree, then the node, then the right subtree. On a binary search tree this prints the keys in sorted order.'),
+      mode('preorder', 'Preorder', PRE, recFrames('pre', 'preorder'), 'The node comes before both subtrees, so a parent is always printed before its children. Copying a tree uses this order.'),
+      mode('postorder', 'Postorder', POST, recFrames('post', 'postorder'), 'The node comes after both subtrees, so children are always processed before their parent. Freeing a tree and computing heights use this order.'),
+      mode('level', 'Level order', LVL, lvlFrames, 'A queue visits the tree one level at a time. The queue never holds more than two adjacent levels.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Binary tree traversal'); }, render: render }
+  });
+  window.__viz = { api: api, parse: parseTree, gen: { inorder: recFrames('in', 'inorder'), preorder: recFrames('pre', 'preorder'), postorder: recFrames('post', 'postorder'), level: lvlFrames },
+    code: { inorder: INO, preorder: PRE, postorder: POST, level: LVL } };
+})();
+</script>
+</body>
+</html>

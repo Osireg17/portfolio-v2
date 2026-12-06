@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AVL tree insertion</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script src="/notes/viz/shared/walk-tree.js"></script>
+<script>
+(function () {
+  var D = Draw, TD = TreeDraw, W = 760;
+  var JAVA = ['// methods of AvlTree (a Node also stores its height)', 'Node insert(Node x, int k) {', '    if (x == null) return new Node(k);', '    if (k < x.key) x.left = insert(x.left, k);', '    else if (k > x.key) x.right = insert(x.right, k);', '    else return x;                        // duplicate', '    return rebalance(x);                  // fix this node on the way back up', '}', '',
+    'Node rebalance(Node x) {', '    update(x);                            // height = 1 + max(children heights)', '    int b = balance(x);                   // height(right) - height(left)', '    if (b < -1) {                         // left-heavy', '        if (balance(x.left) > 0) x.left = rotateLeft(x.left);', '        return rotateRight(x);', '    }', '    if (b > 1) {                          // right-heavy', '        if (balance(x.right) < 0) x.right = rotateRight(x.right);', '        return rotateLeft(x);', '    }', '    return x;', '}', '',
+    'Node rotateRight(Node y) {', '    Node x = y.left;', '    y.left = x.right;', '    x.right = y;', '    update(y); update(x);', '    return x;', '}', '', 'Node rotateLeft(Node x) {', '    Node y = x.right;', '    x.right = y.left;', '    y.left = x;', '    update(x); update(y);', '    return y;', '}'];
+  var PY = ['# functions of the AVL tree (a node also stores its height)', 'def insert(x, k):', '    if x is None:', '        return Node(k)', '    if k < x.key:', '        x.left = insert(x.left, k)', '    elif k > x.key:', '        x.right = insert(x.right, k)', '    else:', '        return x                      # duplicate', '    return rebalance(x)               # fix this node on the way back up', '',
+    'def rebalance(x):', '    update(x)                         # height = 1 + max(children heights)', '    b = balance(x)                    # height(right) - height(left)', '    if b < -1:                        # left-heavy', '        if balance(x.left) > 0:', '            x.left = rotate_left(x.left)', '        return rotate_right(x)', '    if b > 1:                         # right-heavy', '        if balance(x.right) < 0:', '            x.right = rotate_right(x.right)', '        return rotate_left(x)', '    return x', '',
+    'def rotate_right(y):', '    x = y.left', '    y.left = x.right', '    x.right = y', '    update(y); update(x)', '    return x', '', 'def rotate_left(x):', '    y = x.right', '    x.right = y.left', '    y.left = x', '    update(x); update(y)', '    return y'];
+  var MAP = {
+    java: { INS: 1, NEWN: 2, GOL: 3, GOR: 4, DUP: 5, REB: 6, UPD: [10, 11], LHV: 12, LR1: [13, 32, 33, 34], ROTR: [14, 24, 25, 26], RHV: 16, RL1: [17, 24, 25, 26], ROTL: [18, 32, 33, 34], OK: 20 },
+    python: { INS: 1, NEWN: [2, 3], GOL: [4, 5], GOR: [6, 7], DUP: [8, 9], REB: 10, UPD: [13, 14], LHV: 15, LR1: [17, 33, 34, 35], ROTR: [18, 26, 27, 28], RHV: 19, RL1: [21, 26, 27, 28], ROTL: [22, 33, 34, 35], OK: 23 }
+  };
+
+  var nextId;
+  function hh(n) { return n ? n.h : -1; }
+  function upd(n) { n.h = 1 + Math.max(hh(n.l), hh(n.r)); }
+  function bal(n) { return hh(n.r) - hh(n.l); }
+  function rotR(y) { var x = y.l; y.l = x.r; x.r = y; upd(y); upd(x); return x; }
+  function rotL(x) { var y = x.r; x.r = y.l; y.l = x; upd(x); upd(y); return y; }
+  function th(n) { return n ? 1 + Math.max(th(n.l), th(n.r)) : -1; }
+  function ser(n) { return n ? n.k + '(' + ser(n.l) + ',' + ser(n.r) + ')' : ''; }
+  function inorder(n, o) { if (n) { inorder(n.l, o); o.push(n.k); inorder(n.r, o); } return o; }
+  function depthOf(n) { return n ? 1 + Math.max(depthOf(n.l), depthOf(n.r)) : 0; }
+
+  /* One insert, written like the code on screen. em is null for a silent build, or {P, H} to narrate. */
+  function ins(x, k, em, set) {
+    if (!x) return { k: k, id: nextId++, l: null, r: null, h: 0 };
+    if (em) em.cur.push(x.id);
+    var left = k < x.k, dup = k === x.k;
+    if (em) {
+      if (dup) em.P(['INS', 'DUP'], k + ' equals ' + x.k + ': it is already in the tree, so insert does nothing.', { cur: x.id, found: x.id });
+      else em.P(['INS', left ? 'GOL' : 'GOR'], 'insert(' + x.k + ', ' + k + '): ' + k + (left ? ' < ' : ' > ') + x.k + ', so go ' + (left ? 'left' : 'right') + (left ? (x.l ? ' to ' + x.l.k + '.' : ', where there is nothing.') : (x.r ? ' to ' + x.r.k + '.' : ', where there is nothing.')), { cur: x.id });
+    }
+    if (dup) { if (em) em.cur.pop(); return x; }
+    var old = left ? x.l : x.r, link = left ? function (n) { x.l = n; } : function (n) { x.r = n; };
+    var child = ins(old, k, em, link);
+    link(child);
+    if (!old && em) em.P(['NEWN'], 'The child is null, so a new node ' + k + ' is created and linked in. Its height is 0.', { found: child.id });
+    var r = rebalance(x, em, set);
+    if (em) em.cur.pop();
+    return r;
+  }
+  function rebalance(x, em, set) {
+    upd(x);
+    var b = bal(x);
+    if (em) em.P(['REB', 'UPD'], 'Back at ' + x.k + ': height = ' + x.h + ', balance = height(right) - height(left) = ' + hh(x.r) + ' - ' + hh(x.l) + ' = ' + b + (Math.abs(b) <= 1 ? '. That is within one, so this node is fine.' : '. That is off by two: this node must be rotated.'), { cur: x.id, bad: Math.abs(b) > 1 ? x.id : null });
+    if (b < -1) {
+      if (bal(x.l) > 0) {
+        var c = x.l;
+        if (em) em.P(['LHV', 'LR1'], x.k + ' is left-heavy, but its left child ' + c.k + ' leans right (balance ' + bal(c) + '). A single rotation would only move the problem, so first rotate ' + c.k + ' left.', { cur: x.id, bad: x.id, probe: c.id });
+        x.l = rotL(c);
+        if (em) em.P(['LR1'], 'rotateLeft(' + c.k + '): ' + x.l.k + ' moves up and ' + c.k + ' becomes its left child. The left side is now a straight line down.', { cur: x.id, bad: x.id, found: x.l.id, rot: 'left-right' });
+      } else if (em) em.P(['LHV'], x.k + ' is left-heavy and its left child leans left or is level, so one right rotation fixes it.', { cur: x.id, bad: x.id });
+      var y = x.l, nr = rotR(x); set(nr);
+      if (em) em.P(['ROTR'], 'rotateRight(' + x.k + '): ' + nr.k + ' moves up to be the root of this subtree and ' + x.k + ' becomes its right child. ' + (nr.r && nr.r.l ? nr.r.l.k + ' changes sides to stay in order. ' : '') + 'Heights are back within one.', { found: nr.id, rot: em.last = (em.last === 'left-right' ? 'left-right' : 'right') });
+      void y; return nr;
+    }
+    if (b > 1) {
+      if (bal(x.r) < 0) {
+        var c2 = x.r;
+        if (em) em.P(['RHV', 'RL1'], x.k + ' is right-heavy, but its right child ' + c2.k + ' leans left (balance ' + bal(c2) + '). First rotate ' + c2.k + ' right.', { cur: x.id, bad: x.id, probe: c2.id });
+        x.r = rotR(c2);
+        if (em) em.P(['RL1'], 'rotateRight(' + c2.k + '): ' + x.r.k + ' moves up and ' + c2.k + ' becomes its right child. The right side is now a straight line down.', { cur: x.id, bad: x.id, found: x.r.id, rot: 'right-left' });
+      } else if (em) em.P(['RHV'], x.k + ' is right-heavy and its right child leans right or is level, so one left rotation fixes it.', { cur: x.id, bad: x.id });
+      var nl = rotL(x); set(nl);
+      if (em) em.P(['ROTL'], 'rotateLeft(' + x.k + '): ' + nl.k + ' moves up to be the root of this subtree and ' + x.k + ' becomes its left child. ' + (nl.l && nl.l.r ? nl.l.r.k + ' changes sides to stay in order. ' : '') + 'Heights are back within one.', { found: nl.id, rot: 'left' });
+      return nl;
+    }
+    return x;
+  }
+  function build(keys) { nextId = 0; var H = { root: null }; keys.forEach(function (k) { H.root = ins(H.root, k, null, function (n) { H.root = n; }); }); return H; }
+
+  function insFrames(inp) {
+    var H = build(inp.keys), F = [], k = inp.key, rots = [];
+    var em = { cur: [], P: function (lines, cap, o) {
+      var f = { lines: lines, cap: cap, root: TD.clone(H.root), key: k, path: em.cur.slice(0, -1) }; for (var q in o) f[q] = o[q];
+      if (o && o.rot) rots.push(o.rot); F.push(f);
+    } };
+    em.P(['INS'], 'An AVL tree built by inserting ' + inp.keys.join(', ') + '. Now insert(' + k + '). The numbers beside the nodes are balance factors: the height of the right subtree minus the height of the left. An AVL tree keeps all of them at -1, 0 or +1.', {});
+    H.root = ins(H.root, k, em, function (n) { H.root = n; });
+    var l = F[F.length - 1];
+    var kinds = [], seen = {}; rots.forEach(function (r) { if (r === 'left-right' || r === 'right-left') { kinds.push(r); } else if (kinds.length === 0 || (kinds[kinds.length - 1] !== 'left-right' && kinds[kinds.length - 1] !== 'right-left')) kinds.push(r); });
+    void seen;
+    F.push({ lines: ['REB', 'OK'], cap: rots.length ? 'Done. Every node on the path was checked on the way back up, and the tree is balanced again.' : 'Done. Every node on the path was checked and none was off by two, so no rotation was needed.', root: TD.clone(H.root), key: k, path: [] });
+    var last = F[F.length - 1]; last.done = true; last.result = { shape: ser(H.root), inorder: inorder(H.root, []), height: th(H.root), rotations: rots.length };
+    void l; return F;
+  }
+
+  var svg;
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var Hh = TD.height(depthOf(f.root) - 1, 28);
+    D.reset(svg, W, Hh);
+    var st = {}, label = {};
+    function walk(n) { if (!n) return; var b = th(n.r) - th(n.l); label[n.id] = (b > 0 ? '+' : '') + b; walk(n.l); walk(n.r); }
+    walk(f.root);
+    (f.path || []).forEach(function (id) { st[id] = 'win'; });
+    if (f.probe != null) st[f.probe] = 'on';
+    if (f.cur != null) st[f.cur] = 'on';
+    if (f.found != null) st[f.found] = 'found';
+    if (f.bad != null) st[f.bad] = 'bad';
+    TD.draw(svg, f.root, { W: W, top: 40, st: st, label: label });
+    D.text(svg, 24, 26, 'insert ' + f.key, 'big', 'start');
+    D.text(svg, W - 24, 26, 'height ' + th(f.root) + ', ' + inorder(f.root, []).length + ' nodes', 'm', 'end');
+  }
+
+  function parseKeys(s, min, max) {
+    var t = String(s).trim().split(/[\s,]+/).filter(Boolean), r = [];
+    for (var i = 0; i < t.length; i++) { if (!/^\d{1,2}$/.test(t[i])) return null; r.push(Number(t[i])); }
+    return r.length < min || r.length > max ? null : r;
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [{
+      id: 'insert', label: 'insert', code: { java: JAVA, python: PY }, lineMap: MAP, frames: insFrames,
+      input: {
+        fields: [{ id: 'keys', label: 'Tree built by inserting', value: '50 30 70 20 40', width: '15em' }, { id: 'key', label: 'Insert', value: '45', width: '3em' }],
+        presets: [{ label: 'Left-left: one rotation', values: { keys: '30 20', key: '10' } }, { label: 'Right-right: one rotation', values: { keys: '10 20', key: '30' } }, { label: 'Left-right: two rotations', values: { keys: '50 30 70 20 40', key: '45' } }, { label: 'Right-left: two rotations', values: { keys: '10 30', key: '20' } }, { label: 'No rotation', values: { keys: '50 30 70 20 40', key: '60' } }, { label: 'Sorted keys stay balanced', values: { keys: '1 2 3 4 5 6', key: '7' } }],
+        parse: function (v) {
+          var keys = parseKeys(v.keys, 1, 12); if (!keys) return { ok: false, error: 'Enter 1 to 12 keys, each 0 to 99, separated by spaces.' };
+          var k = parseKeys(v.key, 1, 1); if (!k) return { ok: false, error: 'Enter one key, 0 to 99.' };
+          return { ok: true, input: { keys: keys, key: k[0] } };
+        }
+      },
+      summary: function () { return 'Insert exactly as in a plain search tree, then on the way back up recompute each height and rotate any node that is off by two. An insert needs at most one rebalancing, a single or a double rotation.'; }
+    }],
+    stage: { init: function (el) { svg = D.svg(el, 'AVL tree'); }, render: render }
+  });
+  window.__viz = { api: api, build: build, ser: ser, gen: { insert: insFrames }, code: { insert: { java: JAVA, python: PY, map: MAP } } };
+})();
+</script>
+</body>
+</html>

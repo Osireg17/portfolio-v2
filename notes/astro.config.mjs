@@ -81,6 +81,7 @@ export default defineConfig({
                 { label: 'Linked lists', collapsed: true, autogenerate: { directory: 'dsa/data-structures/linked-lists' } },
                 { label: 'Stacks and queues', collapsed: true, autogenerate: { directory: 'dsa/data-structures/stacks-and-queues' } },
                 { label: 'Hashing', collapsed: true, autogenerate: { directory: 'dsa/data-structures/hashing' } },
+                { label: 'Trees', collapsed: true, autogenerate: { directory: 'dsa/data-structures/trees' } },
               ],
             },
           ],
