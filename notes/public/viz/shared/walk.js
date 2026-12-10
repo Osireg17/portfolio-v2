@@ -159,6 +159,13 @@
         var sf = S.mode.summary || cfg.summary; sum.textContent = sf ? sf(S.input) : '';
         buildCode(); draw(0);
       }
+      // When the code panel is height-capped (phones), scroll it, and only it, to the highlighted line.
+      function showLine() {
+        if (codeEl.scrollHeight <= codeEl.clientHeight) return;
+        var row = codeEl.querySelector('.ln.on'); if (!row) return;
+        var top = row.getBoundingClientRect().top - codeEl.getBoundingClientRect().top;
+        if (top < 20 || top > codeEl.clientHeight - 60) codeEl.scrollTop += top - codeEl.clientHeight / 3;
+      }
       function draw(i) {
         i = Math.max(0, Math.min(S.frames.length - 1, i));
         var instant = Math.abs(i - S.last) !== 1 || i < S.last;
@@ -166,6 +173,7 @@
         S.last = i; S.idx = i;
         var f = S.frames[i], on = rowsFor(f.lines);
         rows.forEach(function (r, k) { r.classList.toggle('on', !!on[k]); });
+        showLine();
         cap.textContent = f.cap || '';
         range.value = i; count.textContent = (i + 1) + ' / ' + S.frames.length;
         backB.disabled = i === 0; nextB.disabled = i === S.frames.length - 1;

@@ -82,6 +82,7 @@ export default defineConfig({
                 { label: 'Stacks and queues', collapsed: true, autogenerate: { directory: 'dsa/data-structures/stacks-and-queues' } },
                 { label: 'Hashing', collapsed: true, autogenerate: { directory: 'dsa/data-structures/hashing' } },
                 { label: 'Trees', collapsed: true, autogenerate: { directory: 'dsa/data-structures/trees' } },
+                { label: 'Heaps', collapsed: true, autogenerate: { directory: 'dsa/data-structures/heaps' } },
               ],
             },
           ],

@@ -59,7 +59,24 @@ body { padding: 6px; }
 .w-ico:focus-visible, .w-link:focus-visible, .w-chip:focus-visible, .w-seg button:focus-visible, .w-select:focus-visible { outline: 2px solid var(--accent); }
 .walk .w-range { flex: 1; accent-color: var(--w-on); min-width: 80px; }
 .w-count { color: var(--muted); font-size: 13px; min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
-@media (max-width: 520px) { .w-code { font-size: 12px; } .w-head, .w-bar { padding: 6px 10px; } }
+@media (max-width: 600px) {
+  body { padding: 0; }
+  .w-head, .w-bar { padding: 6px 10px; }
+  .w-presets { display: flex; gap: 8px; align-items: center; width: 100%; overflow-x: auto; padding-bottom: 2px; }
+  .w-presets > * { flex: none; white-space: nowrap; }
+  /* Diagram, caption and controls first, so they fit on one screen; the code follows in its own scroll box. */
+  .walk { display: flex; flex-direction: column; }
+  .w-stage { order: 1; }
+  .w-cap { order: 2; }
+  .w-transport { order: 3; border-bottom: 1px solid var(--w-line); gap: 4px; padding: 6px 8px; }
+  .w-code { order: 4; font-size: 12px; max-height: 20em; overflow: auto; }
+  .w-sum { order: 5; padding-top: 8px; }
+}
+@media (pointer: coarse) {
+  .w-ico { width: 44px; height: 44px; }
+  .w-chip, .w-seg button { min-height: 36px; }
+  .w-edit input { font-size: 16px; }
+}
 
 /* ---- stage drawing (see walk-draw.js) ---- */
 :root { --w-win: #a9c0f2; }

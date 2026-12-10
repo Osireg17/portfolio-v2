@@ -72,6 +72,19 @@ svg .edge { stroke: var(--muted); stroke-width: 1.6; fill: none; opacity: 0.5; t
 svg .edge.on { stroke: var(--accent); opacity: 1; stroke-width: 2.6; }
 svg .edge.ok { stroke: var(--ok); opacity: 1; stroke-width: 2.6; }
 svg .edge.bad { stroke: var(--bad); opacity: 1; stroke-width: 2.6; }
+/* Phones: wide diagrams scroll sideways (see viz.js) */
+.vz-pan { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.vz-fit { display: none; }
+@media (max-width: 600px) {
+  .vz-fit {
+    display: block; margin: 4px 8px 4px auto; font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer;
+  }
+}
+@media (pointer: coarse) {
+  .btn { min-height: 40px; }
+  input[type='number'] { font-size: 16px; }
+}
 /* Step-through UI (used with shared/steps.js) */
 .dots { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
 .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border); background: transparent; padding: 0; cursor: pointer; }
