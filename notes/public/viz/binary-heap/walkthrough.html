@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binary heap: push, pop and build</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script src="/notes/viz/shared/walk-tree.js"></script>
+<script>
+(function () {
+  var D = Draw, TD = TreeDraw, W = 760;
+  var UP_J = ['void siftUp(int i) {', '    while (i > 0) {', '        int p = (i - 1) / 2;                  // the parent', '        if (a[p] <= a[i]) break;              // in order: stop', '        swap(i, p);', '        i = p;', '    }', '}'];
+  var UP_P = ['def _sift_up(self, i):', '    while i > 0:', '        p = (i - 1) // 2                      # the parent', '        if a[p] <= a[i]:                      # in order: stop', '            break', '        a[i], a[p] = a[p], a[i]', '        i = p'];
+  var DOWN_J = ['void siftDown(int i) {', '    while (2 * i + 1 < n) {                   // while i has a child', '        int c = 2 * i + 1;', '        if (c + 1 < n && a[c + 1] < a[c]) c++;  // the smaller child', '        if (a[i] <= a[c]) break;              // in order: stop', '        swap(i, c);', '        i = c;', '    }', '}'];
+  var DOWN_P = ['def _sift_down(self, i):', '    while 2 * i + 1 < n:                      # while i has a child', '        c = 2 * i + 1', '        if c + 1 < n and a[c + 1] < a[c]:     # the smaller child', '            c += 1', '        if a[i] <= a[c]:                      # in order: stop', '            break', '        a[i], a[c] = a[c], a[i]', '        i = c'];
+  function shift(map, by) { var o = {}; for (var k in map) o[k] = [].concat(map[k]).map(function (r) { return r + by; }); return o; }
+  function join(a, b) { var o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; return o; }
+  var UPMAP = { java: { LOOP: 1, PAR: 2, CMP: 3, SWAP: [4, 5] }, python: { LOOP: 1, PAR: 2, CMP: [3, 4], SWAP: [5, 6] } };
+  var DNMAP = { java: { LOOP: 1, CHILD: [2, 3], CMP: 4, SWAP: [5, 6] }, python: { LOOP: 1, CHILD: [2, 3, 4], CMP: [5, 6], SWAP: [7, 8] } };
+
+  function code(headJ, headP, headMapJ, headMapP, tailJ, tailP, tailMap) {
+    var j = headJ.concat([''], tailJ), p = headP.concat([''], tailP);
+    return { code: { java: j, python: p }, map: { java: join(headMapJ, shift(tailMap.java, headJ.length + 1)), python: join(headMapP, shift(tailMap.python, headP.length + 1)) } };
+  }
+  var PUSH = code(['void push(int x) {', '    a[n] = x;                                 // append: the tree stays complete', '    siftUp(n++);', '}'], ['def push(self, x):', '    self.a.append(x)                          # append: the tree stays complete', '    self._sift_up(len(self.a) - 1)'], { APPEND: 1, CALL: 2 }, { APPEND: 1, CALL: 2 }, UP_J, UP_P, UPMAP);
+  var POP = code(['int pop() {', '    int min = a[0];                           // the answer is at the root', '    a[0] = a[--n];                            // last item fills the hole', '    siftDown(0);', '    return min;', '}'], ['def pop(self):', '    smallest = self.a[0]                      # the answer is at the root', '    last = self.a.pop()', '    if self.a:', '        self.a[0] = last                      # last item fills the hole', '        self._sift_down(0)', '    return smallest'], { MIN: 1, MOVE: 2, CALL: 3, RET: 4 }, { MIN: 1, MOVE: [2, 3, 4], CALL: 5, RET: 6 }, DOWN_J, DOWN_P, DNMAP);
+  var BUILD = code(['void build() {', '    for (int i = n / 2 - 1; i >= 0; i--)      // every node with a child,', '        siftDown(i);                          // last one first', '}'], ['def build(self):', '    for i in range(len(self.a) // 2 - 1, -1, -1):  # every node with a child,', '        self._sift_down(i)                    # last one first'], { FOR: 1, CALL: 2 }, { FOR: 1, CALL: 2 }, DOWN_J, DOWN_P, DNMAP);
+
+  function snap(F, a, lines, cap, ring, title) {
+    var r = {}; (ring || []).forEach(function (x) { r[x[0]] = x[1]; });
+    F.push({ lines: lines, cap: cap, a: a.slice(), ring: r, title: title });
+  }
+  function siftDown(a, i, F, t) {
+    var n = a.length;
+    while (2 * i + 1 < n) {
+      var c = 2 * i + 1, two = c + 1 < n;
+      if (two && a[c + 1] < a[c]) c++;
+      if (F) snap(F, a, ['LOOP', 'CHILD'], two ? 'The children of ' + a[i] + ' are ' + a[2 * i + 1] + ' and ' + a[2 * i + 2] + '. The smaller one is ' + a[c] + '.' : a[i] + ' has one child, ' + a[c] + '.', [[i, 'on'], [c, 'found']], t);
+      if (a[i] <= a[c]) { if (F) snap(F, a, ['CMP'], a[i] + ' <= ' + a[c] + ', so this subtree is in order. Stop.', [[i, 'on']], t); return; }
+      var x = a[i], y = a[c]; a[i] = y; a[c] = x; i = c;
+      if (F) snap(F, a, ['CMP', 'SWAP'], x + ' > ' + y + ': swap them. ' + y + ' moves up and ' + x + ' sinks one level.', [[i, 'on']], t);
+    }
+    if (F) snap(F, a, ['LOOP'], a[i] + ' has no children, so it cannot sink further.', [[i, 'on']], t);
+  }
+  function siftUp(a, i, F, t) {
+    while (i > 0) {
+      var p = Math.floor((i - 1) / 2);
+      if (F) snap(F, a, ['LOOP', 'PAR'], 'The parent of index ' + i + ' is index (' + i + ' - 1) / 2 = ' + p + ', holding ' + a[p] + '.', [[i, 'on'], [p, 'found']], t);
+      if (a[p] <= a[i]) { if (F) snap(F, a, ['CMP'], a[p] + ' <= ' + a[i] + ', so the order rule holds. Stop.', [[i, 'on']], t); return; }
+      var x = a[i], y = a[p]; a[p] = x; a[i] = y; i = p;
+      if (F) snap(F, a, ['CMP', 'SWAP'], y + ' > ' + x + ': swap them. ' + x + ' rises one level.', [[i, 'on']], t);
+    }
+    if (F) snap(F, a, ['LOOP'], a[0] + ' reached the root. It is the new minimum.', [[0, 'on']], t);
+  }
+  function heapOf(items) { var a = []; items.forEach(function (x) { a.push(x); siftUp(a, a.length - 1); }); return a; }
+  function finish(F, a, extra) { var l = F[F.length - 1]; l.done = true; l.result = join({ heap: a.slice() }, extra || {}); return F; }
+
+  function pushFrames(inp) {
+    var a = heapOf(inp.items), F = [], x = inp.key, t = 'push ' + x;
+    snap(F, a, [], 'This is a min-heap: every parent is no bigger than its children. The same data is shown as a tree and as the array that really stores it.', [], t);
+    a.push(x);
+    snap(F, a, ['APPEND'], 'Put ' + x + ' in the next free slot, index ' + (a.length - 1) + '. The tree is still complete, but ' + x + ' may be smaller than its parent.', [[a.length - 1, 'on']], t);
+    snap(F, a, ['CALL'], 'Sift it up.', [[a.length - 1, 'on']], t);
+    siftUp(a, a.length - 1, F, t);
+    return finish(F, a);
+  }
+  function popFrames(inp) {
+    var a = heapOf(inp.items), F = [], min = a[0], t = 'pop';
+    snap(F, a, ['MIN'], 'The minimum, ' + min + ', is always at index 0. Remember it.', [[0, 'found']], t);
+    var last = a.pop();
+    if (!a.length) { snap(F, a, ['MOVE', 'RET'], 'It was the only item, so the heap is now empty. Return ' + min + '.', [], t); return finish(F, a, { popped: min }); }
+    a[0] = last;
+    snap(F, a, ['MOVE'], 'Removing the root leaves a hole. Move the last item, ' + last + ', into it, so the tree stays complete.', [[0, 'on']], t);
+    snap(F, a, ['CALL'], last + ' is probably too big to be at the top. Sift it down.', [[0, 'on']], t);
+    siftDown(a, 0, F, t);
+    snap(F, a, ['RET'], 'The heap is repaired. Return ' + min + '.', [[0, 'found']], t);
+    return finish(F, a, { popped: min });
+  }
+  function buildFrames(inp) {
+    var a = inp.items.slice(), F = [], t = 'build';
+    snap(F, a, [], 'These items are in no particular order. Read the array as a complete tree: the second half are leaves, and a single item is already a heap.', [], t);
+    for (var i = Math.floor(a.length / 2) - 1; i >= 0; i--) {
+      snap(F, a, ['FOR', 'CALL'], 'Index ' + i + ' (' + a[i] + '): everything below it is already a heap, so sifting it down makes this whole subtree a heap.', [[i, 'on']], t);
+      siftDown(a, i, F, t);
+    }
+    snap(F, a, ['FOR'], 'Every subtree is a heap, including the whole tree. Most nodes moved only a little or not at all, which is why this is O(n).', [[0, 'found']], t);
+    return finish(F, a);
+  }
+
+  var svg;
+  function tree(a, i) { return i < a.length ? { k: a[i], id: i, l: tree(a, 2 * i + 1), r: tree(a, 2 * i + 2) } : null; }
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.a.length, depth = n ? Math.floor(Math.log2(n)) : 0;
+    var top = 52, arrayY = top + depth * 62 + 52;
+    D.reset(svg, W, arrayY + 72);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    D.text(svg, W - 24, 26, n + (n === 1 ? ' item' : ' items'), 'm', 'end');
+    if (!n) { D.text(svg, W / 2, top + 20, 'empty heap', 'm', 'middle'); return; }
+    TD.draw(svg, tree(f.a, 0), { W: W, top: top, ring: f.ring });
+    var row = D.row(svg, { vals: f.a, y: arrayY, cw: 42, gap: 4, h: 42, W: W, idx: true });
+    for (var i in f.ring) row.set(+i, f.ring[i]);
+  }
+
+  function parse(s, min, max) {
+    var t = String(s).trim().split(/[\s,]+/).filter(Boolean), r = [];
+    for (var i = 0; i < t.length; i++) { if (!/^\d{1,2}$/.test(t[i])) return null; r.push(Number(t[i])); }
+    return r.length < min || r.length > max ? null : r;
+  }
+  function input(def, max, presets, withKey) {
+    var fields = [{ id: 'items', label: withKey ? 'Heap built by pushing' : (def.label), value: def.value, width: '18em' }];
+    if (withKey) fields.push({ id: 'key', label: 'Push', value: '2', width: '3em' });
+    return {
+      fields: fields, presets: presets,
+      parse: function (v) {
+        var items = parse(v.items, 1, max); if (!items) return { ok: false, error: 'Enter 1 to ' + max + ' numbers, each 0 to 99, separated by spaces.' };
+        if (!withKey) return { ok: true, input: { items: items } };
+        var k = parse(v.key, 1, 1); if (!k) return { ok: false, error: 'Enter one number, 0 to 99.' };
+        return { ok: true, input: { items: items, key: k[0] } };
+      }
+    };
+  }
+  function mode(id, c, frames, inp, summary) { return { id: id, label: id, code: c.code, lineMap: c.map, frames: frames, input: inp, summary: function () { return summary; } }; }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('push', PUSH, pushFrames, input({ value: '3 5 8 9 6 10 12' }, 14, [{ label: 'Rises to the top', values: { items: '3 5 8 9 6 10 12', key: '1' } }, { label: 'Rises part way', values: { items: '3 5 8 9 6 10 12', key: '4' } }, { label: 'Stays at the bottom', values: { items: '3 5 8 9 6 10 12', key: '50' } }], true), 'Append, then swap upwards while smaller than the parent. One path, so O(log n).'),
+      mode('pop', POP, popFrames, input({ label: 'Heap built by pushing', value: '1 3 2 7 4 9 5 8' }, 15, [{ label: 'Sinks to a leaf', values: { items: '1 3 2 7 4 9 5 8' } }, { label: 'Duplicates', values: { items: '2 2 3 3 2 4' } }, { label: 'One item', values: { items: '7' } }], false), 'Move the last item to the root, then swap it downwards with its smaller child. One path, so O(log n).'),
+      mode('build', BUILD, buildFrames, input({ label: 'Unordered array', value: '9 7 8 3 6 2 5 1' }, 15, [{ label: 'Random', values: { items: '9 7 8 3 6 2 5 1' } }, { label: 'Reverse sorted', values: { items: '15 14 13 12 11 10 9 8 7 6 5 4 3 2 1' } }, { label: 'Already a heap', values: { items: '1 2 3 4 5 6 7' } }], false), 'Sift down every non-leaf, last first. Total work is O(n), not O(n log n).')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Binary heap as a tree and as an array'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { push: pushFrames, pop: popFrames, build: buildFrames }, code: { push: { java: PUSH.code.java, python: PUSH.code.python, map: PUSH.map }, pop: { java: POP.code.java, python: POP.code.python, map: POP.map }, build: { java: BUILD.code.java, python: BUILD.code.python, map: BUILD.map } } };
+})();
+</script>
+</body>
+</html>

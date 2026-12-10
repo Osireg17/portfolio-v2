@@ -171,3 +171,10 @@ iframe.viz {
 .lang-tabs .expressive-code[hidden] {
   display: none;
 }
+
+/* Long formulas scroll inside their own box instead of widening the page on phones. */
+.sl-markdown-content .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.25rem;
+}
