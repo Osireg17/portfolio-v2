@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radix tree and ternary search trie: insert</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script src="/notes/viz/shared/walk-trie.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760;
+
+  var RADIX = {
+    code: {
+      java: ['void add(String key) {', '    Node x = root;', '    int i = 0;', '    while (i < key.length()) {', '        Node child = x.next.get(key.charAt(i));', '        if (child == null) {', '            child = new Node(key.substring(i));', '            x.next.put(key.charAt(i), child);', '        }', '        int n = common(child.label, key, i);', '        if (n < child.label.length()) {          // split', '            Node mid = new Node(child.label.substring(0, n));', '            child.label = child.label.substring(n);', '            mid.next.put(child.label.charAt(0), child);', '            x.next.put(key.charAt(i), mid);', '            child = mid;', '        }', '        x = child;', '        i += n;', '    }', '    x.word = true;', '}'],
+      python: ['def add(self, key):', '    x, i = self.root, 0', '    while i < len(key):', '        child = x.next.get(key[i])', '        if child is None:', '            child = x.next[key[i]] = RadixNode(key[i:])', '        n = 0', '        while n < len(child.label) and i + n < len(key) and child.label[n] == key[i + n]:', '            n += 1', '        if n < len(child.label):                 # split', '            mid = RadixNode(child.label[:n])', '            child.label = child.label[n:]', '            mid.next[child.label[0]] = child', '            x.next[key[i]] = mid', '            child = mid', '        x, i = child, i + n', '    x.word = True']
+    },
+    map: { java: { START: [1, 2], LOOK: 4, LEAF: [5, 6, 7], COMMON: 9, SPLIT: [11, 12, 13, 14, 15], MOVE: [17, 18], MARK: 20 }, python: { START: 1, LOOK: 3, LEAF: [4, 5], COMMON: [6, 7, 8], SPLIT: [10, 11, 12, 13, 14], MOVE: 15, MARK: 16 } }
+  };
+  var TST = {
+    code: {
+      java: ['Node add(Node x, String key, int d) {', '    char c = key.charAt(d);', '    if (x == null) x = new Node(c);', '    if (c < x.c)                   x.lo = add(x.lo, key, d);', '    else if (c > x.c)              x.hi = add(x.hi, key, d);', '    else if (d < key.length() - 1) x.eq = add(x.eq, key, d + 1);', '    else                           x.word = true;', '    return x;', '}'],
+      python: ['def _add(self, x, key, d):', '    c = key[d]', '    if x is None:', '        x = TSTNode(c)', '    if c < x.c:', '        x.lo = self._add(x.lo, key, d)', '    elif c > x.c:', '        x.hi = self._add(x.hi, key, d)', '    elif d < len(key) - 1:', '        x.eq = self._add(x.eq, key, d + 1)', '    else:', '        x.word = True', '    return x']
+    },
+    map: { java: { NEW: 2, LO: 3, HI: 4, EQ: 5, MARK: 6 }, python: { NEW: [2, 3], LO: [4, 5], HI: [6, 7], EQ: [8, 9], MARK: [10, 11] } }
+  };
+
+  function copy(nodes) { return nodes.map(function (x) { return { id: x.id, p: x.p, t: x.t, slot: x.slot, word: x.word }; }); }
+  function one(id, s) { var o = {}; o[id] = s; return o; }
+  function snap(F, nodes, lines, cap, st, title) { F.push({ lines: lines, cap: cap, st: st || {}, title: title, nodes: copy(nodes) }); }
+  function finish(F, result) { var l = F[F.length - 1]; l.done = true; l.result = result; return F; }
+
+  function radixFrames(inp) {
+    var nodes = [{ id: 0, p: -1, t: '•', slot: '', word: false }], F = [], count = 1;
+    function kids(id) { return nodes.filter(function (n) { return n.p === id; }); }
+    snap(F, nodes, [], 'An empty radix tree is just a root. A node holds a whole piece of text, not just one letter.', {}, 'start');
+    inp.words.forEach(function (key) {
+      var title = 'add "' + key + '"', x = nodes[0], i = 0;
+      snap(F, nodes, ['START'], 'Start at the root with none of "' + key + '" matched.', one(0, 'on'), title);
+      while (i < key.length) {
+        var child = kids(x.id).filter(function (n) { return n.slot === key[i]; })[0];
+        if (!child) {
+          child = { id: count++, p: x.id, t: key.slice(i), slot: key[i], word: false };
+          nodes.push(child);
+          snap(F, nodes, ['LOOK', 'LEAF'], 'Nothing here starts with \'' + key[i] + '\', so the rest of the key, "' + child.t + '", becomes one new node.', one(child.id, 'found'), title);
+        } else {
+          snap(F, nodes, ['LOOK'], '"' + child.t + '" starts with \'' + key[i] + '\'. At most one child can.', one(child.id, 'on'), title);
+        }
+        var n = 0;
+        while (n < child.t.length && i + n < key.length && child.t[n] === key[i + n]) n++;
+        if (n < child.t.length) {
+          snap(F, nodes, ['COMMON'], 'Only "' + child.t.slice(0, n) + '" matches; "' + child.t.slice(n) + '" does not. The node has to be split.', one(child.id, 'bad'), title);
+          var mid = { id: count++, p: x.id, t: child.t.slice(0, n), slot: child.slot, word: false };
+          child.t = child.t.slice(n); child.slot = child.t[0]; child.p = mid.id;
+          nodes.push(mid);
+          var st = one(mid.id, 'found'); st[child.id] = 'on';
+          snap(F, nodes, ['SPLIT'], 'A new node takes the shared part "' + mid.t + '". The old one keeps "' + child.t + '", now underneath it.', st, title);
+          child = mid;
+        }
+        x = child; i += n;
+        snap(F, nodes, ['MOVE'], 'Move down. Matched so far: "' + key.slice(0, i) + '".', one(x.id, 'on'), title);
+      }
+      var had = x.word; x.word = true;
+      snap(F, nodes, ['MARK'], had ? '"' + key + '" was already stored.' : 'The whole key is used up, so ring this node: "' + key + '" is stored.', one(x.id, 'found'), title);
+    });
+    var shape = [];
+    (function go(x, path) { var s = path + (x.id ? x.t : ''); if (x.id) shape.push(path + '[' + x.t + ']' + (x.word ? '*' : '')); kids(x.id).sort(function (a, b) { return a.slot < b.slot ? -1 : 1; }).forEach(function (c) { go(c, s); }); })(nodes[0], '');
+    return finish(F, { shape: shape });
+  }
+
+  function tstFrames(inp) {
+    var nodes = [], F = [], count = 0, NAMES = ['lo', 'eq', 'hi'];
+    function at(p, slot) { return nodes.filter(function (n) { return p == null ? n.p < 0 : n.p === p && n.slot === slot; })[0]; }
+    snap(F, nodes, [], 'An empty ternary search trie. Every node holds one letter and has three links: smaller (left), equal (down) and larger (right).', {}, 'start');
+    inp.words.forEach(function (key) {
+      var title = 'add "' + key + '"', parent = null, slot = null, d = 0;
+      for (;;) {
+        var c = key[d], x = at(parent, slot);
+        if (!x) {
+          x = { id: count++, p: parent == null ? -1 : parent, t: c, slot: slot == null ? 1 : slot, word: false };
+          nodes.push(x);
+          snap(F, nodes, ['NEW'], 'There is no node here, so create one for \'' + c + '\'.', one(x.id, 'found'), title);
+        }
+        if (c < x.t) { snap(F, nodes, ['LO'], '\'' + c + '\' comes before \'' + x.t + '\': go left, still looking for \'' + c + '\'.', one(x.id, 'on'), title); slot = 0; }
+        else if (c > x.t) { snap(F, nodes, ['HI'], '\'' + c + '\' comes after \'' + x.t + '\': go right, still looking for \'' + c + '\'.', one(x.id, 'on'), title); slot = 2; }
+        else if (d < key.length - 1) { snap(F, nodes, ['EQ'], '\'' + c + '\' matches. Go down and move on to the next letter, \'' + key[d + 1] + '\'.', one(x.id, 'on'), title); slot = 1; d++; }
+        else { var had = x.word; x.word = true; snap(F, nodes, ['MARK'], had ? '"' + key + '" was already stored.' : 'That was the last letter, so ring this node: "' + key + '" is stored.', one(x.id, 'found'), title); break; }
+        parent = x.id;
+      }
+    });
+    var shape = [];
+    (function go(x, path) { if (!x) return; shape.push(path + x.t + (x.word ? '*' : '')); [0, 1, 2].forEach(function (s) { go(at(x.id, s), path + x.t + '.' + NAMES[s] + ' '); }); })(at(null), '');
+    return finish(F, { shape: shape });
+  }
+
+  var svg;
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    D.reset(svg, W, 62 + ctx.input.depth * 60 + 44);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    if (!f.nodes.length) { D.text(svg, W / 2, 80, 'empty', 'm', 'middle'); return; }
+    var isTst = f.nodes[0].t !== '•';
+    TrieDraw.draw(svg, f.nodes, { W: W, top: 62, st: f.st, ternary: isTst });
+  }
+
+  /** Rows needed to draw the final tree, so the stage keeps one height while it plays. */
+  function depthOf(frames) {
+    var nodes = frames[frames.length - 1].nodes, by = {}, max = 0;
+    nodes.forEach(function (n) { by[n.id] = n; });
+    nodes.forEach(function (n) { var d = 0; for (var x = n; x.p >= 0; x = by[x.p]) d++; if (d > max) max = d; });
+    return max;
+  }
+  function input(gen, presets) {
+    return {
+      fields: [{ id: 'words', label: 'Words to add', value: presets[0].values.words, width: '22em' }],
+      presets: presets,
+      parse: function (v) {
+        var w = String(v.words).toLowerCase().split(/[\s,]+/).filter(Boolean);
+        if (!w.length || w.length > 5 || w.some(function (x) { return !/^[a-z]{1,8}$/.test(x); })) return { ok: false, error: 'Enter 1 to 5 words of 1 to 8 letters a to z.' };
+        var o = { words: w };
+        o.depth = depthOf(gen(o));
+        return { ok: true, input: o };
+      }
+    };
+  }
+  function mode(id, label, c, frames, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: frames, input: inp, summary: function () { return summary; } }; }
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('radix', 'radix', RADIX, radixFrames, input(radixFrames, [
+        { label: 'Two splits', values: { words: 'romane romanus romulus' } },
+        { label: 'Key ends mid-edge', values: { words: 'romane rom ro' } },
+        { label: 'Extends a leaf', values: { words: 'in inn inner' } }
+      ]), 'A node is split only when a new key agrees with part of its text.'),
+      mode('ternary', 'ternary', TST, tstFrames, input(tstFrames, [
+        { label: 'Mixed order', values: { words: 'she by the sea' } },
+        { label: 'Sorted order', values: { words: 'ant bee cat dog' } },
+        { label: 'Shared prefix', values: { words: 'tea ten to' } }
+      ]), 'Left and right compare the same letter again. Only the middle link moves to the next letter.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Radix tree or ternary search trie'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { radix: radixFrames, ternary: tstFrames }, code: { radix: { java: RADIX.code.java, python: RADIX.code.python, map: RADIX.map }, ternary: { java: TST.code.java, python: TST.code.python, map: TST.map } } };
+})();
+</script>
+</body>
+</html>

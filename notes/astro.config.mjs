@@ -83,6 +83,7 @@ export default defineConfig({
                 { label: 'Hashing', collapsed: true, autogenerate: { directory: 'dsa/data-structures/hashing' } },
                 { label: 'Trees', collapsed: true, autogenerate: { directory: 'dsa/data-structures/trees' } },
                 { label: 'Heaps', collapsed: true, autogenerate: { directory: 'dsa/data-structures/heaps' } },
+                { label: 'Tries', collapsed: true, autogenerate: { directory: 'dsa/data-structures/tries' } },
               ],
             },
           ],

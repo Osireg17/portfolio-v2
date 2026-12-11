@@ -75,10 +75,17 @@ Each page covers the representation, the invariants, how each operation works, t
 | [Binary Heaps](/notes/dsa/data-structures/heaps/binary-heaps/) | The array layout, sift up and sift down, linear-time construction, heapsort |
 | [Priority Queues](/notes/dsa/data-structures/heaps/priority-queues/) | Library heaps, top k, merging sorted lists, the indexed priority queue |
 
+### Tries
+
+| Page | What it covers |
+|------|----------------|
+| [Tries](/notes/dsa/data-structures/tries/tries/) | One node per letter, insert, delete with pruning, longest prefix, the memory cost |
+| [Radix Trees and Ternary Search Tries](/notes/dsa/data-structures/tries/radix-and-ternary-tries/) | Merging single-child chains, splitting edges, three links per node instead of 26 |
+
 ## Still to come
 
 | Part | Covers |
 |------|--------|
-| Data structures, continued | Tries, graphs and union-find, advanced structures |
+| Data structures, continued | Graphs and union-find, advanced structures |
 | Algorithms | Searching, sorting, paradigms, graph, string, mathematical and complexity |
 | Quick reference | Complexity cheat sheets and templates |
