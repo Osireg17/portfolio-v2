@@ -137,6 +137,22 @@ iframe.viz {
     display: none;
   }
 }
+/* Tablet widths: "On this page" is a bar across the top, in the same spot as the sidebar toggle. */
+@media (min-width: 50rem) and (max-width: 71.99rem) {
+  .panel-toggle-left {
+    top: calc(var(--sl-nav-height) + 0.5rem); /* centred in the 3rem bar */
+  }
+  :root[data-has-toc] mobile-starlight-toc summary {
+    padding-inline-start: 1.75rem; /* clear the half of the button that overhangs the sidebar edge */
+  }
+  :root[data-has-toc][data-sidebar-hidden] mobile-starlight-toc summary {
+    padding-inline-start: 3.5rem;
+  }
+  /* Starlight only centres the column when there is a sidebar-sized gap to fill, so do it once the sidebar is gone. */
+  :root[data-sidebar-hidden] .sl-container {
+    margin-inline: auto;
+  }
+}
 
 /* Java / Python switch for adjacent code blocks (see public/lang-tabs.js) */
 .lang-tabs {
@@ -177,4 +193,9 @@ iframe.viz {
   overflow-x: auto;
   overflow-y: hidden;
   padding-block: 0.25rem;
+}
+
+/* Keep short code such as O(log n) on one line in tables; wide tables already scroll. */
+.sl-markdown-content table code {
+  white-space: nowrap;
 }

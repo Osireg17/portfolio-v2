@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trie: insert, delete and longest prefix</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script src="/notes/viz/shared/walk-trie.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760;
+
+  var ADD = {
+    code: {
+      java: ['boolean add(String key) {', '    Node x = root;', '    for (char ch : key.toCharArray()) {', '        int c = ch - \'a\';', '        if (x.next[c] == null) x.next[c] = new Node();', '        x = x.next[c];', '    }', '    if (x.word) return false;', '    x.word = true;', '    size++;', '    return true;', '}'],
+      python: ['def add(self, key):', '    x = self.root', '    for c in key:', '        if c not in x.next:', '            x.next[c] = TrieNode()', '        x = x.next[c]', '    if x.word:', '        return False', '    x.word = True', '    self.size += 1', '    return True']
+    },
+    map: { java: { START: 1, MAKE: 4, MOVE: 5, DUP: 7, MARK: [8, 9, 10] }, python: { START: 1, MAKE: [3, 4], MOVE: 5, DUP: [6, 7], MARK: [8, 9, 10] } }
+  };
+  var REMOVE = {
+    code: {
+      java: ['boolean remove(String key) {', '    if (!contains(key)) return false;', '    prune(root, key, 0);', '    size--;', '    return true;', '}', '', 'boolean prune(Node x, String key, int d) {', '    if (d == key.length()) {', '        x.word = false;', '    } else {', '        int c = key.charAt(d) - \'a\';', '        if (prune(x.next[c], key, d + 1)) x.next[c] = null;', '    }', '    if (x.word) return false;', '    for (Node child : x.next)', '        if (child != null) return false;', '    return true;', '}'],
+      python: ['def remove(self, key):', '    if not self.contains(key):', '        return False', '    self._prune(self.root, key, 0)', '    self.size -= 1', '    return True', '', 'def _prune(self, x, key, d):', '    if d == len(key):', '        x.word = False', '    else:', '        c = key[d]', '        if self._prune(x.next[c], key, d + 1):', '            del x.next[c]', '    return not x.word and not x.next']
+    },
+    map: { java: { CHECK: 1, CALL: 2, DONE: [3, 4], DOWN: [11, 12], UNMARK: 9, DROP: 12, KEEPW: 14, KEEPC: [15, 16], DEAD: 17 }, python: { CHECK: [1, 2], CALL: 3, DONE: [4, 5], DOWN: [11, 12], UNMARK: 9, DROP: 13, KEEPW: 14, KEEPC: 14, DEAD: 14 } }
+  };
+  var LONGEST = {
+    code: {
+      java: ['String longestPrefixOf(String s) {', '    Node x = root;', '    int best = x.word ? 0 : -1;', '    for (int d = 0; d < s.length(); d++) {', '        x = x.next[s.charAt(d) - \'a\'];', '        if (x == null) break;', '        if (x.word) best = d + 1;', '    }', '    return best < 0 ? null : s.substring(0, best);', '}'],
+      python: ['def longest_prefix_of(self, s):', '    x = self.root', '    best = 0 if x.word else -1', '    for d, c in enumerate(s):', '        x = x.next.get(c)', '        if x is None:', '            break', '        if x.word:', '            best = d + 1', '    return None if best < 0 else s[:best]']
+    },
+    map: { java: { START: [1, 2], STEP: 4, MISS: 5, HIT: 6, RET: 8 }, python: { START: [1, 2], STEP: 4, MISS: [5, 6], HIT: [7, 8], RET: 9 } }
+  };
+
+  function Trie() { this.nodes = [{ id: 0, p: -1, t: '•', slot: '', word: false, d: 0 }]; this.n = 1; }
+  Trie.prototype.child = function (id, c) { return this.nodes.filter(function (x) { return x.p === id && x.slot === c; })[0]; };
+  Trie.prototype.make = function (parent, c) { var x = { id: this.n++, p: parent.id, t: c, slot: c, word: false, d: parent.d + 1 }; this.nodes.push(x); return x; };
+  Trie.prototype.add = function (key) { var x = this.nodes[0]; for (var i = 0; i < key.length; i++) x = this.child(x.id, key[i]) || this.make(x, key[i]); x.word = true; };
+  Trie.prototype.words = function () {
+    var self = this, out = [];
+    (function go(x, path) { if (x.word) out.push(path); self.nodes.filter(function (c) { return c.p === x.id; }).sort(function (a, b) { return a.slot < b.slot ? -1 : 1; }).forEach(function (c) { go(c, path + c.slot); }); })(this.nodes[0], '');
+    return out;
+  };
+  function build(words) { var t = new Trie(); words.forEach(function (w) { t.add(w); }); return t; }
+
+  function snap(F, t, lines, cap, st, title) {
+    F.push({ lines: lines, cap: cap, st: st || {}, title: title, nodes: t.nodes.map(function (x) { return { id: x.id, p: x.p, t: x.t, slot: x.slot, word: x.word }; }) });
+  }
+  function one(id, s) { var o = {}; o[id] = s; return o; }
+  function finish(F, result) { var l = F[F.length - 1]; l.done = true; l.result = result; return F; }
+
+  function addFrames(inp) {
+    var t = new Trie(), F = [];
+    snap(F, t, [], 'An empty trie is just a root. Each node below it will stand for one letter, and a ring will mean "a word ends here".', {}, 'start');
+    inp.words.forEach(function (w) {
+      var title = 'add "' + w + '"', x = t.nodes[0];
+      snap(F, t, ['START'], 'Start at the root.', one(0, 'on'), title);
+      for (var i = 0; i < w.length; i++) {
+        var c = w[i], next = t.child(x.id, c);
+        if (!next) { next = t.make(x, c); snap(F, t, ['MAKE'], 'There is no child for \'' + c + '\', so create one.', one(next.id, 'found'), title); }
+        x = next;
+        snap(F, t, ['MOVE'], 'Move down to \'' + c + '\'. We have now spelled "' + w.slice(0, i + 1) + '".', one(x.id, 'on'), title);
+      }
+      if (x.word) snap(F, t, ['DUP'], 'This node is already ringed: "' + w + '" is stored, so nothing changes.', one(x.id, 'on'), title);
+      else { x.word = true; snap(F, t, ['MARK'], 'Ring this node. "' + w + '" is now a stored word.', one(x.id, 'found'), title); }
+    });
+    return finish(F, { words: t.words(), nodes: t.nodes.length });
+  }
+
+  function removeFrames(inp) {
+    var t = build(inp.words), F = [], key = inp.key, title = 'remove "' + key + '"';
+    var path = [t.nodes[0]];
+    for (var i = 0; i < key.length && path[path.length - 1]; i++) path.push(t.child(path[path.length - 1].id, key[i]));
+    var end = path[key.length];
+    snap(F, t, ['CHECK'], 'First make sure "' + key + '" is actually stored.', {}, title);
+    if (!end || !end.word) {
+      snap(F, t, ['CHECK'], end ? 'The path "' + key + '" exists, but its last node has no ring, so it is only a prefix. Return false.' : 'The path falls off the trie, so "' + key + '" is not stored. Return false.', end ? one(end.id, 'bad') : {}, title);
+      return finish(F, { words: t.words(), nodes: t.nodes.length, removed: false });
+    }
+    snap(F, t, ['CALL'], 'It is there. Walk down to its last letter.', one(0, 'on'), title);
+    for (var d = 1; d <= key.length; d++) snap(F, t, ['DOWN'], 'Follow \'' + key[d - 1] + '\'.', one(path[d].id, 'on'), title);
+    end.word = false;
+    snap(F, t, ['UNMARK'], 'Take the ring off. "' + key + '" is no longer a word. Now walk back up and drop any node that leads nowhere.', one(end.id, 'on'), title);
+    for (var k = key.length; k >= 0; k--) {
+      var x = path[k], name = k ? '\'' + key[k - 1] + '\'' : 'The root';
+      var kids = t.nodes.some(function (c) { return c.p === x.id; });
+      if (x.word) { snap(F, t, ['KEEPW'], name + ' ends another word, so it stays. Everything above it stays too.', one(x.id, 'found'), title); break; }
+      if (kids) { snap(F, t, ['KEEPC'], name + ' still has a child, so it stays. Everything above it stays too.', one(x.id, 'found'), title); break; }
+      if (k === 0) { snap(F, t, ['DEAD'], 'The root has nothing under it: the trie is empty. The root itself is never dropped.', one(0, 'on'), title); break; }
+      snap(F, t, ['DEAD'], name + ' has no ring and no children. It is useless: tell the parent to drop it.', one(x.id, 'bad'), title);
+      t.nodes.splice(t.nodes.indexOf(x), 1);
+      snap(F, t, ['DROP'], 'The parent removes it.', one(path[k - 1].id, 'on'), title);
+    }
+    snap(F, t, ['DONE'], 'Done. Return true.', {}, title);
+    return finish(F, { words: t.words(), nodes: t.nodes.length, removed: true });
+  }
+
+  function longestFrames(inp) {
+    var t = build(inp.words), F = [], s = inp.query, x = t.nodes[0], best = -1, bestId = null, title = 'longest prefix of "' + s + '"';
+    function st(cur, kind) { var o = {}; if (bestId != null) o[bestId] = 'found'; if (cur != null) o[cur] = kind || 'on'; return o; }
+    snap(F, t, ['START'], 'Walk down the letters of "' + s + '", remembering the last ringed node we pass.', st(0), title);
+    for (var d = 0; d < s.length; d++) {
+      var next = t.child(x.id, s[d]);
+      if (!next) { snap(F, t, ['STEP', 'MISS'], 'There is no child for \'' + s[d] + '\', so no stored word goes any further.', st(x.id, 'bad'), title); break; }
+      x = next;
+      snap(F, t, ['STEP'], 'Follow \'' + s[d] + '\'.', st(x.id), title);
+      if (x.word) { best = d + 1; bestId = x.id; snap(F, t, ['HIT'], '"' + s.slice(0, best) + '" is a stored word. It is the best answer so far.', st(null), title); }
+    }
+    var ans = best < 0 ? null : s.slice(0, best);
+    snap(F, t, ['RET'], ans == null ? 'We never passed a ringed node, so no stored word is a prefix of "' + s + '".' : 'The answer is "' + ans + '".', st(null), title);
+    return finish(F, { answer: ans });
+  }
+
+  var svg;
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var inp = ctx.input, all = inp.words, depth = Math.max.apply(null, all.map(function (w) { return w.length; }));
+    var H = 62 + depth * 60 + 44;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    TrieDraw.draw(svg, f.nodes, { W: W, top: 62, st: f.st });
+  }
+
+  function parseWords(s) {
+    var w = String(s).toLowerCase().split(/[\s,]+/).filter(Boolean);
+    return !w.length || w.length > 6 || w.some(function (x) { return !/^[a-z]{1,6}$/.test(x); }) ? null : w;
+  }
+  var WORDS_ERR = 'Enter 1 to 6 words of 1 to 6 letters a to z.';
+  function input(second, presets) {
+    var fields = [{ id: 'words', label: second ? 'Stored words' : 'Words to add', value: presets[0].values.words, width: '18em' }];
+    if (second) fields.push({ id: second.id, label: second.label, value: presets[0].values[second.id], width: '7em' });
+    return {
+      fields: fields, presets: presets,
+      parse: function (v) {
+        var words = parseWords(v.words); if (!words) return { ok: false, error: WORDS_ERR };
+        var o = { words: words };
+        if (second) {
+          var q = String(v[second.id]).trim().toLowerCase();
+          if (!/^[a-z]{1,10}$/.test(q)) return { ok: false, error: second.label + ' must be 1 to 10 letters a to z.' };
+          o[second.id] = q;
+        }
+        return { ok: true, input: o };
+      }
+    };
+  }
+  function mode(id, label, c, frames, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: frames, input: inp, summary: function () { return summary; } }; }
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('add', 'insert', ADD, addFrames, input(null, [
+        { label: 'Shared prefixes', values: { words: 'to tea ten in' } },
+        { label: 'Word inside a word', values: { words: 'tea te team' } },
+        { label: 'Nothing shared', values: { words: 'cat dog fox' } }
+      ]), 'One node per letter, created only when missing. O(length of the word).'),
+      mode('remove', 'delete', REMOVE, removeFrames, input({ id: 'key', label: 'Delete' }, [
+        { label: 'Prunes a branch', values: { words: 'to tea ten in', key: 'tea' } },
+        { label: 'Prefix of another', values: { words: 'to top in', key: 'to' } },
+        { label: 'Stops at a word', values: { words: 'in inner', key: 'inner' } },
+        { label: 'Not stored', values: { words: 'tea ten', key: 'te' } }
+      ]), 'Take off the ring, then drop nodes on the way back up until one is still needed.'),
+      mode('longest', 'longest prefix', LONGEST, longestFrames, input({ id: 'query', label: 'Query' }, [
+        { label: 'Past a shorter word', values: { words: 'she shell the', query: 'shellfish' } },
+        { label: 'Falls back', values: { words: 'she shells', query: 'shell' } },
+        { label: 'No match', values: { words: 'she shells', query: 'shore' } }
+      ]), 'One walk down, keeping the last word seen.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'Trie of letters'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { add: addFrames, remove: removeFrames, longest: longestFrames }, code: { add: { java: ADD.code.java, python: ADD.code.python, map: ADD.map }, remove: { java: REMOVE.code.java, python: REMOVE.code.python, map: REMOVE.map }, longest: { java: LONGEST.code.java, python: LONGEST.code.python, map: LONGEST.map } } };
+})();
+</script>
+</body>
+</html>
