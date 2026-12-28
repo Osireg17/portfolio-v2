@@ -10,7 +10,7 @@ A **segment tree** answers questions about a stretch of an array, such as "what 
 The two simple alternatives each fail on one side. Adding up the stretch on every query costs `O(n)` per query. A [prefix-sum array](/notes/leetcode-patterns/prefix-sums-and-difference-arrays/) answers in `O(1)`, but one changed value forces `O(n)` work to rebuild it.
 
 :::note[The invariant]
-Each node stands for a range of positions and stores the combined value of that range. A leaf stands for one position. An inner node's two children split its range in half, and its value is **its children's values combined**.
+Each node stands for a range of positions and stores the combined value of that range. A leaf stands for one position. An inner node's two children split its range in half, and its value is **its children's values combined**. [Lazy updates](#lazy-range-updates) relax this: the children may be temporarily out of date.
 :::
 
 ## At a glance
@@ -260,6 +260,8 @@ Adding `d` to every element in a range, one point update at a time, costs `O(k l
 
 When a node lies entirely inside the update range, fix that node's own sum (`d` times the number of positions it covers), write `d` in a second array `lazy[node]`, and stop. The note means "my descendants have not been told yet". The next operation that needs to go below that node first **pushes** the note down to both children.
 
+The invariant for an inner node of a sum tree is then: its stored sum equals its two children's stored sums plus `lazy[node]` times the number of positions it covers.
+
 ```java
 final class LazySegmentTree {
     private final int n;
@@ -433,7 +435,7 @@ A point update follows one root-to-leaf path. A lazy range update explores the s
 
 ## Key takeaways
 
-- Each node stores the combined value of its range, and its children split that range in half.
+- Each node stores the combined value of its range, and its children split that range in half. With lazy updates, the children can lag behind until a push.
 - Build is `O(n)`. Point updates and range queries are `O(log n)`.
 - It works for any associative combine: sum, minimum, maximum, gcd.
 - Lazy propagation records a pending change on a node and pushes it down only when needed.

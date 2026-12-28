@@ -69,7 +69,7 @@ final class FenwickTree {
         }
     }
 
-    void add(int index, int delta) {
+    void add(int index, long delta) {
         if (index < 0 || index >= n) throw new IndexOutOfBoundsException("index " + index);
         for (int i = index + 1; i <= n; i += i & -i) tree[i] += delta;
     }
@@ -126,7 +126,7 @@ class FenwickTree:
 
 ## Variations
 
-- **Setting a value.** `add` takes a change. To assign a new value, keep a copy of the array and add `new - old`.
+- **Setting a value.** `add` takes a change. To assign a new value, keep a copy of the array and call `add(i, (long) newValue - oldValue)`. The cast matters: the difference between two `int` values may not fit in an `int`.
 - **Range add, point query.** Store differences: add `d` at `l` and `-d` at `r + 1` (skipped when `r` is the last position). The value at `i` is then `prefixSum(i)`.
 - **Range add, range sum.** Two Fenwick trees together can do it.
 - **Finding by running total.** If no element is negative, the first position where the prefix sum reaches `k` can be found in `O(log n)` by trying block sizes from the largest down.
