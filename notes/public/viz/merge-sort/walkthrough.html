@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Merge sort: top-down, bottom-up and counting inversions</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var MJ = ['static void merge(int[] a, int[] aux, int lo, int mid, int hi) {', '    System.arraycopy(a, lo, aux, lo, hi - lo);             @COPY', '    int i = lo, j = mid;                                   @COPY', '    for (int k = lo; k < hi; k++) {', '        if (i == mid) a[k] = aux[j++];                     @RIGHT', '        else if (j == hi) a[k] = aux[i++];                 @LEFT', '        else if (aux[j] < aux[i]) a[k] = aux[j++];         @RIGHT', '        else a[k] = aux[i++];                              @LEFT', '    }', '}'];
+  var MP = ['def merge(a, aux, lo, mid, hi):', '    aux[lo:hi] = a[lo:hi]                                  @COPY', '    i, j = lo, mid                                         @COPY', '    for k in range(lo, hi):', '        if i == mid:                                       @RIGHT', '            a[k], j = aux[j], j + 1                        @RIGHT', '        elif j == hi:                                      @LEFT', '            a[k], i = aux[i], i + 1                        @LEFT', '        elif aux[j] < aux[i]:                              @RIGHT', '            a[k], j = aux[j], j + 1                        @RIGHT', '        else:                                              @LEFT', '            a[k], i = aux[i], i + 1                        @LEFT'];
+  var TOP = C(
+    ['static void sort(int[] a, int[] aux, int lo, int hi) {', '    if (hi - lo < 2) return;                               @BASE', '    int mid = lo + (hi - lo) / 2;                          @SPLIT', '    sort(a, aux, lo, mid);                                 @SPLIT', '    sort(a, aux, mid, hi);                                 @SPLIT', '    merge(a, aux, lo, mid, hi);                            @MERGE', '}', ''].concat(MJ),
+    ['def sort(a, aux, lo, hi):', '    if hi - lo < 2:                                        @BASE', '        return                                             @BASE', '    mid = (lo + hi) // 2                                   @SPLIT', '    sort(a, aux, lo, mid)                                  @SPLIT', '    sort(a, aux, mid, hi)                                  @SPLIT', '    merge(a, aux, lo, mid, hi)                             @MERGE', ''].concat(MP));
+  var BOTTOM = C(
+    ['static void sortBottomUp(int[] a) {', '    int n = a.length;', '    int[] aux = new int[n];', '    for (int width = 1; width < n; width *= 2)             @WIDTH', '        for (int lo = 0; lo < n - width; lo += 2 * width)', '            merge(a, aux, lo, lo + width, Math.min(lo + 2 * width, n));  @MERGE', '}', ''].concat(MJ),
+    ['def merge_sort_bottom_up(a):', '    n, width = len(a), 1', '    aux = [None] * n', '    while width < n:                                       @WIDTH', '        for lo in range(0, n - width, 2 * width):', '            merge(a, aux, lo, lo + width, min(lo + 2 * width, n))  @MERGE', '        width *= 2                                         @WIDTH', ''].concat(MP));
+  var INV = C(
+    ['static long count(int[] a, int[] aux, int lo, int hi) {', '    if (hi - lo < 2) return 0;                             @BASE', '    int mid = lo + (hi - lo) / 2;                          @SPLIT', '    return count(a, aux, lo, mid) + count(a, aux, mid, hi)  @SPLIT', '         + merge(a, aux, lo, mid, hi);                     @MERGE', '}', '', 'static long merge(int[] a, int[] aux, int lo, int mid, int hi) {', '    System.arraycopy(a, lo, aux, lo, hi - lo);             @COPY', '    int i = lo, j = mid;                                   @COPY', '    long inversions = 0;                                   @COPY', '    for (int k = lo; k < hi; k++) {', '        if (i == mid) a[k] = aux[j++];                     @RIGHT', '        else if (j == hi) a[k] = aux[i++];                 @LEFT', '        else if (aux[j] < aux[i]) {                        @RIGHT', '            a[k] = aux[j++];                               @RIGHT', '            inversions += mid - i;                         @ADD', '        } else a[k] = aux[i++];                            @LEFT', '    }', '    return inversions;                                     @RET', '}'],
+    ['def count(a, aux, lo, hi):', '    if hi - lo < 2:                                        @BASE', '        return 0                                           @BASE', '    mid = (lo + hi) // 2                                   @SPLIT', '    return (count(a, aux, lo, mid) + count(a, aux, mid, hi)  @SPLIT', '            + merge(a, aux, lo, mid, hi))                  @MERGE', '', 'def merge(a, aux, lo, mid, hi):', '    aux[lo:hi] = a[lo:hi]                                  @COPY', '    i, j, inversions = lo, mid, 0                          @COPY', '    for k in range(lo, hi):', '        if i == mid:                                       @RIGHT', '            a[k], j = aux[j], j + 1                        @RIGHT', '        elif j == hi:                                      @LEFT', '            a[k], i = aux[i], i + 1                        @LEFT', '        elif aux[j] < aux[i]:                              @RIGHT', '            a[k], j = aux[j], j + 1                        @RIGHT', '            inversions += mid - i                          @ADD', '        else:                                              @LEFT', '            a[k], i = aux[i], i + 1                        @LEFT', '    return inversions                                      @RET']);
+
+  function run(inp, kind) {
+    var a = inp.a.slice(), n = a.length, aux = a.map(function () { return ''; }), F = [], inv = 0;
+    var title = { top: 'merge sort, top-down', bottom: 'merge sort, bottom-up', inv: 'count inversions' }[kind];
+    function snap(lines, cap, o) { o = o || {}; F.push({ lines: lines, cap: cap, title: title, a: a.slice(), aux: aux.slice(), lo: o.lo, hi: o.hi, mid: o.mid, i: o.i, j: o.j, k: o.k, inv: kind === 'inv' ? inv : null }); }
+    function span(lo, hi) { return hi - lo === 1 ? '[' + lo + ']' : '[' + lo + '..' + (hi - 1) + ']'; }
+    function merge(lo, mid, hi) {
+      var i = lo, j = mid, here = 0, t;
+      for (t = lo; t < hi; t++) aux[t] = a[t];
+      snap(['COPY'], 'Merge ' + span(lo, mid) + ' with ' + span(mid, hi) + ': copy them to the buffer.', { lo: lo, hi: hi, mid: mid, i: i, j: j });
+      for (var k = lo; k < hi; k++) {
+        var right = i === mid ? true : j === hi ? false : aux[j] < aux[i], o, why;
+        if (right) {
+          var add = i < mid ? mid - i : 0;
+          a[k] = aux[j]; j++;
+          why = i === mid ? 'The left run is used up: take ' + a[k] + ' from the right.' : a[k] + ' from the right is smaller than ' + aux[i] + ': take it.';
+          o = { lo: lo, hi: hi, mid: mid, i: i, j: j, k: k };
+          snap(['RIGHT'], why, o);
+          if (kind === 'inv' && add) { inv += add; here += add; snap(['ADD'], 'It jumps ' + add + ' element' + (add === 1 ? '' : 's') + ' still waiting on the left, so add ' + add + '.', o); }
+        } else {
+          a[k] = aux[i]; i++;
+          why = j === hi ? 'The right run is used up: take ' + a[k] + ' from the left.' : a[k] + ' from the left is not larger than ' + aux[j] + ': take it.';
+          snap(['LEFT'], why, { lo: lo, hi: hi, mid: mid, i: i, j: j, k: k });
+        }
+      }
+      if (kind === 'inv') snap(['RET'], 'This merge found ' + here + ' inversion' + (here === 1 ? '' : 's') + '.', { lo: lo, hi: hi });
+    }
+    function sort(lo, hi) {
+      if (hi - lo < 2) { snap(['BASE'], span(lo, hi) + ' has one element, so it is sorted.', { lo: lo, hi: hi }); return; }
+      var mid = lo + ((hi - lo) >> 1);
+      snap(['SPLIT'], 'Split ' + span(lo, hi) + ' into ' + span(lo, mid) + ' and ' + span(mid, hi) + '.', { lo: lo, hi: hi, mid: mid });
+      sort(lo, mid); sort(mid, hi);
+      snap(['MERGE'], 'Both halves of ' + span(lo, hi) + ' are sorted. Merge them.', { lo: lo, hi: hi, mid: mid });
+      merge(lo, mid, hi);
+    }
+    snap([], 'Sort the array using a buffer of the same size.');
+    if (kind === 'bottom') {
+      for (var width = 1; width < n; width *= 2) {
+        snap(['WIDTH'], 'Merge neighbouring runs of length ' + width + '.');
+        for (var lo = 0; lo < n - width; lo += 2 * width) {
+          var mid = lo + width, hi = Math.min(lo + 2 * width, n);
+          snap(['MERGE'], 'Next pair: ' + span(lo, mid) + ' and ' + span(mid, hi) + '.', { lo: lo, hi: hi, mid: mid });
+          merge(lo, mid, hi);
+        }
+      }
+    } else if (n) sort(0, n);
+    snap([], kind === 'inv' ? 'Total inversions: ' + inv + '.' : 'Sorted.');
+    var f = F[F.length - 1]; f.done = true; f.result = kind === 'inv' ? inv : a.slice();
+    return F;
+  }
+
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.a.length, cw = 52, gap = 6, y = 60, by = 160, H = 262;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    if (f.inv !== null) D.text(svg, W - 24, 26, 'inversions ' + f.inv, 'm', 'end');
+    var row = D.row(svg, { vals: f.a, y: y, cw: cw, gap: gap, h: 40, W: W });
+    var buf = D.row(svg, { vals: f.aux, y: by, cw: cw, gap: gap, h: 40, W: W });
+    D.text(svg, row.left(0) - 10, y + 25, 'a', 'm', 'end');
+    D.text(svg, buf.left(0) - 10, by + 25, 'aux', 'm', 'end');
+    for (var t = 0; t < n; t++) {
+      D.text(svg, row.cx(t), y - 8, t, 'm', 'middle');
+      if (f.lo !== undefined && (t < f.lo || t >= f.hi)) { row.set(t, 'dim'); buf.set(t, 'dim'); }
+      if (f.k === t) row.set(t, 'found');
+    }
+    if (f.i !== undefined && f.i < f.mid) { buf.set(f.i, 'on'); D.text(svg, buf.cx(f.i), by + 62, 'i', 'm', 'middle'); }
+    if (f.j !== undefined && f.j < f.hi) { buf.set(f.j, 'on'); D.text(svg, buf.cx(f.j), by + 62, 'j', 'm', 'middle'); }
+    if (f.mid !== undefined) {
+      var x = row.left(f.mid) - gap / 2, l = D.mk('line', { x1: x, y1: y - 4, x2: x, y2: y + 46 }, svg);
+      l.style.stroke = 'var(--w-arrow)'; l.style.strokeWidth = 4;
+    }
+  }
+
+  var ERR = 'Enter 1 to 8 whole numbers from -99 to 99.';
+  function parse(v) { var a = nums(v.a, 1, 8); return a ? { ok: true, input: { a: a } } : { ok: false, error: ERR }; }
+  function top(i) { return run(i, 'top'); }
+  function bottom(i) { return run(i, 'bottom'); }
+  function count(i) { return run(i, 'inv'); }
+  var F1 = [['a', 'Array', '18em']];
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('top', 'top-down', TOP, top, input(F1, [
+        { label: 'Six values', values: { a: '5 2 4 7 1 3' } },
+        { label: 'Eight values', values: { a: '8 7 6 5 4 3 2 1' } }], parse), 'lg n levels of merging, n work on each.'),
+      mode('bottom', 'bottom-up', BOTTOM, bottom, input(F1, [
+        { label: 'Seven values', values: { a: '5 2 4 7 1 3 6' } },
+        { label: 'Eight values', values: { a: '8 7 6 5 4 3 2 1' } }], parse), 'No recursion: runs of 1, then 2, then 4.'),
+      mode('inv', 'count inversions', INV, count, input(F1, [
+        { label: 'Five values', values: { a: '2 3 8 6 1' } },
+        { label: 'Reversed', values: { a: '6 5 4 3 2 1' } }], parse), 'Each element taken early from the right counts every element it jumps.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'The array and the merge buffer'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { top: top, bottom: bottom, inv: count }, code: { top: TOP, bottom: BOTTOM, inv: INV } };
+})();
+</script>
+</body>
+</html>

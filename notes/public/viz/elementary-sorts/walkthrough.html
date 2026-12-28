@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Insertion sort, selection sort and shellsort</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var INS = C(
+    ['static void insertionSort(int[] a) {', '    for (int i = 1; i < a.length; i++) {', '        int x = a[i], j = i - 1;                           @TAKE', '        while (j >= 0 && a[j] > x) {                       @SHIFT', '            a[j + 1] = a[j];                               @SHIFT', '            j--;                                           @SHIFT', '        }', '        a[j + 1] = x;                                      @PUT', '    }', '}'],
+    ['def insertion_sort(a):', '    for i in range(1, len(a)):', '        x, j = a[i], i - 1                                 @TAKE', '        while j >= 0 and a[j] > x:                         @SHIFT', '            a[j + 1] = a[j]                                @SHIFT', '            j -= 1                                         @SHIFT', '        a[j + 1] = x                                       @PUT']);
+  var SEL = C(
+    ['static void selectionSort(int[] a) {', '    for (int i = 0; i < a.length - 1; i++) {', '        int min = i;                                       @START', '        for (int j = i + 1; j < a.length; j++)             @SCAN', '            if (a[j] < a[min]) min = j;                    @SCAN', '        int t = a[i];                                      @SWAP', '        a[i] = a[min];                                     @SWAP', '        a[min] = t;                                        @SWAP', '    }', '}'],
+    ['def selection_sort(a):', '    for i in range(len(a) - 1):', '        smallest = i                                       @START', '        for j in range(i + 1, len(a)):                     @SCAN', '            if a[j] < a[smallest]:                         @SCAN', '                smallest = j                               @SCAN', '        a[i], a[smallest] = a[smallest], a[i]              @SWAP']);
+  var SHELL = C(
+    ['static void shellSort(int[] a) {', '    int n = a.length, h = 1;', '    while (h < n / 3) h = 3 * h + 1;                       @GAP', '    for (; h >= 1; h /= 3) {                               @PASS', '        for (int i = h; i < n; i++) {', '            int x = a[i], j = i - h;                       @TAKE', '            while (j >= 0 && a[j] > x) {                   @SHIFT', '                a[j + h] = a[j];                           @SHIFT', '                j -= h;                                    @SHIFT', '            }', '            a[j + h] = x;                                  @PUT', '        }', '    }', '}'],
+    ['def shell_sort(a):', '    n, h = len(a), 1', '    while h < n // 3:                                      @GAP', '        h = 3 * h + 1                                      @GAP', '    while h >= 1:                                          @PASS', '        for i in range(h, n):', '            x, j = a[i], i - h                             @TAKE', '            while j >= 0 and a[j] > x:                     @SHIFT', '                a[j + h] = a[j]                            @SHIFT', '                j -= h                                     @SHIFT', '            a[j + h] = x                                   @PUT', '        h //= 3                                            @PASS']);
+
+  // cells are {v, t}: t tells equal values apart, so stability can be seen
+  function cells(values) {
+    var total = {}, seen = {};
+    values.forEach(function (v) { total[v] = (total[v] || 0) + 1; });
+    return values.map(function (v) { seen[v] = (seen[v] || 0) + 1; return { v: v, t: total[v] > 1 ? 'abcdefghij'[seen[v] - 1] : '' }; });
+  }
+  function sim(inp, title) {
+    var S = { a: cells(inp.a), F: [], compares: 0, writes: 0 };
+    S.snap = function (lines, cap, o) { o = o || {}; S.F.push({ lines: lines, cap: cap, title: title, a: S.a.slice(), held: o.held || null, on: o.on || [], done: false, sorted: o.sorted || 0, compares: S.compares, writes: S.writes }); };
+    S.finish = function (lines, cap) { S.snap(lines, cap, { sorted: S.a.length }); var f = S.F[S.F.length - 1]; f.done = true; f.result = S.a.map(function (c) { return c.v + c.t; }); return S.F; };
+    return S;
+  }
+  function gapped(S, h, sortedTo) {
+    var a = S.a;
+    for (var i = h; i < a.length; i++) {
+      var x = a[i], j = i - h;
+      S.snap(['TAKE'], 'Hold ' + x.v + x.t + ' from position ' + i + '.', { held: x, on: [i], sorted: sortedTo ? i : 0 });
+      while (j >= 0) {
+        S.compares++;
+        if (!(a[j].v > x.v)) break;
+        a[j + h] = a[j]; S.writes++; j -= h;
+        S.snap(['SHIFT'], a[j + h].v + a[j + h].t + ' is larger than ' + x.v + x.t + ': copy it ' + (h === 1 ? 'one place' : h + ' places') + ' right.', { held: x, on: [j + 2 * h], sorted: sortedTo ? i + 1 : 0 });
+      }
+      a[j + h] = x; S.writes++;
+      S.snap(['PUT'], 'Put ' + x.v + x.t + ' at position ' + (j + h) + '.', { on: [j + h], sorted: sortedTo ? i + 1 : 0 });
+    }
+  }
+  function insertion(inp) {
+    var S = sim(inp, 'insertionSort');
+    S.snap([], 'The first element alone is sorted. Insert each of the others into the sorted part.', { sorted: 1 });
+    gapped(S, 1, true);
+    return S.finish([], 'Sorted. Shifts made: ' + (S.writes - (S.a.length - 1)) + ', one for each inversion in the input.');
+  }
+  function shell(inp) {
+    var S = sim(inp, 'shellSort'), h = 1, n = S.a.length;
+    while (h < Math.floor(n / 3)) h = 3 * h + 1;
+    S.snap(['GAP'], 'With ' + n + ' elements the first gap is ' + h + '.');
+    for (; h >= 1; h = Math.floor(h / 3)) {
+      S.snap(['PASS'], h === 1 ? 'Gap 1: a final, ordinary insertion sort.' : 'Gap ' + h + ': insertion sort over elements ' + h + ' places apart.');
+      gapped(S, h, false);
+    }
+    return S.finish([], 'Sorted.');
+  }
+  function selection(inp) {
+    var S = sim(inp, 'selectionSort'), a = S.a, n = a.length;
+    S.snap([], 'Repeatedly bring the smallest remaining element to the front.');
+    for (var i = 0; i < n - 1; i++) {
+      var min = i;
+      S.snap(['START'], 'Position ' + i + ': assume ' + a[i].v + a[i].t + ' is the smallest.', { on: [i], sorted: i });
+      for (var j = i + 1; j < n; j++) {
+        S.compares++;
+        var better = a[j].v < a[min].v; if (better) min = j;
+        S.snap(['SCAN'], better ? a[j].v + a[j].t + ' is smaller: it is the new minimum.' : a[j].v + a[j].t + ' is not smaller than ' + a[min].v + a[min].t + '.', { on: [j, min], sorted: i });
+      }
+      var t = a[i]; a[i] = a[min]; a[min] = t; S.writes += 2;
+      S.snap(['SWAP'], 'Swap the minimum, ' + a[i].v + a[i].t + ', into position ' + i + '.', { on: [i, min], sorted: i + 1 });
+    }
+    return S.finish([], 'Sorted after ' + S.compares + ' comparisons, the same number for any input of this length.');
+  }
+
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.a.length, cw = 52, gap = 6, y = 64, H = 176;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    D.text(svg, W - 24, 26, 'comparisons ' + f.compares + ' · writes ' + f.writes, 'm', 'end');
+    var row = D.row(svg, { vals: f.a.map(function (c) { return c.v + c.t; }), y: y, cw: cw, gap: gap, h: 40, W: W });
+    for (var j = 0; j < n; j++) {
+      D.text(svg, row.cx(j), y - 8, j, 'm', 'middle');
+      if (f.on.indexOf(j) >= 0) row.set(j, 'on'); else if (j < f.sorted) row.set(j, 'found');
+    }
+    if (f.held) D.text(svg, W / 2, y + 80, 'held: x = ' + f.held.v + f.held.t, 'm', 'middle');
+  }
+
+  var ERR = 'Enter 1 to 10 whole numbers from -99 to 99.';
+  function parse(v) { var a = nums(v.a, 1, 10); return a ? { ok: true, input: { a: a } } : { ok: false, error: ERR }; }
+  var F1 = [['a', 'Array', '18em']];
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('insertion', 'insertion', INS, insertion, input(F1, [
+        { label: 'Shuffled', values: { a: '5 2 4 6 1 3' } },
+        { label: 'Nearly sorted', values: { a: '1 2 3 5 4 6 7 8' } },
+        { label: 'Reversed', values: { a: '6 5 4 3 2 1' } }], parse), 'Cost grows with the number of inversions.'),
+      mode('selection', 'selection', SEL, selection, input(F1, [
+        { label: 'Equal keys swap order', values: { a: '2 2 1' } },
+        { label: 'Shuffled', values: { a: '5 2 4 6 1 3' } }], parse), 'Few writes, but always about n²/2 comparisons.'),
+      mode('shell', 'shellsort', SHELL, shell, input(F1, [
+        { label: 'Ten values', values: { a: '9 8 7 6 5 4 3 2 1 0' } },
+        { label: 'Shuffled', values: { a: '7 3 9 1 8 2 6 4 5' } }], parse), 'Large gaps move elements far in one step.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'An array being sorted'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { insertion: insertion, selection: selection, shell: shell }, code: { insertion: INS, selection: SEL, shell: SHELL } };
+})();
+</script>
+</body>
+</html>
