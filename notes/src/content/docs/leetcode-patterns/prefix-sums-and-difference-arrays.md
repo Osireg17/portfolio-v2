@@ -24,8 +24,8 @@ Define `P[0] = 0` and `P[i+1] = P[i] + a[i]`, so `P[i]` is the sum of the first 
 ## When to use something else
 
 - **Values are non-negative and you want the longest or shortest window.** A [sliding window](/notes/leetcode-patterns/sliding-window/) uses `O(1)` space. See [Sliding Window or Prefix Sum?](/notes/leetcode-patterns/sliding-window-vs-prefix-sums/).
-- **The array changes between queries.** A static prefix array goes stale after each update. Use a Fenwick tree or segment tree, which support point updates and range sums in `O(log n)`.
-- **The aggregate is not invertible,** such as a maximum, minimum or gcd. Subtraction does not undo it, so use a sparse table, segment tree or monotonic structure.
+- **The array changes between queries.** A static prefix array goes stale after each update. Use a [Fenwick tree](/notes/dsa/data-structures/advanced/fenwick-trees/) or [segment tree](/notes/dsa/data-structures/advanced/segment-trees/), which support point updates and range sums in `O(log n)`.
+- **The aggregate is not invertible,** such as a maximum, minimum or gcd. Subtraction does not undo it, so use a [sparse table](/notes/dsa/data-structures/advanced/sparse-tables/), segment tree or monotonic structure.
 - **Updates and queries are interleaved.** A difference array applies updates only when you read the result at the end (offline). For online updates and queries, use a Fenwick tree with range update.
 - **The question is about subsequences,** not contiguous ranges.
 

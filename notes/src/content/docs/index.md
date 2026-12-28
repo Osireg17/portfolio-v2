@@ -10,7 +10,7 @@ Personal revision notes. Use the search box (or press `/`) to jump to any topic.
 | Section | What is in it | Start |
 |---------|---------------|-------|
 | System Design | 41 pages across 8 topics: foundations, networking and APIs, microservices, data and storage, messaging, reliability, operations and trade-offs | [System Design](/notes/system-design/) |
-| Data Structures & Algorithms | Foundations (8 pages: analysis, recursion, recurrences, correctness, maths) and the data structures (arrays and strings, linked lists, stacks and queues, hashing, trees, heaps, tries, graphs and union-find) with Java and Python. The advanced structures and the algorithms are still to come | [Data Structures & Algorithms](/notes/dsa/) |
+| Data Structures & Algorithms | Foundations (8 pages: analysis, recursion, recurrences, correctness, maths) and the data structures (arrays and strings, linked lists, stacks and queues, hashing, trees, heaps, tries, graphs and union-find, segment trees, Fenwick trees and sparse tables) with Java and Python. The remaining advanced structures and the algorithms are still to come | [Data Structures & Algorithms](/notes/dsa/) |
 | LeetCode Patterns | One page per interview pattern, with the invariant, Java and Python, an interactive trace and graded problems | [LeetCode Patterns](/notes/leetcode-patterns/) |
 
 ## Quick starts
