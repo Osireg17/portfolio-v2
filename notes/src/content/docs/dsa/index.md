@@ -82,10 +82,17 @@ Each page covers the representation, the invariants, how each operation works, t
 | [Tries](/notes/dsa/data-structures/tries/tries/) | One node per letter, insert, delete with pruning, longest prefix, the memory cost |
 | [Radix Trees and Ternary Search Tries](/notes/dsa/data-structures/tries/radix-and-ternary-tries/) | Merging single-child chains, splitting edges, three links per node instead of 26 |
 
+### Graphs
+
+| Page | What it covers |
+|------|----------------|
+| [Graph Representations](/notes/dsa/data-structures/graphs/graph-representations/) | Adjacency list, adjacency matrix and edge list, what each costs and when each wins |
+| [Union-Find](/notes/dsa/data-structures/graphs/union-find/) | Disjoint sets, quick-find, quick-union, weighting and path compression, the inverse Ackermann bound |
+
 ## Still to come
 
 | Part | Covers |
 |------|--------|
-| Data structures, continued | Graphs and union-find, advanced structures |
+| Data structures, continued | Advanced structures: skip list, segment tree, Fenwick tree, interval tree, sparse table, LRU cache |
 | Algorithms | Searching, sorting, paradigms, graph, string, mathematical and complexity |
 | Quick reference | Complexity cheat sheets and templates |

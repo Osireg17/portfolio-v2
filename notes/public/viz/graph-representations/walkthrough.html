@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Graph representations: adjacency list and adjacency matrix</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760;
+
+  var ADD_U = {
+    code: {
+      java: ['void addEdge(int u, int v) {        // adjacency list', '    adj.get(u).add(v);', '    adj.get(v).add(u);                // undirected: store both directions', '}', '', 'void addEdge(int u, int v) {        // adjacency matrix', '    has[u][v] = true;', '    has[v][u] = true;                 // undirected: set both cells', '}'],
+      python: ['def add_edge(self, u, v):           # adjacency list', '    self.adj[u].append(v)', '    self.adj[v].append(u)             # undirected: store both directions', '', 'def add_edge(self, u, v):           # adjacency matrix', '    self.has[u][v] = True', '    self.has[v][u] = True             # undirected: set both cells']
+    },
+    map: { java: { EDGE: [0, 5], LA: 1, LB: 2, MA: 6, MB: 7 }, python: { EDGE: [0, 4], LA: 1, LB: 2, MA: 5, MB: 6 } }
+  };
+  var ADD_D = {
+    code: {
+      java: ['void addEdge(int u, int v) {        // adjacency list', '    adj.get(u).add(v);                // directed: one direction only', '}', '', 'void addEdge(int u, int v) {        // adjacency matrix', '    has[u][v] = true;                 // directed: one cell only', '}'],
+      python: ['def add_edge(self, u, v):           # adjacency list', '    self.adj[u].append(v)             # directed: one direction only', '', 'def add_edge(self, u, v):           # adjacency matrix', '    self.has[u][v] = True             # directed: one cell only']
+    },
+    map: { java: { EDGE: [0, 4], LA: 1, MA: 5 }, python: { EDGE: [0, 3], LA: 1, MA: 4 } }
+  };
+  var HAS = {
+    code: {
+      java: ['boolean hasEdge(int u, int v) {      // adjacency list', '    for (int w : adj.get(u))', '        if (w == v) return true;', '    return false;', '}', '', 'boolean hasEdge(int u, int v) {      // adjacency matrix', '    return has[u][v];', '}'],
+      python: ['def has_edge(self, u, v):             # adjacency list', '    for w in self.adj[u]:', '        if w == v:', '            return True', '    return False', '', 'def has_edge(self, u, v):             # adjacency matrix', '    return self.has[u][v]']
+    },
+    map: { java: { START: [0, 6], LCHK: [1, 2], LNO: 3, MPROBE: 7 }, python: { START: [0, 6], LCHK: [1, 2], LHIT: 3, LNO: 4, MPROBE: 7 } }
+  };
+  var NEIGH = {
+    code: {
+      java: ['Iterable<Integer> neighbours(int u) {   // adjacency list', '    return adj.get(u);', '}', '', 'List<Integer> neighbours(int u) {       // adjacency matrix', '    List<Integer> out = new ArrayList<>();', '    for (int v = 0; v < n; v++)', '        if (has[u][v]) out.add(v);', '    return out;', '}'],
+      python: ['def neighbours(self, u):                # adjacency list', '    return self.adj[u]', '', 'def neighbours(self, u):                # adjacency matrix', '    return [v for v in range(self.n) if self.has[u][v]]']
+    },
+    map: { java: { START: [0, 4], LREAD: 1, MSCAN: [6, 7], MADD: 7 }, python: { START: [0, 3], LREAD: 1, MSCAN: 4, MADD: 4 } }
+  };
+
+  // ---- a tiny graph model: just enough to produce frames --------------------------------------
+  function mkG(n, directed) {
+    var adj = [], mat = [], i, j;
+    for (i = 0; i < n; i++) { adj.push([]); mat.push([]); for (j = 0; j < n; j++) mat[i].push(0); }
+    return { n: n, directed: directed, edges: [], adj: adj, mat: mat };
+  }
+  function addAll(G, edges) {
+    edges.forEach(function (e) {
+      G.edges.push(e); G.adj[e[0]].push(e[1]); G.mat[e[0]][e[1]] = 1;
+      if (!G.directed) { G.adj[e[1]].push(e[0]); G.mat[e[1]][e[0]] = 1; }
+    });
+    return G;
+  }
+  function snap(F, G, lines, cap, st, title, pl, pm) {
+    F.push({
+      lines: lines, cap: cap, st: st || {}, title: title, n: G.n, directed: G.directed,
+      edges: G.edges.map(function (e) { return e.slice(); }),
+      adj: G.adj.map(function (r) { return r.slice(); }),
+      mat: G.mat.map(function (r) { return r.slice(); }),
+      pl: pl == null ? null : pl, pm: pm == null ? null : pm
+    });
+  }
+  function finish(F, result) { var l = F[F.length - 1]; l.done = true; l.result = result; return F; }
+  function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
+  function sum(a) { return a.reduce(function (s, r) { return s + r.length; }, 0); }
+  function ones(m) { return m.reduce(function (s, r) { return s + r.reduce(function (t, x) { return t + x; }, 0); }, 0); }
+
+  function buildFrames(inp, directed) {
+    var G = mkG(inp.n, directed), F = [], arrow = directed ? '\u2192' : '\u2013';
+    snap(F, G, [], 'The graph has ' + inp.n + ' vertices and no edges yet. Both structures start empty: ' + inp.n + ' empty rows, and a ' + inp.n + ' by ' + inp.n + ' grid of zeros.', {}, directed ? 'build a directed graph' : 'build an undirected graph');
+    inp.edges.forEach(function (e, k) {
+      var u = e[0], v = e[1], tag = 'add edge ' + u + arrow + v, st = {};
+      st['e' + k] = 'on'; st['v' + u] = 'on'; st['v' + v] = 'on';
+      G.edges.push(e);
+      snap(F, G, ['EDGE'], 'Add the edge ' + u + arrow + v + '. Both structures must record it.', copy(st), tag);
+      G.adj[u].push(v);
+      st = {}; st['e' + k] = 'on'; st['l' + u + '.' + (G.adj[u].length - 1)] = 'found';
+      snap(F, G, ['LA'], 'List: append ' + v + ' to the end of row ' + u + '.', st, tag);
+      if (!directed) {
+        G.adj[v].push(u);
+        st = {}; st['e' + k] = 'on'; st['l' + v + '.' + (G.adj[v].length - 1)] = 'found';
+        snap(F, G, ['LB'], 'List: append ' + u + ' to row ' + v + ' as well. An undirected edge is stored twice.', st, tag);
+      }
+      G.mat[u][v] = 1;
+      st = {}; st['e' + k] = 'on'; st['m' + u + '.' + v] = 'found';
+      snap(F, G, ['MA'], 'Matrix: set cell (' + u + ', ' + v + ') to 1.', st, tag);
+      if (!directed) {
+        G.mat[v][u] = 1;
+        st = {}; st['e' + k] = 'on'; st['m' + v + '.' + u] = 'found';
+        snap(F, G, ['MB'], 'Matrix: set the mirror cell (' + v + ', ' + u + ') too. An undirected matrix is symmetric.', st, tag);
+      }
+    });
+    snap(F, G, [], 'Done. The list holds ' + sum(G.adj) + ' entries. The matrix holds ' + (G.n * G.n) + ' cells, ' + ones(G.mat) + ' of them set. The list grows with the edges; the matrix is the same size however few there are.', {}, 'finished');
+    return finish(F, { adj: G.adj.map(function (r) { return r.slice(); }), mat: G.mat.map(function (r) { return r.slice(); }) });
+  }
+
+  function hasFrames(inp) {
+    var G = addAll(mkG(inp.n, false), inp.edges), F = [], u = inp.u, v = inp.v, title = 'is there an edge ' + u + '\u2013' + v + '?';
+    var keep = {}, pl = 0, found = false, row = G.adj[u];
+    keep['v' + u] = 'on'; keep['v' + v] = 'on';
+    snap(F, G, ['START'], 'Ask both structures whether ' + u + ' and ' + v + ' are joined. We count how many entries each one has to look at (probes).', copy(keep), title, 0, 0);
+    for (var k = 0; k < row.length; k++) {
+      pl++;
+      var st = copy(keep); st['l' + u + '.' + k] = row[k] === v ? 'found' : 'on';
+      if (row[k] === v) {
+        found = true; keep['l' + u + '.' + k] = 'found';
+        snap(F, G, ['LCHK', 'LHIT'], 'List: ' + row[k] + ' equals ' + v + '. The edge exists. We had to look at ' + pl + ' ' + (pl === 1 ? 'entry' : 'entries') + '.', st, title, pl, 0);
+        break;
+      }
+      snap(F, G, ['LCHK'], 'List: scan row ' + u + '. ' + row[k] + ' is not ' + v + ', so keep going.', st, title, pl, 0);
+    }
+    if (!found) {
+      var ln = copy(keep); ln['r' + u] = 'bad';
+      snap(F, G, ['LNO'], row.length ? 'List: reached the end of row ' + u + ' without seeing ' + v + '. No edge, after ' + pl + ' probes.' : 'List: row ' + u + ' is empty, so there is no edge.', ln, title, pl, 0);
+      keep['r' + u] = 'bad';
+    }
+    var has = G.mat[u][v] === 1, ms = copy(keep); ms['m' + u + '.' + v] = has ? 'found' : 'bad';
+    snap(F, G, ['MPROBE'], 'Matrix: look straight at cell (' + u + ', ' + v + '). It is ' + G.mat[u][v] + ', so ' + (has ? 'the edge exists' : 'there is no edge') + '. One probe, however many vertices there are.', ms, title, pl, 1);
+    snap(F, G, ['MPROBE'], 'Same answer from both. The list needed ' + pl + ' ' + (pl === 1 ? 'probe' : 'probes') + ', in the worst case the whole row. The matrix needed 1.', ms, title, pl, 1);
+    return finish(F, { answer: has, listProbes: pl, matrixProbes: 1 });
+  }
+
+  function neighFrames(inp) {
+    var G = addAll(mkG(inp.n, false), inp.edges), F = [], u = inp.u, title = 'neighbours of ' + u;
+    var keep = {}, pl = 0, pm = 0, row = G.adj[u], out = [], k, st;
+    keep['v' + u] = 'on';
+    snap(F, G, ['START'], 'List every vertex joined to ' + u + '. We count the entries each structure has to read.', copy(keep), title, 0, 0);
+    if (!row.length) snap(F, G, ['LREAD'], 'List: row ' + u + ' is empty, so there is nothing to read.', copy(keep), title, 0, 0);
+    for (k = 0; k < row.length; k++) {
+      pl++; keep['l' + u + '.' + k] = 'found';
+      snap(F, G, ['LREAD'], 'List: row ' + u + ' hands us ' + row[k] + ' directly. Every entry is a neighbour, none are wasted.', copy(keep), title, pl, 0);
+    }
+    for (var v = 0; v < G.n; v++) {
+      pm++;
+      var one = G.mat[u][v] === 1;
+      st = copy(keep); st['m' + u + '.' + v] = one ? 'found' : 'on';
+      if (one) { keep['m' + u + '.' + v] = 'found'; out.push(v); }
+      snap(F, G, one ? ['MSCAN', 'MADD'] : ['MSCAN'], 'Matrix: check cell (' + u + ', ' + v + '). ' + (one ? 'It is 1, so ' + v + ' is a neighbour.' : 'It is 0, so skip it.'), st, title, pl, pm);
+    }
+    snap(F, G, ['MSCAN'], 'Same neighbours from both. The list read ' + pl + ' ' + (pl === 1 ? 'entry' : 'entries') + ' (the degree of ' + u + '). The matrix checked ' + pm + ' cells (every vertex), including the ' + (pm - pl) + ' that were 0.', copy(keep), title, pl, pm);
+    return finish(F, { neighbours: out, listProbes: pl, matrixProbes: pm });
+  }
+
+  // ---- drawing -------------------------------------------------------------------------------
+  var svg;
+  function stClass(s) { return s ? ' ' + s : ''; }
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.n, st = f.st || {}, body = Math.max(196, n * 36), H = 88 + body + 30;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    var hy = 60;
+    var h1 = D.mk('g', { 'class': 'ttl' }, svg), h2 = D.mk('g', { 'class': 'ttl' }, svg), h3 = D.mk('g', { 'class': 'ttl' }, svg);
+    D.text(h1, 120, hy, 'Graph', '', 'middle'); D.text(h2, 262, hy, 'Adjacency list', '', 'start'); D.text(h3, 548, hy, 'Adjacency matrix', '', 'start');
+
+    // graph
+    var cx = 120, cy = 88 + body / 2, R = 78, r = 20, P = [], i, j;
+    for (i = 0; i < n; i++) { var a = -Math.PI / 2 + i * 2 * Math.PI / n; P.push({ x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) }); }
+    f.edges.forEach(function (e, k) {
+      var A = P[e[0]], B = P[e[1]], dx = B.x - A.x, dy = B.y - A.y, d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d;
+      var off = f.directed ? 6 : 0, ox = -uy * off, oy = ux * off, pad = f.directed ? r + 5 : 0;
+      var l = D.mk('line', { x1: A.x + ox + ux * (f.directed ? r : 0), y1: A.y + oy + uy * (f.directed ? r : 0), x2: B.x + ox - ux * pad, y2: B.y + oy - uy * pad }, svg), s = st['e' + k];
+      if (f.directed) l.setAttribute('marker-end', 'url(#ah2)');
+      l.style.stroke = s ? 'var(--w-arrow)' : 'var(--w-cell-line)'; l.style.strokeWidth = s ? 5 : 3;
+    });
+    P.forEach(function (p, v) {
+      var b = D.mk('g', { 'class': 'box' + stClass(st['v' + v]) }, svg);
+      D.mk('rect', { x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r, rx: r }, b);
+      D.mk('text', { x: p.x, y: p.y + 1 }, b).textContent = v;
+    });
+
+    // adjacency list
+    var lx = 262, cw = 28, step = 40;
+    for (i = 0; i < n; i++) {
+      var y = 88 + i * 36;
+      var rb = D.mk('g', { 'class': 'box' + stClass(st['r' + i]) }, svg);
+      D.mk('rect', { x: lx, y: y, width: cw, height: cw, rx: 6 }, rb);
+      D.mk('text', { x: lx + cw / 2, y: y + cw / 2 + 1 }, rb).textContent = i;
+      f.adj[i].forEach(function (w, k) {
+        var x = lx + cw + 12 + k * step;
+        var ln = D.mk('line', { x1: x - 12, y1: y + cw / 2, x2: x - 1, y2: y + cw / 2, 'marker-end': 'url(#ah2)' }, svg);
+        ln.style.stroke = 'var(--w-arrow)'; ln.style.strokeWidth = 2.5;
+        var c = D.mk('g', { 'class': 'box' + stClass(st['l' + i + '.' + k]) }, svg);
+        D.mk('rect', { x: x, y: y, width: cw - 2, height: cw, rx: 6 }, c);
+        D.mk('text', { x: x + (cw - 2) / 2, y: y + cw / 2 + 1 }, c).textContent = w;
+      });
+    }
+
+    // adjacency matrix
+    var mx = 570, cs = 30, my = 88;
+    for (j = 0; j < n; j++) D.text(svg, mx + j * cs + cs / 2, my - 7, j, 'm', 'middle');
+    for (i = 0; i < n; i++) {
+      D.text(svg, mx - 8, my + i * cs + cs / 2 + 1, i, 'm', 'end').setAttribute('dominant-baseline', 'central');
+      for (j = 0; j < n; j++) {
+        var s = st['m' + i + '.' + j], val = f.mat[i][j], cls = s || (val ? '' : 'dim');
+        var m = D.mk('g', { 'class': 'box' + stClass(cls) }, svg);
+        D.mk('rect', { x: mx + j * cs + 1, y: my + i * cs + 1, width: cs - 2, height: cs - 2, rx: 4 }, m);
+        D.mk('text', { x: mx + j * cs + cs / 2, y: my + i * cs + cs / 2 + 1 }, m).textContent = val;
+      }
+    }
+    if (f.pl != null) {
+      D.text(svg, 262, H - 12, 'entries looked at: ' + f.pl, 'm', 'start');
+      D.text(svg, 548, H - 12, 'cells looked at: ' + f.pm, 'm', 'start');
+    }
+  }
+
+  // ---- input ---------------------------------------------------------------------------------
+  var EDGE_ERR = 'Enter 2 to 6 vertices and 1 to 10 edges written like 0-1 0-2, using vertex numbers below the vertex count.';
+  function parseEdges(n, s, directed) {
+    var toks = String(s).trim().split(/[\s,]+/).filter(Boolean), seen = {}, out = [];
+    if (!toks.length || toks.length > 10) return null;
+    for (var i = 0; i < toks.length; i++) {
+      var m = /^(\d)-(\d)$/.exec(toks[i]); if (!m) return null;
+      var u = +m[1], v = +m[2];
+      if (u >= n || v >= n || u === v) return null;
+      var key = directed || u < v ? u + '-' + v : v + '-' + u;
+      if (seen[key]) return null;
+      seen[key] = 1; out.push([u, v]);
+    }
+    return out;
+  }
+  function parseN(s) { var n = +String(s).trim(); return n >= 2 && n <= 6 && n === Math.floor(n) ? n : null; }
+  function input(kind, presets) {
+    var fields = [{ id: 'n', label: 'Vertices', value: presets[0].values.n, width: '3.5em' }, { id: 'edges', label: 'Edges', value: presets[0].values.edges, width: '17em' }];
+    if (kind === 'has') fields.push({ id: 'q', label: 'Is there an edge between', value: presets[0].values.q, width: '5em' });
+    if (kind === 'neigh') fields.push({ id: 'q', label: 'Neighbours of', value: presets[0].values.q, width: '3.5em' });
+    return {
+      fields: fields, presets: presets,
+      parse: function (v) {
+        var n = parseN(v.n); if (n == null) return { ok: false, error: EDGE_ERR };
+        var edges = parseEdges(n, v.edges, kind === 'directed'); if (!edges) return { ok: false, error: EDGE_ERR };
+        var o = { n: n, edges: edges };
+        if (kind === 'has') {
+          var m = /^\s*(\d)[\s,-]+(\d)\s*$/.exec(String(v.q));
+          if (!m || +m[1] >= n || +m[2] >= n || m[1] === m[2]) return { ok: false, error: 'Write two different vertex numbers below ' + n + ', like 0 4.' };
+          o.u = +m[1]; o.v = +m[2];
+        }
+        if (kind === 'neigh') {
+          var q = /^\s*(\d)\s*$/.exec(String(v.q));
+          if (!q || +q[1] >= n) return { ok: false, error: 'Write one vertex number below ' + n + '.' };
+          o.u = +q[1];
+        }
+        return { ok: true, input: o };
+      }
+    };
+  }
+  function mode(id, label, c, frames, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: frames, input: inp, summary: function () { return summary; } }; }
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('undirected', 'add edges', ADD_U, function (i) { return buildFrames(i, false); }, input('undirected', [
+        { label: 'A small graph', values: { n: '5', edges: '0-1 0-2 1-2 2-3 3-4' } },
+        { label: 'A star', values: { n: '5', edges: '0-1 0-2 0-3 0-4' } },
+        { label: 'A path', values: { n: '6', edges: '0-1 1-2 2-3 3-4 4-5' } }
+      ]), 'The list stores each undirected edge twice and grows with the edges. The matrix has V by V cells whatever the edges.'),
+      mode('directed', 'directed', ADD_D, function (i) { return buildFrames(i, true); }, input('directed', [
+        { label: 'A cycle and a tail', values: { n: '5', edges: '0-1 1-2 2-0 2-3 3-4' } },
+        { label: 'Dependencies', values: { n: '5', edges: '0-1 0-2 1-3 2-3 3-4' } },
+        { label: 'Both directions', values: { n: '3', edges: '0-1 1-0 1-2' } }
+      ]), 'A directed edge is stored once. The matrix is no longer symmetric.'),
+      mode('has', 'edge lookup', HAS, hasFrames, input('has', [
+        { label: 'Found late', values: { n: '5', edges: '0-1 0-2 0-3 0-4 1-2', q: '0 4' } },
+        { label: 'Found first', values: { n: '5', edges: '0-1 0-2 0-3 0-4 1-2', q: '0 1' } },
+        { label: 'No such edge', values: { n: '5', edges: '0-1 0-2 0-3 0-4 1-2', q: '1 3' } }
+      ]), 'The matrix answers in one probe. The list scans one row, so its cost is the degree of the vertex.'),
+      mode('neigh', 'neighbours', NEIGH, neighFrames, input('neigh', [
+        { label: 'A busy vertex', values: { n: '6', edges: '0-1 0-2 0-3 1-2 4-5', q: '0' } },
+        { label: 'A quiet vertex', values: { n: '6', edges: '0-1 0-2 0-3 1-2 4-5', q: '4' } },
+        { label: 'An isolated vertex', values: { n: '6', edges: '0-1 0-2 1-2 3-4', q: '5' } }
+      ]),'The list reads exactly the neighbours. The matrix must check all V cells of the row.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'A graph beside its adjacency list and adjacency matrix'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { undirected: function (i) { return buildFrames(i, false); }, directed: function (i) { return buildFrames(i, true); }, has: hasFrames, neigh: neighFrames }, code: { undirected: ADD_U, directed: ADD_D, has: HAS, neigh: NEIGH } };
+})();
+</script>
+</body>
+</html>
