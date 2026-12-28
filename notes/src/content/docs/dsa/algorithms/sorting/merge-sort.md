@@ -57,9 +57,9 @@ final class MergeSort {
     static void sortBottomUp(int[] a) {
         int n = a.length;
         int[] aux = new int[n];
-        for (int width = 1; width < n; width *= 2)
-            for (int lo = 0; lo < n - width; lo += 2 * width)
-                merge(a, aux, lo, lo + width, Math.min(lo + 2 * width, n));
+        for (long width = 1; width < n; width *= 2)          // long: doubling an int can overflow
+            for (long lo = 0; lo < n - width; lo += 2 * width)
+                merge(a, aux, (int) lo, (int) (lo + width), (int) Math.min(lo + 2 * width, n));
     }
 
     // Merges sorted a[lo..mid) and a[mid..hi). Returns how many inversions lay across them.

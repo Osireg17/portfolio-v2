@@ -9,7 +9,7 @@ The **elementary sorts** are short, need no extra memory, and take about `n²` s
 
 Two words are needed first:
 
-- An **inversion** is a pair of elements in the wrong order. A sorted array has none, and a reversed one has `n(n - 1)/2`.
+- An **inversion** is a pair of indices `i < j` with `a[i] > a[j]`. A sorted array has none, and a strictly decreasing one has `n(n - 1)/2`.
 - A sort is **stable** if elements with equal keys keep their original order.
 
 ## At a glance
