@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-The **elementary sorts** are short, need no extra memory, and take about `n²` steps in the worst case. They are worth knowing because they are fast on small or nearly sorted data, and because faster sorts use them for small pieces.
+The **elementary sorts** are short and need only `O(1)` extra memory. Insertion and selection sort take about `n²` steps in the worst case, and shellsort does better than that with the gaps used here. Insertion sort is the one that is fast on small or nearly sorted data, which is why faster sorts use it for small pieces. Selection sort does the same comparisons whatever the order of the input.
 
 Two words are needed first:
 

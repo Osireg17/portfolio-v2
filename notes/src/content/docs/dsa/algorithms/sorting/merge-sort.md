@@ -38,7 +38,7 @@ Given two sorted runs, repeatedly take the smaller of their two front elements. 
 
 ## Implementation
 
-Both sort in place from the caller's point of view, using one buffer allocated once. Java's version has no imports.
+Both modify the array or list passed in and reuse one auxiliary buffer of size `n`. Java copies runs into it without allocating anything else. Python's `a[lo:hi]` also makes a temporary list on each merge, so extra space stays `O(n)`. Java's version has no imports.
 
 ```java
 final class MergeSort {
@@ -148,7 +148,7 @@ Sorting `n` elements means sorting two halves and then doing linear work to merg
 T(n) = 2 T(n/2) + O(n)
 ```
 
-There are `⌈lg n⌉` levels of merging, and the merges on any one level touch every element once. That is `n` work per level, `O(n log n)` in all. It is the second case of the [Master Theorem](/notes/dsa/foundations/master-theorem/). The number of comparisons is at most `n lg n` for any `n`, and at least `½ n lg n` when `n` is a power of two (Sedgewick and Wayne, Proposition F).
+There are `⌈lg n⌉` levels of merging, and the runs merged on one level do not overlap, so at most `n` elements take part. That is at most `n` work per level, `O(n log n)` in all. It is the second case of the [Master Theorem](/notes/dsa/foundations/master-theorem/). The number of comparisons is at most `n lg n` for any `n`, and at least `½ n lg n` when `n` is a power of two (Sedgewick and Wayne, Proposition F).
 
 No sort that only compares elements can do better than `Ω(n log n)` in the worst case, so merge sort is optimal in that sense.
 
