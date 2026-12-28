@@ -229,12 +229,12 @@ That last number, `A_4(1)`, is larger than the estimated count of atoms in the o
 - **Path halving.** A one-pass alternative to the two-pass `find`: as you climb, set `parent[p] = parent[parent[p]]` and then move up. It gives the same bound with a shorter loop.
 - **Arbitrary keys.** Map names (strings, tuples, grid cells) to `0 … n - 1` with a hash map, or keep the parent in a hash map directly.
 - **Extra data per group.** Store a value at each root, such as the group size, a minimum, or a sum. Combine the two values inside `union`.
-- **Offline deletion.** The structure cannot split a group, but if the whole sequence of operations is known in advance you can process it backwards, turning deletions into unions.
+- **Offline deletion.** The structure cannot split a group. If updates only delete edges and all of them are known in advance, start from the final graph and work backwards, turning deletions into unions. If insertions are mixed in, they become deletions in reverse, so use rollback union-find over edge lifetimes instead.
 
 ## Edge cases and pitfalls
 
 - **Union of the same group.** It does nothing and returns `false`. That return value is how you detect that an edge closes a cycle, which is the core of Kruskal's algorithm.
-- **No splitting or deleting.** If the problem needs a group to break apart, union-find is the wrong tool unless you can reverse time.
+- **No splitting or deleting.** If the problem needs a group to break apart, plain union-find is the wrong tool. Reversing time helps only when every update is a deletion.
 - **`size` is valid only at roots.** Reading `size[p]` for a non-root gives a stale number. Go through `find` first, as `sizeOf` does.
 - **Counting groups.** Decrement the counter only when a union actually merges two groups.
 - **One-based input.** Many problems number elements from 1. Allocate `n + 1` slots or subtract one.
@@ -248,7 +248,7 @@ That last number, `A_4(1)`, is larger than the estimated count of atoms in the o
 | Edges arrive over time, repeated "are they connected" queries | Union-find |
 | One static graph and a single connectivity question | [BFS or DFS](/notes/leetcode-patterns/graph-bfs-and-dfs/) |
 | The path itself, or shortest distances | A traversal or [shortest-path algorithm](/notes/leetcode-patterns/graph-shortest-paths/) |
-| Edges are removed as well as added | Offline reversal, or a more advanced structure |
+| Edges are removed as well as added | Deletions only: offline reversal. Mixed: rollback union-find or a dynamic connectivity structure |
 | Minimum spanning tree | Union-find inside [Kruskal's algorithm](/notes/leetcode-patterns/minimum-spanning-trees/) |
 
 ## In interviews

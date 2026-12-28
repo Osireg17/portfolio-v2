@@ -207,6 +207,7 @@ final class MatrixGraph {
 
     // O(1). One cell per pair, so adding an existing edge just replaces its weight.
     void addEdge(int u, int v, int weight) {
+        if (weight == NONE) throw new IllegalArgumentException("Integer.MIN_VALUE means no edge");
         if (w[u][v] == NONE) edges++;
         w[u][v] = weight;
         if (!directed) w[v][u] = weight;
@@ -229,7 +230,9 @@ final class MatrixGraph {
         return out;
     }
 
-    int degree(int u) { return neighbours(u).size(); }
+    int degree(int u) {                                 // an undirected self-loop counts twice
+        return neighbours(u).size() + (!directed && hasEdge(u, u) ? 1 : 0);
+    }
 }
 ```
 
@@ -265,8 +268,9 @@ class MatrixGraph:
     def neighbours(self, u):                            # O(V): every cell of the row is tested
         return [(v, x) for v, x in enumerate(self.w[u]) if x is not None]
 
-    def degree(self, u):
-        return len(self.neighbours(u))
+    def degree(self, u):                                # an undirected self-loop counts twice
+        loop = not self.directed and self.has_edge(u, u)
+        return len(self.neighbours(u)) + (1 if loop else 0)
 ```
 
 Reading edges in from a list and running a search on them is on the [Graph Fundamentals](/notes/leetcode-patterns/graph-fundamentals/) pattern page, and the traversals themselves are on [Graph BFS and DFS](/notes/leetcode-patterns/graph-bfs-and-dfs/).
@@ -294,7 +298,7 @@ Sedgewick and Wayne rule the matrix out for the large sparse graphs they study, 
 
 - **Forgetting the reverse edge.** In an undirected graph both `adj[u]` and `adj[v]` must be updated. This is the most common graph bug.
 - **Isolated vertices.** If the input is only an edge list, a vertex with no edges does not appear in it. Take `n` from the problem, not from the largest label you saw.
-- **Self-loops.** An undirected self-loop `(u, u)` adds two entries to row `u` in the list above, which is the usual convention (it adds 2 to the degree). In a matrix it is one cell.
+- **Self-loops.** An undirected self-loop `(u, u)` adds two entries to row `u` in the list above, which is the usual convention (it adds 2 to the degree). In a matrix it is one cell, so `degree` has to count that cell twice.
 - **Parallel edges.** The list can hold two edges between the same pair. A matrix cell cannot, so the second one overwrites the first. Check `hasEdge` first if you need a simple graph. `removeEdge` on the list removes only one copy, so after adding `(0, 1)` twice and removing it once, `hasEdge(0, 1)` is still true and `edges()` is 1. Loop until `removeEdge` returns `false` to remove them all.
 - **Using `0` as "no edge".** In a weighted matrix, zero may be a real weight. Use a sentinel that cannot be one.
 - **Python's `[[]] * n`.** It copies a reference, so every row is the same list. Use `[[] for _ in range(n)]`.
