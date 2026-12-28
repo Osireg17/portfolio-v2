@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Union-find: quick-union, weighted union and path compression</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760;
+
+  var FIND_PLAIN_J = ['int find(int p) {', '    while (parent[p] != p) p = parent[p];', '    return p;', '}', ''];
+  var FIND_PLAIN_P = ['def find(self, p):', '    while self.parent[p] != p:', '        p = self.parent[p]', '    return p', ''];
+
+  var QU = {
+    code: {
+      java: FIND_PLAIN_J.concat(['void union(int p, int q) {', '    int rp = find(p), rq = find(q);', '    if (rp == rq) return;', '    parent[rp] = rq;                  // hang one root under the other', '}']),
+      python: FIND_PLAIN_P.concat(['def union(self, p, q):', '    rp, rq = self.find(p), self.find(q)', '    if rp == rq:', '        return', '    self.parent[rp] = rq              # hang one root under the other'])
+    },
+    map: { java: { UNION: 5, FIND: 1, ROOT: 2, ROOTS: 6, SAME: 7, LINK: 8 }, python: { UNION: 5, FIND: [1, 2], ROOT: 3, ROOTS: 6, SAME: [7, 8], LINK: 9 } }
+  };
+  var WT = {
+    code: {
+      java: FIND_PLAIN_J.concat(['void union(int p, int q) {', '    int rp = find(p), rq = find(q);', '    if (rp == rq) return;', '    if (size[rp] < size[rq]) { parent[rp] = rq; size[rq] += size[rp]; }', '    else                     { parent[rq] = rp; size[rp] += size[rq]; }', '}']),
+      python: FIND_PLAIN_P.concat(['def union(self, p, q):', '    rp, rq = self.find(p), self.find(q)', '    if rp == rq:', '        return', '    if self.size[rp] < self.size[rq]:', '        self.parent[rp] = rq', '        self.size[rq] += self.size[rp]', '    else:', '        self.parent[rq] = rp', '        self.size[rp] += self.size[rq]'])
+    },
+    map: { java: { UNION: 5, FIND: 1, ROOT: 2, ROOTS: 6, SAME: 7, SIZE: [8, 9], SMALL: 8, LARGE: 9 }, python: { UNION: 5, FIND: [1, 2], ROOT: 3, ROOTS: 6, SAME: [7, 8], SIZE: [9, 12], SMALL: [10, 11], LARGE: [13, 14] } }
+  };
+  var PC = {
+    code: {
+      java: ['int find(int p) {', '    int root = p;', '    while (parent[root] != root) root = parent[root];', '    while (parent[p] != root) {            // point every node on the path at the root', '        int next = parent[p];', '        parent[p] = root;', '        p = next;', '    }', '    return root;', '}', '', 'void union(int p, int q) {', '    int rp = find(p), rq = find(q);', '    if (rp == rq) return;', '    if (size[rp] < size[rq]) { parent[rp] = rq; size[rq] += size[rp]; }', '    else                     { parent[rq] = rp; size[rp] += size[rq]; }', '}'],
+      python: ['def find(self, p):', '    root = p', '    while self.parent[root] != root:', '        root = self.parent[root]', '    while self.parent[p] != root:          # point every node on the path at the root', '        nxt = self.parent[p]', '        self.parent[p] = root', '        p = nxt', '    return root', '', 'def union(self, p, q):', '    rp, rq = self.find(p), self.find(q)', '    if rp == rq:', '        return', '    if self.size[rp] < self.size[rq]:', '        self.parent[rp] = rq', '        self.size[rq] += self.size[rp]', '    else:', '        self.parent[rq] = rp', '        self.size[rp] += self.size[rq]']
+    },
+    map: { java: { UNION: 11, FIND: 2, ROOT: 8, COMP: [3, 4, 5, 6], ROOTS: 12, SAME: 13, SIZE: [14, 15], SMALL: 14, LARGE: 15 }, python: { UNION: 10, FIND: [2, 3], ROOT: 8, COMP: [4, 5, 6, 7], ROOTS: 11, SAME: [12, 13], SIZE: [14, 17], SMALL: [15, 16], LARGE: [18, 19] } }
+  };
+
+  // ---- model -----------------------------------------------------------------------------------
+  function height(parent) {
+    var best = 0;
+    parent.forEach(function (_, i) { var d = 0, x = i; while (parent[x] !== x) { x = parent[x]; d++; } if (d > best) best = d; });
+    return best;
+  }
+  function groups(parent) {
+    var by = {};
+    parent.forEach(function (_, i) { var x = i; while (parent[x] !== x) x = parent[x]; (by[x] = by[x] || []).push(i); });
+    return Object.keys(by).map(function (k) { return by[k]; });
+  }
+  function frames(inp, weighted, compress) {
+    var n = inp.n, parent = [], size = [], hops = 0, F = [], i;
+    for (i = 0; i < n; i++) { parent.push(i); size.push(1); }
+    function snap(lines, cap, st, title) {
+      F.push({ lines: lines, cap: cap, st: st || {}, title: title, n: n, parent: parent.slice(), size: size.slice(), weighted: weighted, hops: hops });
+    }
+    function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
+    snap([], 'Every element starts as the root of its own one-node tree: each one points at itself, so parent[i] = i.', {}, 'start: ' + n + ' separate sets');
+
+    // find(p): climb to the root, optionally flattening the path. `extra` are line ids to light as well.
+    function find(p, title, extra) {
+      var path = [p], x = p, k, st;
+      while (parent[x] !== x) { x = parent[x]; path.push(x); }
+      var root = x;
+      for (k = 0; k < path.length; k++) {
+        st = {};
+        for (var j = 0; j <= k; j++) st['n' + path[j]] = 'on';
+        if (k === path.length - 1) { st['n' + root] = 'found'; snap(['ROOT'].concat(extra), path.length === 1 ? p + ' is its own parent, so it is a root.' : root + ' is its own parent: it is the root. The climb took ' + (path.length - 1) + ' ' + (path.length === 2 ? 'hop' : 'hops') + '.', st, title); }
+        else { hops++; st['p' + path[k]] = 'on'; snap(['FIND'].concat(extra), 'Follow the parent pointer from ' + path[k] + ' to ' + path[k + 1] + '.', st, title); }
+      }
+      if (compress) {
+        var did = false;
+        for (k = 0; k < path.length - 1; k++) {
+          var v = path[k];
+          if (parent[v] === root) continue;
+          did = true;
+          parent[v] = root;
+          st = {}; st['n' + root] = 'found'; st['n' + v] = 'on'; st['p' + v] = 'on';
+          snap(['COMP'].concat(extra), 'Path compression: re-point ' + v + ' straight at ' + root + '. Later finds from ' + v + ' take one hop.', st, title);
+        }
+        if (!did && path.length > 1) { st = {}; st['n' + root] = 'found'; snap(['COMP'].concat(extra), 'Every node on the path already points at the root, so there is nothing to flatten.', st, title); }
+      }
+      return root;
+    }
+
+    inp.ops.forEach(function (op) {
+      var st;
+      if (op.find != null) {
+        var t = 'find(' + op.find + ')';
+        st = {}; st['n' + op.find] = 'on';
+        snap(['FIND'], 'find(' + op.find + '): which set is ' + op.find + ' in? Follow parent pointers up to the root.', st, t);
+        var r = find(op.find, t, []);
+        st = {}; st['n' + r] = 'found'; st['n' + op.find] = 'on';
+        snap(['ROOT'], 'find(' + op.find + ') = ' + r + '. Everyone in this tree reports the same root, so the root names the set.', st, t);
+        return;
+      }
+      var p = op.p, q = op.q, title = 'union(' + p + ', ' + q + ')';
+      st = {}; st['n' + p] = 'on'; st['n' + q] = 'on';
+      snap(['UNION'], 'union(' + p + ', ' + q + '): join the set containing ' + p + ' with the set containing ' + q + '. First find both roots.', st, title);
+      var rp = find(p, title, ['ROOTS']), rq = find(q, title, ['ROOTS']);
+      st = {}; st['n' + rp] = 'found'; st['n' + rq] = 'found';
+      if (rp === rq) { snap(['SAME'], 'Both have root ' + rp + '. They are already in one set, so there is nothing to do.', st, title); return; }
+      var small = rp, big = rq, ids = weighted && size[rp] >= size[rq] ? 'LARGE' : 'SMALL';
+      if (weighted) {
+        if (size[rp] >= size[rq]) { small = rq; big = rp; }
+        snap(['SIZE'], 'Compare tree sizes: root ' + rp + ' has ' + size[rp] + ', root ' + rq + ' has ' + size[rq] + '. Hang the ' + (size[rp] === size[rq] ? 'second (a tie goes to the first)' : 'smaller') + ' tree under the larger one: ' + small + ' goes under ' + big + '.', st, title);
+      }
+      parent[small] = big;
+      if (weighted) size[big] += size[small];
+      st = {}; st['n' + big] = 'found'; st['n' + small] = 'on'; st['p' + small] = 'on';
+      snap([weighted ? ids : 'LINK'], 'Set parent[' + small + '] = ' + big + '. One pointer changes, and the two sets are now one tree.' + (weighted ? ' The root ' + big + ' now has size ' + size[big] + '.' : ''), st, title);
+    });
+    snap([], 'Done. ' + groups(parent).length + ' ' + (groups(parent).length === 1 ? 'set' : 'sets') + ' remain. Tallest tree: ' + height(parent) + ' ' + (height(parent) === 1 ? 'hop' : 'hops') + ' from root to deepest node. Pointer hops spent in finds: ' + hops + '.', {}, 'finished');
+    var md = 0; F.forEach(function (f) { var h = height(f.parent); if (h > md) md = h; });
+    F.forEach(function (f) { f.maxd = md; });
+    var last = F[F.length - 1];
+    last.done = true;
+    last.result = { parent: parent.slice(), size: size.slice(), sets: groups(parent), hops: hops, height: height(parent) };
+    return F;
+  }
+
+  // ---- drawing -------------------------------------------------------------------------------
+  var svg;
+  function cls(s) { return s ? ' ' + s : ''; }
+  function layoutForest(parent) {
+    var n = parent.length, kids = [], roots = [], pos = {}, next = 0, CW = 52, i;
+    for (i = 0; i < n; i++) kids.push([]);
+    for (i = 0; i < n; i++) { if (parent[i] === i) roots.push(i); else kids[parent[i]].push(i); }
+    function place(v, d) {
+      var c = kids[v];
+      if (!c.length) { pos[v] = { x: next + CW / 2, d: d }; next += CW; return; }
+      c.forEach(function (x) { place(x, d + 1); });
+      pos[v] = { x: (pos[c[0]].x + pos[c[c.length - 1]].x) / 2, d: d };
+    }
+    roots.forEach(function (r) { place(r, 0); next += 16; });
+    return { pos: pos, width: next - 16 };
+  }
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.n, st = f.st || {}, r = 19, gy = 58, rg = 58, L = layoutForest(f.parent);
+    var rows = f.weighted ? 2 : 1, forestBottom = gy + (f.maxd + 1) * rg, ay = forestBottom + 22, H = ay + rows * 62 + 12;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    D.text(svg, W - 24, 26, 'pointer hops in finds: ' + f.hops, 'm', 'end');
+    var x0 = (W - L.width) / 2, i;
+    function X(v) { return x0 + L.pos[v].x; }
+    function Y(v) { return gy + L.pos[v].d * rg; }
+    for (i = 0; i < n; i++) {
+      if (f.parent[i] === i) continue;
+      var a = f.parent[i], dx = X(a) - X(i), dy = Y(a) - Y(i), d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d;
+      var l = D.mk('line', { x1: X(i) + ux * r, y1: Y(i) + uy * r, x2: X(a) - ux * (r + 5), y2: Y(a) - uy * (r + 5), 'marker-end': 'url(#ah2)' }, svg), s = st['p' + i];
+      l.style.stroke = s ? 'var(--w-arrow)' : 'var(--w-cell-line)'; l.style.strokeWidth = s ? 5 : 3;
+    }
+    for (i = 0; i < n; i++) {
+      var b = D.mk('g', { 'class': 'box' + cls(st['n' + i]) }, svg);
+      D.mk('rect', { x: X(i) - r, y: Y(i) - r, width: 2 * r, height: 2 * r, rx: r }, b);
+      D.mk('text', { x: X(i), y: Y(i) + 1 }, b).textContent = i;
+    }
+    // the arrays that actually hold the structure
+    var cs = 44, ax = (W - n * cs) / 2 + 30;
+    function arr(label, vals, y, key, dimNonRoot) {
+      D.text(svg, ax - 10, y + 22, label, 'm', 'end');
+      vals.forEach(function (v, k) {
+        var s = st[key + k], dim = dimNonRoot && f.parent[k] !== k && !s, g = D.mk('g', { 'class': 'box' + cls(s || (dim ? 'dim' : '')) }, svg);
+        D.mk('rect', { x: ax + k * cs + 2, y: y, width: cs - 4, height: 34, rx: 6 }, g);
+        D.mk('text', { x: ax + k * cs + cs / 2, y: y + 18 }, g).textContent = v;
+      });
+    }
+    arr('parent', f.parent, ay, 'a', false);
+    if (f.weighted) arr('size', f.size, ay + 50, 's', true);
+    for (i = 0; i < n; i++) D.text(svg, ax + i * cs + cs / 2, ay + rows * 50 + 12, i, 'm', 'middle');
+  }
+
+  // ---- input ---------------------------------------------------------------------------------
+  var ERR = 'Enter 2 to 8 elements and 1 to 10 operations. Write a union as 0-1 (two different single-digit elements) and a find as f3, using numbers below the element count.';
+  function input(presets) {
+    return {
+      fields: [{ id: 'n', label: 'Elements', value: presets[0].values.n, width: '3.5em' }, { id: 'ops', label: 'Operations', value: presets[0].values.ops, width: '19em' }],
+      presets: presets,
+      parse: function (v) {
+        var n = +String(v.n).trim(); if (!(n >= 2 && n <= 8 && n === Math.floor(n))) return { ok: false, error: ERR };
+        var toks = String(v.ops).trim().split(/[\s,]+/).filter(Boolean), ops = [];
+        if (!toks.length || toks.length > 10) return { ok: false, error: ERR };
+        for (var i = 0; i < toks.length; i++) {
+          var m = /^(\d)-(\d)$/.exec(toks[i]), f = /^f(\d)$/i.exec(toks[i]);
+          if (m && +m[1] < n && +m[2] < n && m[1] !== m[2]) ops.push({ p: +m[1], q: +m[2] });
+          else if (f && +f[1] < n) ops.push({ find: +f[1] });
+          else return { ok: false, error: ERR };
+        }
+        return { ok: true, input: { n: n, ops: ops } };
+      }
+    };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('quick', 'quick-union', QU, function (i) { return frames(i, false, false); }, input([
+        { label: 'A tall chain', values: { n: '6', ops: '0-1 1-2 2-3 3-4 4-5 f0' } },
+        { label: 'Two sets joined', values: { n: '6', ops: '0-1 2-3 0-2 4-5 f1' } },
+        { label: 'Already joined', values: { n: '5', ops: '0-1 1-2 0-2 f2' } }
+      ]), 'No tricks: hang one root under the other. Chains can form, so a find can cost O(n).'),
+      mode('weighted', 'weighted', WT, function (i) { return frames(i, true, false); }, input([
+        { label: 'The same chain', values: { n: '6', ops: '0-1 1-2 2-3 3-4 4-5 f0' } },
+        { label: 'Balanced pairs', values: { n: '8', ops: '0-1 2-3 4-5 6-7 0-2 4-6 0-4 f7' } },
+        { label: 'Small under large', values: { n: '6', ops: '0-1 1-2 3-4 4-2 f3' } }
+      ]), 'The smaller tree always goes under the larger, so a tree of N nodes is at most lg N tall.'),
+      mode('compress', 'with compression', PC, function (i) { return frames(i, true, true); }, input([
+        { label: 'Climb and flatten', values: { n: '8', ops: '0-1 2-3 0-2 4-5 6-7 4-6 0-4 f7 f7' } },
+        { label: 'The same chain', values: { n: '6', ops: '0-1 1-2 2-3 3-4 4-5 f0' } },
+        { label: 'Two deep finds', values: { n: '8', ops: '0-1 2-3 0-2 4-5 6-7 4-6 0-4 f3 f7' } }
+      ]), 'Every find flattens the path it walked. Together with weighting, the cost is almost constant.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'A forest of parent pointers with the parent and size arrays below it'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { quick: function (i) { return frames(i, false, false); }, weighted: function (i) { return frames(i, true, false); }, compress: function (i) { return frames(i, true, true); } }, code: { quick: QU, weighted: WT, compress: PC } };
+})();
+</script>
+</body>
+</html>
