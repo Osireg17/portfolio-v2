@@ -313,7 +313,7 @@ Find-all visits more than one path, but every extra branch it explores leads tow
 ## Edge cases and pitfalls
 
 - **Ordering by the wrong end.** The tree is ordered by the low end. `max` summarises the high ends.
-- **Closed or half-open.** For half-open intervals `[a, b)`, overlap is `a < d` and `c < b`, and the pruning tests change to match.
+- **Closed or half-open.** For non-empty half-open intervals `[a, b)` and `[c, d)`, overlap is `a < d` and `c < b`, and the pruning tests change to match. Reject empty intervals when inserting, and treat an empty query as matching nothing: the test would otherwise report that `[2, 2)` overlaps `[1, 3)`.
 - **Forgetting max after a rotation.** Update the lower node first, then the new parent.
 - **Expecting find-one to return the earliest.** It returns whichever overlap it meets first.
 - **Duplicate intervals.** This version stores each distinct interval once. To allow repeats, keep a count.

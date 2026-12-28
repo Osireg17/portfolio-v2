@@ -184,6 +184,8 @@ class SkipList:
 
 **Steps per level.** Trace a search path backwards, from the target up to `head`. At each node the path either goes **up**, if the node is tall enough, or **left**. Each happens with probability one half, so on average there is about one step left for every level climbed. With about `lg n` levels, that is `O(log n)` steps in all.
 
+This assumes the maximum height is at least about `lg n`. With far more keys than that, the top level itself grows long and has to be walked. A cap of 32 is enough for about four billion keys, which is every distinct Java `int`.
+
 **Space.** A node has two pointers on average (`1 + 1/2 + 1/4 + …`), so about `2n` in total.
 
 ## Edge cases and pitfalls
