@@ -129,7 +129,7 @@ def shell_sort(a):
 
 **Selection sort** compares `(n - 1) + (n - 2) + … + 1 = n(n - 1)/2` pairs on every input.
 
-**Insertion sort** shifts once per inversion. A random array has half of all pairs inverted on average, about `n²/4`.
+**Insertion sort** shifts once per inversion. With distinct keys in uniformly random order, each pair is inverted with probability one half, so the average is `n(n - 1)/4` shifts, about `n²/4`. Equal keys are never inversions.
 
 **Shellsort** is harder to analyse. With the gaps above, the worst case grows like `n^1.5`. No formula is known for its average, although in practice it is far faster than the other two on large arrays.
 

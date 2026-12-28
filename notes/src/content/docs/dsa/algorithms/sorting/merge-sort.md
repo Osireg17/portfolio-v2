@@ -148,7 +148,7 @@ Sorting `n` elements means sorting two halves and then doing linear work to merg
 T(n) = 2 T(n/2) + O(n)
 ```
 
-The recursion is `lg n` levels deep, and the merges on any one level touch every element once. That is `n` work per level, `O(n log n)` in all. It is the second case of the [Master Theorem](/notes/dsa/foundations/master-theorem/). Sedgewick and Wayne show that the number of comparisons is between `½ n lg n` and `n lg n`.
+There are `⌈lg n⌉` levels of merging, and the merges on any one level touch every element once. That is `n` work per level, `O(n log n)` in all. It is the second case of the [Master Theorem](/notes/dsa/foundations/master-theorem/). The number of comparisons is at most `n lg n` for any `n`, and at least `½ n lg n` when `n` is a power of two (Sedgewick and Wayne, Proposition F).
 
 No sort that only compares elements can do better than `Ω(n log n)` in the worst case, so merge sort is optimal in that sense.
 
