@@ -23,7 +23,7 @@ After processing the sorted starts, the output is a set of disjoint merged inter
 ## When to use something else
 
 - **A choice among overlapping items must be optimised** (maximum weight schedule). Unweighted selection is [greedy by end time](/notes/leetcode-patterns/greedy-patterns/), and weighted selection needs [dynamic programming](/notes/leetcode-patterns/dynamic-programming-patterns/).
-- **Many point or range updates with queries in between.** Intervals sorted once go stale. Use a balanced tree, segment tree or Fenwick tree.
+- **Many point or range updates with queries in between.** Intervals sorted once go stale. Use a balanced tree, segment tree or Fenwick tree. To find which changing intervals overlap a query, see the [interval tree](/notes/dsa/data-structures/advanced/interval-trees/).
 - **You only need counts of coverage over a small integer range.** A [difference array](/notes/leetcode-patterns/prefix-sums-and-difference-arrays/) is simpler than sorting events.
 - **Overlap in a graph or 2D.** Rectangles and 2D ranges need a different sweep (by one axis, with a structure on the other).
 

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LRU cache: hash map plus doubly linked list</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var OPS = C(
+    ['Integer get(int key) {', '    Node node = nodes.get(key);                            @GET', '    if (node == null) return null;                         @MISS', '    unlink(node);                                          @UNLINK', '    addFirst(node);                                        @GFRONT', '    return node.value;                                     @RET', '}', '', 'void put(int key, int value) {', '    Node node = nodes.get(key);                            @PUT', '    if (node != null) {                                    @UPD', '        node.value = value;                                @UPD', '        unlink(node);                                      @UPD', '    } else {', '        if (nodes.size() == capacity) {                    @EVICT', '            Node oldest = tail.prev;                       @EVICT', '            unlink(oldest);                                @EVICT', '            nodes.remove(oldest.key);                      @EVICT', '        }', '        node = new Node(key, value);                       @NEW', '        nodes.put(key, node);                              @NEW', '    }', '    addFirst(node);                                        @PFRONT', '}'],
+    ['def get(self, key):', '    node = self.nodes.get(key)                             @GET', '    if node is None:                                       @MISS', '        return None                                        @MISS', '    self.unlink(node)                                      @UNLINK', '    self.add_first(node)                                   @GFRONT', '    return node.value                                      @RET', '', 'def put(self, key, value):', '    node = self.nodes.get(key)                             @PUT', '    if node is not None:                                   @UPD', '        node.value = value                                 @UPD', '        self.unlink(node)                                  @UPD', '    else:', '        if len(self.nodes) == self.capacity:               @EVICT', '            oldest = self.tail.prev                        @EVICT', '            self.unlink(oldest)                            @EVICT', '            del self.nodes[oldest.key]                     @EVICT', '        node = Node(key, value)                            @NEW', '        self.nodes[key] = node                             @NEW', '    self.add_first(node)                                   @PFRONT']);
+
+  // ---- model: order[0] is the most recently used ---------------------------------------------
+  function run(i) {
+    var order = [], out = [], F = [], cap = i.cap;
+    // held: a node that is in the map but not linked into the list, shown above slot held.at
+    function snap(lines, text, title, st, held) { F.push({ held: held ? { k: held.k, v: held.v, at: held.at } : null, lines: lines, cap: text, title: title, order: order.map(function (e) { return { k: e.k, v: e.v }; }), st: st || {}, size: cap, out: out.slice() }); }
+    function at(k) { for (var j = 0; j < order.length; j++) if (order[j].k === k) return j; return -1; }
+    function mark(k, how) { var s = {}; s[k] = how; return s; }
+    snap([], 'An empty cache with room for ' + cap + '. The left end is the most recently used.', 'capacity ' + cap);
+    i.ops.forEach(function (op) {
+      var k = op.k, j = at(k), t;
+      if (op.v === undefined) {
+        t = 'get(' + k + ')';
+        snap(['GET'], 'Look up key ' + k + ' in the map.', t, j < 0 ? {} : mark(k, 'on'));
+        if (j < 0) { out.push(null); snap(['MISS'], 'Key ' + k + ' is not there: a miss.', t); return; }
+        var e = order.splice(j, 1)[0];
+        snap(['UNLINK'], 'Found. Unlink its node: its two neighbours now point at each other. The map still points to it.', t, mark(k, 'on'), { k: e.k, v: e.v, at: j });
+        order.unshift(e); out.push(e.v);
+        snap(['GFRONT', 'RET'], 'Put it at the front, since it was just used, and return ' + e.v + '.', t, mark(k, 'found'));
+      } else {
+        t = 'put(' + k + ', ' + op.v + ')';
+        snap(['PUT'], 'Look up key ' + k + ' in the map.', t, j < 0 ? {} : mark(k, 'on'));
+        if (j >= 0) {
+          var u = order.splice(j, 1)[0]; u.v = op.v;
+          snap(['UPD'], 'It is there: change its value and unlink it. Nothing is evicted.', t, mark(k, 'on'), { k: u.k, v: u.v, at: j });
+          order.unshift(u);
+        } else {
+          if (order.length === cap) {
+            var old = order[order.length - 1];
+            snap(['EVICT'], 'The cache is full. The back node, key ' + old.k + ', has gone longest without use.', t, mark(old.k, 'bad'));
+            order.pop();
+            snap(['EVICT'], 'Unlink it and remove key ' + old.k + ' from the map.', t);
+          }
+          snap(['NEW'], 'Create a node for key ' + k + ' and record it in the map. It is not in the list yet.', t, mark(k, 'on'), { k: k, v: op.v, at: 0 });
+          order.unshift({ k: k, v: op.v });
+        }
+        snap(['PFRONT'], 'The node goes to the front.', t, mark(k, 'found'));
+      }
+    });
+    snap([], 'Done.', 'finished');
+    var last = F[F.length - 1]; last.done = true; last.result = { out: out.slice(), order: order.map(function (e) { return [e.k, e.v]; }) };
+    return F;
+  }
+
+  // ---- drawing -------------------------------------------------------------------------------
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.size, cw = 76, gap = Math.min(30, (W - 24 - (n + 2) * cw) / (n + 1)), H = 232;
+    var x0 = (W - ((n + 2) * cw + (n + 1) * gap)) / 2, ly = 134;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    D.text(svg, W - 24, 26, 'returned: ' + (f.out.length ? f.out.map(function (v) { return v === null ? 'miss' : v; }).join(', ') : '-'), 'm', 'end');
+    function X(j) { return x0 + j * (cw + gap); }
+    function box(x, y, w, text, state) {
+      var g = D.mk('g', { 'class': 'box' + (state ? ' ' + state : '') }, svg);
+      D.mk('rect', { x: x, y: y, width: w, height: 38, rx: 7 }, g);
+      D.mk('text', { x: x + w / 2, y: y + 20 }, g).textContent = text;
+    }
+    function line(x1, y1, x2, y2) { var l = D.mk('line', { x1: x1, y1: y1, x2: x2, y2: y2, 'marker-end': 'url(#ah2)' }, svg); l.style.stroke = 'var(--w-cell-line)'; l.style.strokeWidth = 2.5; }
+    var slots = f.order.slice(), held = f.held;
+    if (held) slots.splice(held.at, 0, held);
+    var m = slots.length;
+    D.text(svg, 24, 56, 'map', 'm', 'start');
+    var keys = slots.map(function (e) { return e.k; }).sort(function (a, b) { return a - b; });
+    keys.forEach(function (k, j) {
+      var mx = (W - keys.length * 56) / 2 + j * 56, pos = 0; while (slots[pos].k !== k) pos++;
+      box(mx, 44, 44, k, f.st[k]);
+      line(mx + 22, 82, X(pos + 1) + cw / 2, ly - (slots[pos] === held ? 46 : 4));
+    });
+    box(X(0), ly, cw, 'head', 'dim');
+    slots.forEach(function (e, j) { box(X(j + 1), e === held ? ly - 42 : ly, cw, e.k + ' : ' + e.v, f.st[e.k]); });
+    box(X(m + 1), ly, cw, 'tail', 'dim');
+    var linked = [0];                                     // slot numbers joined by the list: head, nodes, tail
+    for (var q = 0; q < m; q++) if (slots[q] !== held) linked.push(q + 1);
+    linked.push(m + 1);
+    for (var j = 0; j + 1 < linked.length; j++) { var a = linked[j], b = linked[j + 1]; line(X(a) + cw, ly + 13, X(b) - 3, ly + 13); line(X(b), ly + 27, X(a) + cw + 3, ly + 27); }
+    var inList = linked.slice(1, -1);
+    if (inList.length) D.text(svg, X(inList[0]) + cw / 2, ly + 62, 'newest', 'm', 'middle');
+    if (inList.length > 1) D.text(svg, X(inList[inList.length - 1]) + cw / 2, ly + 62, 'oldest', 'm', 'middle');
+  }
+
+  // ---- input ---------------------------------------------------------------------------------
+  var ERR = 'Capacity 1 to 5, and 1 to 12 operations: p1=5 puts value 5 under key 1, g1 gets key 1. Keys and values 0 to 99.';
+  function parse(v) {
+    var cap = int(v.cap, 1, 5), t = String(v.ops).trim().split(/[\s,]+/).filter(Boolean), ops = [];
+    if (cap === null || !t.length || t.length > 12) return { ok: false, error: ERR };
+    for (var i = 0; i < t.length; i++) {
+      var p = /^p(\d{1,2})=(\d{1,2})$/i.exec(t[i]), g = /^g(\d{1,2})$/i.exec(t[i]);
+      if (p) ops.push({ k: +p[1], v: +p[2] }); else if (g) ops.push({ k: +g[1] }); else return { ok: false, error: ERR };
+    }
+    return { ok: true, input: { cap: cap, ops: ops } };
+  }
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('ops', 'get and put', OPS, run, input([['cap', 'Capacity', '3.5em'], ['ops', 'Operations', '24em']], [
+        { label: 'A read saves a key', values: { cap: '2', ops: 'p1=1 p2=2 g1 p3=3 g2 g3' } },
+        { label: 'Updating a key', values: { cap: '3', ops: 'p1=1 p2=2 p3=3 p1=9 p4=4 g2 g1' } },
+        { label: 'Cycling one too many', values: { cap: '3', ops: 'p1=1 p2=2 p3=3 p4=4 g1 p1=1 g2' } }], parse), 'The map finds a node, the list orders the nodes by last use.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'A hash map pointing into a doubly linked list ordered by recency'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { ops: run }, code: { ops: OPS } };
+})();
+</script>
+</body>
+</html>

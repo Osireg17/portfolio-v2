@@ -96,11 +96,13 @@ Each page covers the representation, the invariants, how each operation works, t
 | [Segment Trees](/notes/dsa/data-structures/advanced/segment-trees/) | Range sum and minimum on changing data, point updates, lazy range updates |
 | [Fenwick Trees](/notes/dsa/data-structures/advanced/fenwick-trees/) | Prefix sums with updates in one array, lowbit, linear-time construction |
 | [Sparse Tables](/notes/dsa/data-structures/advanced/sparse-tables/) | O(1) range minimum on fixed data, overlapping blocks, idempotent operations |
+| [Skip Lists](/notes/dsa/data-structures/advanced/skip-lists/) | A sorted list with express lanes, coin-flip heights, expected O(log n) |
+| [Interval Trees](/notes/dsa/data-structures/advanced/interval-trees/) | Overlap queries on changing intervals, augmenting a balanced tree with the largest end |
+| [LRU Cache](/notes/dsa/data-structures/advanced/lru-cache/) | A hash map plus a doubly linked list for O(1) get, put and eviction |
 
 ## Still to come
 
 | Part | Covers |
 |------|--------|
-| Data structures, continued | Advanced structures: skip list, interval tree, LRU cache |
 | Algorithms | Searching, sorting, paradigms, graph, string, mathematical and complexity |
 | Quick reference | Complexity cheat sheets and templates |

@@ -244,7 +244,7 @@ Notice that `addFirst` is `linkBefore(head, x)`. When the list is empty `head` i
 | Memory per element | one link | two links | one slot | one slot |
 | Cache locality | poor | poor | excellent | excellent |
 
-Choose it when you need to remove arbitrary nodes you already hold (the LRU cache pairs a hash map with a doubly linked list so that "move this entry to the front" is `O(1)`), when you move both ways through the data, or when you need a deque and want a guaranteed `O(1)` with no amortisation. For most plain queue and deque work in Java, `ArrayDeque` is faster. Java's own `LinkedList` is a doubly linked list.
+Choose it when you need to remove arbitrary nodes you already hold (the [LRU cache](/notes/dsa/data-structures/advanced/lru-cache/) pairs a hash map with a doubly linked list so that "move this entry to the front" is `O(1)`), when you move both ways through the data, or when you need a deque and want a guaranteed `O(1)` with no amortisation. For most plain queue and deque work in Java, `ArrayDeque` is faster. Java's own `LinkedList` is a doubly linked list.
 
 CLRS's exercise 10.2-6 shows that a doubly linked list can even be stored with a single reference per node by saving `next XOR prev` instead of both (p. 264). It is a good puzzle about information, but it needs raw pointer arithmetic and does not survive a garbage collector that moves objects, so it is not something you would write in Java or Python.
 

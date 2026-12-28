@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skip list: search, insert and delete</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var PRE_J = ['Node[] before = new Node[MAX_LEVEL];', 'Node x = head;', 'for (int i = level - 1; i >= 0; i--) {                     @DOWN', '    while (x.next[i] != null && x.next[i].key < key)       @RIGHT', '        x = x.next[i];                                     @RIGHT', '    before[i] = x;                                         @DOWN', '}'];
+  var PRE_P = ['before = [self.head] * self.MAX_LEVEL', 'x = self.head', 'for i in range(self.level - 1, -1, -1):                    @DOWN', '    while x.next[i] is not None and x.next[i].key < key:   @RIGHT', '        x = x.next[i]                                      @RIGHT', '    before[i] = x                                          @DOWN'];
+  var SEARCH = C(PRE_J.concat(['Node found = before[0].next[0];', 'return found != null && found.key == key;                  @END']), PRE_P.concat(['found = before[0].next[0]', 'return found is not None and found.key == key              @END']));
+  var INSERT = C(PRE_J.concat(['Node found = before[0].next[0];', 'if (found != null && found.key == key) return false;       @DUP', 'int height = coinFlips();                                  @HEIGHT', 'while (level < height) before[level++] = head;             @NEWTOP', 'Node node = new Node(key, height);                         @HEIGHT', 'for (int i = 0; i < height; i++) {                         @LINK', '    node.next[i] = before[i].next[i];                      @LINK', '    before[i].next[i] = node;                              @LINK', '}']), PRE_P.concat(['found = before[0].next[0]', 'if found is not None and found.key == key:                 @DUP', '    return False                                           @DUP', 'height = coin_flips()                                      @HEIGHT', 'self.level = max(self.level, height)                       @NEWTOP', 'node = Node(key, height)                                   @HEIGHT', 'for i in range(height):                                    @LINK', '    node.next[i] = before[i].next[i]                       @LINK', '    before[i].next[i] = node                               @LINK']));
+  var DELETE = C(PRE_J.concat(['Node found = before[0].next[0];', 'if (found == null || found.key != key) return false;       @END', 'for (int i = 0; i < found.next.length; i++)                @UNLINK', '    before[i].next[i] = found.next[i];                     @UNLINK', 'while (level > 1 && head.next[level - 1] == null) level--; @LOWER']), PRE_P.concat(['found = before[0].next[0]', 'if found is None or found.key != key:                      @END', '    return False                                           @END', 'for i in range(len(found.next)):                           @UNLINK', '    before[i].next[i] = found.next[i]                      @UNLINK', 'while self.level > 1 and self.head.next[self.level - 1] is None:  @LOWER', '    self.level -= 1                                        @LOWER']));
+
+  // ---- model: nodes [{k, h}] sorted by key; level i links the nodes with h > i ----------------
+  function run(i, op) {
+    var nodes = i.keys.map(function (k, j) { return { k: k, h: i.heights[j] }; }).sort(function (a, b) { return a.k - b.k; });
+    var F = [], key = i.key, title = op + '(' + key + ')';
+    var level = Math.max.apply(null, [1].concat(nodes.map(function (n) { return n.h; })));
+    function snap(lines, cap, st, at, lv) {
+      F.push({ lines: lines, cap: cap, title: title, nodes: nodes.map(function (n) { return { k: n.k, h: n.h, linked: n.linked }; }), st: st || {}, at: at, lv: lv, level: level });
+    }
+    var x = -1, before = [], lv;                                   // -1 is head
+    function name(j) { return j < 0 ? 'head' : String(nodes[j].k); }
+    function nextAt(j, l) { for (var m = j + 1; m < nodes.length; m++) if (nodes[m].h > l) return m; return -1; }
+    function cell(j, l) { return (j < 0 ? 'h' : nodes[j].k) + ':' + l; }
+    snap([], 'Start at head, on the highest level in use.', {}, -1, level - 1);
+    for (lv = level - 1; lv >= 0; lv--) {
+      for (var y = nextAt(x, lv); y >= 0 && nodes[y].k < key; y = nextAt(x, lv)) {
+        x = y; var s = {}; s[cell(x, lv)] = 'on';
+        snap(['RIGHT'], 'Level ' + lv + ': ' + nodes[x].k + ' is smaller than ' + key + ', so move right.', s, x, lv);
+      }
+      before[lv] = x; var t = {}; t[cell(x, lv)] = 'found'; var y2 = nextAt(x, lv);
+      snap(['DOWN'], 'Level ' + lv + ': the next is ' + (y2 < 0 ? 'the end of the list' : nodes[y2].k + ', not smaller than ' + key) + '. Remember ' + name(x) + (lv ? ' and drop down.' : '.'), t, x, lv);
+    }
+    var f = nextAt(before[0], 0), found = f >= 0 && nodes[f].k === key;
+    function done(result, lines, cap, st) { snap(lines, cap, st, null, null); var last = F[F.length - 1]; last.done = true; last.result = result; last.keys = nodes.map(function (n) { return n.k; }); return F; }
+    function mark(j, how) { var s = {}; for (var l = 0; l < nodes[j].h; l++) s[cell(j, l)] = how; return s; }
+    if (op === 'contains') return done(found, ['END'], found ? 'The node after ' + name(before[0]) + ' is ' + key + ': found.' : 'The node after ' + name(before[0]) + ' is not ' + key + ': it is absent.', found ? mark(f, 'found') : {});
+    if (op === 'add') {
+      if (found) return done(false, ['DUP'], key + ' is already there, so nothing changes.', mark(f, 'found'));
+      var h = i.h, p = 0; while (p < nodes.length && nodes[p].k < key) p++;
+      // positions remembered above shift by one once the new node is put in
+      var keyOf = before.map(name);
+      nodes.splice(p, 0, { k: key, h: h, linked: 0 });
+      level = Math.max(level, h);
+      snap(h > keyOf.length ? ['HEIGHT', 'NEWTOP'] : ['HEIGHT'], 'The coin flips give height ' + h + '.' + (h > keyOf.length ? ' On the new levels, the node before it is head.' : ''), mark(p, 'on'), null, null);
+      for (var l = 0; l < h; l++) {
+        nodes[p].linked = l + 1;
+        var s2 = {}; s2[cell(p, l)] = 'found';
+        snap(['LINK'], 'Level ' + l + ': splice ' + key + ' in after ' + (keyOf[l] === undefined ? 'head' : keyOf[l]) + '.', s2, null, l);
+      }
+      delete nodes[p].linked;
+      return done(true, [], key + ' is now in the list, on ' + h + (h === 1 ? ' level.' : ' levels.'), mark(p, 'found'));
+    }
+    if (!found) return done(false, ['END'], key + ' is not in the list, so nothing changes.', {});
+    var hh = nodes[f].h;
+    for (var u = 0; u < hh; u++) {
+      nodes[f].linked = -(u + 1);
+      var s3 = {}; s3[cell(f, u)] = 'bad';
+      snap(['UNLINK'], 'Level ' + u + ': point ' + name(before[u]) + ' past ' + key + '.', s3, null, u);
+    }
+    nodes.splice(f, 1);
+    var was = level;
+    while (level > 1 && !nodes.some(function (n) { return n.h >= level; })) level--;
+    if (level < was) snap(['LOWER'], 'Nothing is left on the top ' + (was - level === 1 ? 'level' : was - level + ' levels') + ', so lower level to ' + level + ', the number of levels still in use.', {}, null, null);
+    return done(true, [], key + ' has been removed from every level it was on.', {});
+  }
+  function search(i) { return run(i, 'contains'); }
+  function insert(i) { return run(i, 'add'); }
+  function remove(i) { return run(i, 'remove'); }
+
+  // ---- drawing -------------------------------------------------------------------------------
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.nodes.length, cw = 46, gap = Math.min(20, (W - 24 - (n + 2) * cw) / (n + 1)), rh = 50;
+    var rows = Math.max(f.level, 1), H = 52 + rows * rh + 24;
+    var x0 = (W - ((n + 2) * cw + (n + 1) * gap)) / 2;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    function X(j) { return x0 + (j + 1) * (cw + gap); }
+    // linked > 0: a new node spliced into that many levels; linked < 0: unlinked from that many
+    function onLevel(m, l) { var v = f.nodes[m]; return v.h > l && !(v.linked > 0 && l >= v.linked) && !(v.linked === 0) && !(v.linked < 0 && l < -v.linked); }
+    function box(x, y, text, state) {
+      var g = D.mk('g', { 'class': 'box' + (state ? ' ' + state : '') }, svg);
+      D.mk('rect', { x: x, y: y, width: cw, height: 34, rx: 6 }, g);
+      D.mk('text', { x: x + cw / 2, y: y + 18 }, g).textContent = text;
+    }
+    for (var l = 0; l < rows; l++) {
+      var y = 52 + (rows - 1 - l) * rh, prev = -1;
+      box(X(-1), y, 'head', f.st['h:' + l]);
+      for (var m = 0; m <= n; m++) {
+        if (m < n && f.nodes[m].h > l) box(X(m), y, f.nodes[m].k, f.st[f.nodes[m].k + ':' + l]);
+        if (m === n || onLevel(m, l)) {
+          var ln = D.mk('line', { x1: X(prev) + cw, y1: y + 17, x2: X(m) - 4, y2: y + 17, 'marker-end': 'url(#ah2)' }, svg);
+          ln.style.stroke = 'var(--w-cell-line)'; ln.style.strokeWidth = 2.5;
+          // arrows that pass a box go above it
+          if (f.nodes.slice(prev + 1, m).some(function (v) { return v.h > l; })) { ln.style.display = 'none'; var pa = D.mk('path', { d: 'M' + (X(prev) + cw) + ',' + (y + 4) + ' C' + (X(prev) + cw + 26) + ',' + (y - 14) + ' ' + (X(m) - 26) + ',' + (y - 14) + ' ' + (X(m) - 3) + ',' + (y + 4), fill: 'none', 'marker-end': 'url(#ah2)' }, svg); pa.style.stroke = 'var(--w-cell-line)'; pa.style.strokeWidth = 2.5; }
+          prev = m;
+        }
+      }
+      box(X(n), y, 'nil', 'dim');
+      D.text(svg, X(-1) - 6, y + 22, l, 'm', 'end');
+    }
+  }
+
+  // ---- input ---------------------------------------------------------------------------------
+  var ERR = 'Enter 1 to 9 different numbers from -99 to 99, one height from 1 to 4 for each, and a key.';
+  function base(v) {
+    var keys = nums(v.keys, 1, 9), hs = nums(v.heights, 1, 9), key = int(v.key, -99, 99);
+    if (!keys || !hs || key === null || keys.length !== hs.length || new Set(keys).size !== keys.length) return null;
+    return hs.every(function (h) { return h >= 1 && h <= 4; }) ? { keys: keys, heights: hs, key: key } : null;
+  }
+  function plain(v) { var b = base(v); return b ? { ok: true, input: b } : { ok: false, error: ERR }; }
+  function withH(v) { var b = base(v), h = int(v.h, 1, 4); if (!b || h === null) return { ok: false, error: ERR }; b.h = h; return { ok: true, input: b }; }
+  var K = '3 6 7 9 12 17 19', HS = '1 2 1 3 1 2 1';
+  var FIELDS = [['keys', 'Keys', '14em'], ['heights', 'Heights', '10em'], ['key', 'Key', '3.5em']];
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('search', 'search', SEARCH, search, input(FIELDS, [
+        { label: 'Find 12', values: { keys: K, heights: HS, key: '12' } },
+        { label: 'Absent key', values: { keys: K, heights: HS, key: '8' } },
+        { label: 'No tall nodes', values: { keys: K, heights: '1 1 1 1 1 1 1', key: '19' } }], plain), 'Right while the next key is smaller, otherwise down.'),
+      mode('insert', 'insert', INSERT, insert, input(FIELDS.concat([['h', 'New height', '3.5em']]), [
+        { label: 'Insert 14', values: { keys: K, heights: HS, key: '14', h: '2' } },
+        { label: 'A new top level', values: { keys: K, heights: HS, key: '8', h: '4' } }], withH), 'Only the remembered node on each level changes.'),
+      mode('delete', 'delete', DELETE, remove, input(FIELDS, [
+        { label: 'Delete a tall node', values: { keys: K, heights: HS, key: '9' } },
+        { label: 'Delete 7', values: { keys: K, heights: HS, key: '7' } }], plain), 'The node is unlinked from every level it is on.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'A skip list, one row per level'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { search: search, insert: insert, delete: remove }, code: { search: SEARCH, insert: INSERT, delete: DELETE } };
+})();
+</script>
+</body>
+</html>
