@@ -12,12 +12,12 @@ Before any graph algorithm can run, the graph has to live somewhere in memory. T
 Words used below. `V` is the number of vertices and `E` the number of edges. The **degree** of a vertex is the number of edges at it. A graph is **sparse** when `E` is closer to `V` than to `V²`, and **dense** when it is close to `V²`. Most graphs in practice are sparse.
 
 :::note[The invariant]
-Whatever the layout, it must answer one question exactly: **which vertices can I reach from `u` in one step?** In an undirected graph an edge `{a, b}` works both ways, so it has to be recorded in both directions: `b` appears under `a` and `a` appears under `b`. A graph that stores an undirected edge only once looks right until a traversal starts from the wrong end.
+Whatever the layout, it must answer one question exactly: **which vertices can I reach from `u` in one step?** In an undirected graph an edge `{a, b}` works both ways. An adjacency list records both directions, and an adjacency matrix mirrors the entry. An edge list can store the pair once, as long as a neighbour scan checks both endpoints.
 :::
 
 ## At a glance
 
-`d(u)` is the degree of vertex `u`.
+`d(u)` is the degree of vertex `u` in an undirected graph, and its out-degree (the number of outgoing edges) in a directed one. The `degree` methods below use the same convention.
 
 | Operation | Edge list | Adjacency matrix | Adjacency list |
 |-----------|-----------|------------------|----------------|
@@ -304,7 +304,7 @@ Sedgewick and Wayne rule the matrix out for the large sparse graphs they study, 
 - **Python's `[[]] * n`.** It copies a reference, so every row is the same list. Use `[[] for _ in range(n)]`.
 - **Non-numeric labels.** Map names to `0 … n - 1` with a hash map once, and keep a reverse array to turn answers back into names.
 - **Changing a row while reading it.** Calling `removeEdge` inside a loop over `neighbours` throws `ConcurrentModificationException` in Java and skips entries in Python.
-- **Removing a vertex.** Neither layout supports it cheaply. Shifting the numbering is `O(V + E)`, so mark the vertex as deleted and skip it instead.
+- **Removing a vertex.** Neither layout supports it cheaply. Removing it and renumbering the rest takes `O(V + E)` for an adjacency list and `O(V²)` for a matrix, so mark the vertex as deleted and skip it instead.
 
 ## Which layout to pick
 

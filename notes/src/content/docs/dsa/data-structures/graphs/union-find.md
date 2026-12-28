@@ -15,7 +15,7 @@ Groups only ever merge. They never split, and elements are never removed. That o
 The classic use is the **dynamic connectivity** problem: edges arrive one at a time, and between arrivals you ask "are these two vertices connected yet?" Re-running a [graph traversal](/notes/leetcode-patterns/graph-bfs-and-dfs/) after every edge costs `O(V + E)` each time. Union-find answers in close to constant time.
 
 :::note[The invariant]
-Every group is a tree in which each element stores a pointer to its **parent**. The **root** points to itself, and it is the name of the group. Two elements are in the same group **if and only if `find` returns the same root for both**. A union changes exactly one pointer: one root now points at the other.
+Every group is a tree in which each element stores a pointer to its **parent**. The **root** points to itself, and it is the name of the group. Two elements are in the same group **if and only if `find` returns the same root for both**. To merge two different groups, `union` links one root to the other. Its calls to `find` may also shorten paths, without changing which group anything is in.
 :::
 
 ## At a glance
@@ -233,11 +233,11 @@ That last number, `A_4(1)`, is larger than the estimated count of atoms in the o
 
 ## Edge cases and pitfalls
 
-- **Union of the same group.** It does nothing and returns `false`. That return value is how you detect that an edge closes a cycle, which is the core of Kruskal's algorithm.
+- **Union of the same group.** No merge happens and it returns `false`, although its `find` calls may still shorten paths. That return value is how you detect that an edge closes a cycle, which is the core of Kruskal's algorithm.
 - **No splitting or deleting.** If the problem needs a group to break apart, plain union-find is the wrong tool. Reversing time helps only when every update is a deletion.
 - **`size` is valid only at roots.** Reading `size[p]` for a non-root gives a stale number. Go through `find` first, as `sizeOf` does.
 - **Counting groups.** Decrement the counter only when a union actually merges two groups.
-- **One-based input.** Many problems number elements from 1. Allocate `n + 1` slots or subtract one.
+- **One-based input.** Many problems number elements from 1. Subtract one from each label. If you allocate `n + 1` slots instead, subtract one from `count()` for the unused element at index `0`.
 - **Unweighted unions.** Skipping the size comparison is the most common shortcut and it is what causes the chain.
 - **Recursive `find` in Python.** A deep tree can reach the recursion limit. Write it iteratively.
 
@@ -266,7 +266,7 @@ A longer progression is on the [Union-Find](/notes/leetcode-patterns/union-find/
 ## Key takeaways
 
 - Each group is a tree of parent pointers, and the root names the group.
-- Quick-find makes `find` instant but `union` linear. Quick-union does the reverse, and can build chains.
+- Quick-find makes `find` constant-time but `union` linear. Quick-union links two roots in constant time once they are known, but a chain makes both `find` and `union` linear in the worst case.
 - Hanging the smaller tree under the larger keeps every tree at most `lg n` tall.
 - Path compression flattens the path each `find` walks, at no extra asymptotic cost.
 - Both together give `O(α(n))` per operation, which is at most 4 for any realistic input. It is almost, but not exactly, constant.
