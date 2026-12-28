@@ -12,7 +12,7 @@ sidebar:
 
 Groups only ever merge. They never split, and elements are never removed. That one-way restriction is what makes the structure so cheap.
 
-The classic use is the **dynamic connectivity** problem: edges arrive one at a time, and between arrivals you ask "are these two vertices connected yet?" Re-running a [graph traversal](/notes/leetcode-patterns/graph-bfs-and-dfs/) after every edge costs `O(V + E)` each time. Union-find answers in close to constant time.
+The classic use is **incremental connectivity in an undirected graph**: edges arrive one at a time, and between arrivals you ask "are these two vertices connected yet?" Re-running a [graph traversal](/notes/leetcode-patterns/graph-bfs-and-dfs/) for each query costs `O(V + E)` in the worst case. Union-find answers in close to constant amortised time. It does not answer reachability in a directed graph: after the single edge `0 → 1` it would report `0` and `1` as connected, although `1` cannot reach `0`.
 
 :::note[The invariant]
 Every group is a tree in which each element stores a pointer to its **parent**. The **root** points to itself, and it is the name of the group. Two elements are in the same group **if and only if `find` returns the same root for both**. To merge two different groups, `union` links one root to the other. Its calls to `find` may also shorten paths, without changing which group anything is in.
@@ -245,7 +245,8 @@ That last number, `A_4(1)`, is larger than the estimated count of atoms in the o
 
 | Need | Choice |
 |------|--------|
-| Edges arrive over time, repeated "are they connected" queries | Union-find |
+| Undirected edges arrive over time, repeated "are they connected" queries | Union-find |
+| Reachability in a directed graph | [BFS or DFS](/notes/leetcode-patterns/graph-bfs-and-dfs/), or [strongly connected components](/notes/leetcode-patterns/strongly-connected-components/) for mutual reachability |
 | One static graph and a single connectivity question | [BFS or DFS](/notes/leetcode-patterns/graph-bfs-and-dfs/) |
 | The path itself, or shortest distances | A traversal or [shortest-path algorithm](/notes/leetcode-patterns/graph-shortest-paths/) |
 | Edges are removed as well as added | Deletions only: offline reversal. Mixed: rollback union-find or a dynamic connectivity structure |

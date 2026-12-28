@@ -22,7 +22,7 @@ Whatever the layout, it must answer one question exactly: **which vertices can I
 | Operation | Edge list | Adjacency matrix | Adjacency list |
 |-----------|-----------|------------------|----------------|
 | Space | `O(E)` | `O(V²)` | `O(V + E)` |
-| Add an edge | `O(1)` | `O(1)` | `O(1)` |
+| Add an edge | `O(1)` amortised | `O(1)` | `O(1)` amortised |
 | Is there an edge `u → v`? | `O(E)` | `O(1)` | `O(d(u))` |
 | List the neighbours of `u` | `O(E)` | `O(V)` | `O(d(u))` |
 | Remove an edge (one copy) | `O(E)` | `O(1)` | `O(d(u))`, plus `O(d(v))` if undirected |
@@ -78,7 +78,7 @@ For a weighted graph, the list stores `(neighbour, weight)` pairs and the matrix
 
 ## How the operations work
 
-**Add an edge** is constant time in all three layouts. The list appends to a row (twice if the graph is undirected), the matrix sets a cell (two cells if undirected), and the edge list appends a pair.
+**Add an edge** is constant time in all three layouts, amortised for the two lists because an append sometimes has to grow the array and copy it. The list appends to a row (twice if the graph is undirected), the matrix sets a cell (two cells if undirected), and the edge list appends a pair.
 
 **Edge lookup** is where they differ most. The matrix reads one cell. The list scans one row, so its cost is the degree of `u`, which is small in a sparse graph. The edge list scans everything.
 
@@ -110,7 +110,7 @@ final class Graph {
     int vertices() { return adj.size(); }
     int edges()    { return edges; }
 
-    // O(1). Does not check for an existing edge, so parallel edges are allowed.
+    // O(1) amortised. Does not check for an existing edge, so parallel edges are allowed.
     void addEdge(int u, int v, int w) {
         adj.get(u).add(new Edge(v, w));
         if (!directed) adj.get(v).add(new Edge(u, w));
@@ -153,7 +153,7 @@ class Graph:
     def vertices(self):
         return len(self.adj)
 
-    def add_edge(self, u, v, w=1):                      # O(1); parallel edges are allowed
+    def add_edge(self, u, v, w=1):                      # O(1) amortised; parallel edges are allowed
         self.adj[u].append((v, w))
         if not self.directed:
             self.adj[v].append((u, w))
@@ -303,7 +303,7 @@ Sedgewick and Wayne rule the matrix out for the large sparse graphs they study, 
 - **Using `0` as "no edge".** In a weighted matrix, zero may be a real weight. Use a sentinel that cannot be one.
 - **Python's `[[]] * n`.** It copies a reference, so every row is the same list. Use `[[] for _ in range(n)]`.
 - **Non-numeric labels.** Map names to `0 … n - 1` with a hash map once, and keep a reverse array to turn answers back into names.
-- **Changing a row while reading it.** Calling `removeEdge` inside a loop over `neighbours` throws `ConcurrentModificationException` in Java and skips entries in Python.
+- **Changing a row while reading it.** The adjacency list's `neighbours` returns the live row, so calling `removeEdge` while looping over it can throw `ConcurrentModificationException` in Java or skip entries in Python. Loop over a copy instead. The matrix version already returns a fresh list.
 - **Removing a vertex.** Neither layout supports it cheaply. Removing it and renumbering the rest takes `O(V + E)` for an adjacency list and `O(V²)` for a matrix, so mark the vertex as deleted and skip it instead.
 
 ## Which layout to pick
