@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binary search, upper bound and exponential search</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var FIND = C(
+    ['static int binarySearch(int[] a, int x) {', '    int lo = 0, hi = a.length;                             @START', '    while (lo < hi) {', '        int mid = lo + (hi - lo) / 2;                      @MID', '        if (a[mid] < x) lo = mid + 1;                      @RIGHT', '        else hi = mid;                                     @LEFT', '    }', '    return lo < a.length && a[lo] == x ? lo : -1;          @END', '}'],
+    ['def binary_search(a, x):', '    lo, hi = 0, len(a)                                     @START', '    while lo < hi:', '        mid = (lo + hi) // 2                               @MID', '        if a[mid] < x:                                     @RIGHT', '            lo = mid + 1                                   @RIGHT', '        else:                                              @LEFT', '            hi = mid                                       @LEFT', '    return lo if lo < len(a) and a[lo] == x else -1        @END']);
+  var UPPER = C(
+    ['static int upperBound(int[] a, int x) {', '    int lo = 0, hi = a.length;                             @START', '    while (lo < hi) {', '        int mid = lo + (hi - lo) / 2;                      @MID', '        if (a[mid] <= x) lo = mid + 1;                     @RIGHT', '        else hi = mid;                                     @LEFT', '    }', '    return lo;                                             @END', '}'],
+    ['def upper_bound(a, x):', '    lo, hi = 0, len(a)                                     @START', '    while lo < hi:', '        mid = (lo + hi) // 2                               @MID', '        if a[mid] <= x:                                    @RIGHT', '            lo = mid + 1                                   @RIGHT', '        else:                                              @LEFT', '            hi = mid                                       @LEFT', '    return lo                                              @END']);
+  var EXP = C(
+    ['static int exponentialSearch(int[] a, int x) {', '    if (a.length == 0 || a[0] >= x) return 0;              @FIRST', '    int bound = 1;                                         @BOUND', '    while (bound < a.length && a[bound] < x)               @PROBE', '        bound = bound > a.length / 2 ? a.length : bound * 2 + 1;  @PROBE', '    int lo = bound / 2 + 1, hi = Math.min(bound, a.length);     @START', '    while (lo < hi) {', '        int mid = lo + (hi - lo) / 2;                      @MID', '        if (a[mid] < x) lo = mid + 1;                      @RIGHT', '        else hi = mid;                                     @LEFT', '    }', '    return lo;                                             @END', '}'],
+    ['def exponential_search(a, x):', '    if not a or a[0] >= x:                                 @FIRST', '        return 0                                           @FIRST', '    bound = 1                                              @BOUND', '    while bound < len(a) and a[bound] < x:                 @PROBE', '        bound = bound * 2 + 1                              @PROBE', '    lo, hi = bound // 2 + 1, min(bound, len(a))            @START', '    while lo < hi:', '        mid = (lo + hi) // 2                               @MID', '        if a[mid] < x:                                     @RIGHT', '            lo = mid + 1                                   @RIGHT', '        else:                                              @LEFT', '            hi = mid                                       @LEFT', '    return lo                                              @END']);
+
+  function run(i, kind) {
+    var a = i.a, x = i.x, n = a.length, F = [], lo = null, hi = null;
+    var title = { find: 'binarySearch', upper: 'upperBound', exp: 'exponentialSearch' }[kind] + '(' + x + ')';
+    function snap(lines, cap, o) { o = o || {}; F.push({ lines: lines, cap: cap, title: title, a: a, x: x, lo: lo, hi: hi, mid: o.mid, probe: o.probe, hit: o.hit }); }
+    function done(r, cap) { snap(['END'], cap, { hit: r >= 0 && r < n ? r : undefined }); var f = F[F.length - 1]; f.done = true; f.result = r; return F; }
+    function narrow() {
+      while (lo < hi) {
+        var mid = lo + ((hi - lo) >> 1);
+        snap(['MID'], 'The middle of positions ' + lo + '..' + (hi - 1) + ' is ' + mid + ', holding ' + a[mid] + '.', { mid: mid });
+        if (kind === 'upper' ? a[mid] <= x : a[mid] < x) { lo = mid + 1; snap(['RIGHT'], a[mid] + (kind === 'upper' ? ' ≤ ' : ' < ') + x + ': everything up to position ' + mid + ' is ruled out. Set lo = ' + lo + '.'); }
+        else { hi = mid; snap(['LEFT'], a[mid] + (kind === 'upper' ? ' > ' : ' ≥ ') + x + ': the answer is at ' + mid + ' or before it. Set hi = ' + hi + '.'); }
+      }
+    }
+    if (kind === 'exp') {
+      if (n === 0 || a[0] >= x) { snap(['FIRST'], 'The first element is already at least ' + x + ': the answer is 0.', { probe: 0 }); var f0 = F[0]; f0.done = true; f0.result = 0; return F; }
+      snap(['FIRST'], 'a[0] = ' + a[0] + ' is smaller than ' + x + '.', { probe: 0 });
+      var bound = 1; snap(['BOUND'], 'Test positions further and further away, starting at 1.', { probe: 1 < n ? 1 : undefined });
+      while (bound < n && a[bound] < x) { var was = bound; bound = bound > Math.floor(n / 2) ? n : bound * 2 + 1; snap(['PROBE'], 'a[' + was + '] = ' + a[was] + ' is still too small. Jump to ' + bound + (bound >= n ? ', past the end.' : '.'), { probe: bound < n ? bound : undefined }); }
+      lo = (bound >> 1) + 1; hi = Math.min(bound, n);
+      snap(['START'], 'The answer is between ' + lo + ' and ' + hi + '. Binary search only that gap.');
+      narrow();
+      return done(lo, 'lo = hi = ' + lo + (lo < n ? ': the first value at least ' + x + ' is there.' : ': every value is smaller than ' + x + '.'));
+    }
+    lo = 0; hi = n;
+    snap(['START'], 'The range [lo, hi) starts as the whole array. hi is one past the end.');
+    narrow();
+    if (kind === 'upper') return done(lo, 'lo = hi = ' + lo + (lo < n ? ': the first value greater than ' + x + ' is there.' : ': no value is greater than ' + x + '.'));
+    var r = lo < n && a[lo] === x ? lo : -1;
+    return done(r, r >= 0 ? 'lo = hi = ' + lo + ' and a[' + lo + '] = ' + x + ': found its first copy.' : 'lo = hi = ' + lo + (lo < n ? ', which holds ' + a[lo] + ', not ' + x : ', past the end') + ': return -1.');
+  }
+
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.a.length, cw = 46, gap = 6, y = 66, H = 196;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    var row = D.row(svg, { vals: f.a.concat(['end']), y: y, cw: cw, gap: gap, h: 40, W: W });
+    row.cell(n).rect.style.strokeDasharray = '5 4';
+    for (var j = 0; j <= n; j++) {
+      D.text(svg, row.cx(j), y - 8, j, 'm', 'middle');
+      if (f.hit === j) row.set(j, 'found');
+      else if (f.mid === j || f.probe === j) row.set(j, 'on');
+      else if (f.lo !== null && (j < f.lo || j > f.hi)) row.set(j, 'dim');
+    }
+    var at = {};
+    function mark(p, name) { if (p === null || p === undefined) return; (at[p] = at[p] || []).push(name); }
+    mark(f.lo, 'lo'); mark(f.mid, 'mid'); mark(f.hi, 'hi');
+    Object.keys(at).forEach(function (p) {
+      at[p].forEach(function (name, k) { D.text(svg, row.cx(+p), y + 64 + k * 22, name, 'm', 'middle'); });
+    });
+  }
+
+  var ERR = 'Enter 1 to 12 whole numbers from -99 to 99 in ascending order, and a target in the same range.';
+  function parse(v) {
+    var a = nums(v.a, 1, 12), x = int(v.x, -99, 99);
+    if (!a || x === null || a.some(function (e, k) { return k && e < a[k - 1]; })) return { ok: false, error: ERR };
+    return { ok: true, input: { a: a, x: x } };
+  }
+  var FIELDS = [['a', 'Sorted array', '20em'], ['x', 'Target', '3.5em']], A = '1 3 3 3 6 8 9 12 15 20';
+  function find(i) { return run(i, 'find'); }
+  function upper(i) { return run(i, 'upper'); }
+  function exp(i) { return run(i, 'exp'); }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('find', 'binary search', FIND, find, input(FIELDS, [
+        { label: 'First of three copies', values: { a: A, x: '3' } },
+        { label: 'Not present', values: { a: A, x: '7' } },
+        { label: 'Past the end', values: { a: A, x: '50' } }], parse), 'Each step halves the range: O(log n).'),
+      mode('upper', 'upper bound', UPPER, upper, input(FIELDS, [
+        { label: 'After the copies', values: { a: A, x: '3' } },
+        { label: 'Between values', values: { a: A, x: '10' } }], parse), 'The only change from lower bound is <= in place of <.'),
+      mode('exp', 'exponential', EXP, exp, input(FIELDS, [
+        { label: 'Near the front', values: { a: A, x: '6' } },
+        { label: 'Near the end', values: { a: A, x: '15' } },
+        { label: 'Past the end', values: { a: A, x: '50' } }], parse), 'Doubling finds the gap, so the cost depends on where the answer is.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'A sorted array with the search range marked'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { find: find, upper: upper, exp: exp }, code: { find: FIND, upper: UPPER, exp: EXP } };
+})();
+</script>
+</body>
+</html>

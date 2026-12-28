@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quickselect with three-way partitioning</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var QS = C(
+    ['static int quickSelect(int[] a, int k) {', '    int lo = 0, hi = a.length - 1;                         @START', '    while (true) {', '        int pivot = a[lo + random.nextInt(hi - lo + 1)];   @PIVOT', '        int lt = lo, i = lo, gt = hi;                      @PIVOT', '        while (i <= gt) {', '            if (a[i] < pivot) swap(a, lt++, i++);          @LESS', '            else if (a[i] > pivot) swap(a, i, gt--);       @MORE', '            else i++;                                      @SAME', '        }', '        if (k < lt) hi = lt - 1;                           @GOLEFT', '        else if (k > gt) lo = gt + 1;                      @GORIGHT', '        else return pivot;                                 @END', '    }', '}'],
+    ['def quick_select(a, k):', '    lo, hi = 0, len(a) - 1                                 @START', '    while True:', '        pivot = a[random.randint(lo, hi)]                  @PIVOT', '        lt, i, gt = lo, lo, hi                             @PIVOT', '        while i <= gt:', '            if a[i] < pivot:                               @LESS', '                a[lt], a[i] = a[i], a[lt]                  @LESS', '                lt, i = lt + 1, i + 1                      @LESS', '            elif a[i] > pivot:                             @MORE', '                a[i], a[gt] = a[gt], a[i]                  @MORE', '                gt -= 1                                    @MORE', '            else:                                          @SAME', '                i += 1                                     @SAME', '        if k < lt:                                         @GOLEFT', '            hi = lt - 1                                    @GOLEFT', '        elif k > gt:                                       @GORIGHT', '            lo = gt + 1                                    @GORIGHT', '        else:', '            return pivot                                   @END']);
+
+  function run(inp) {
+    var a = inp.a.slice(), k = inp.k, seed = inp.seed, F = [], lo = 0, hi = a.length - 1, lt, i, gt, pivot, work = 0;
+    var title = 'quickSelect(k = ' + k + ')';
+    function rnd(m) { seed = (seed * 16807) % 2147483647; return seed % m; }
+    function snap(lines, cap, o) { o = o || {}; F.push({ lines: lines, cap: cap, title: title, a: a.slice(), k: k, lo: lo, hi: hi, lt: o.p ? lt : null, i: o.p ? i : null, gt: o.p ? gt : null, hit: o.hit, pivot: o.p ? pivot : null, work: work }); }
+    function swap(x, y) { var t = a[x]; a[x] = a[y]; a[y] = t; }
+    seed = seed % 2147483646 + 1;
+    snap(['START'], 'Find the value that would sit at position ' + k + ' if the array were sorted.');
+    for (;;) {
+      pivot = a[lo + rnd(hi - lo + 1)]; lt = lo; i = lo; gt = hi;
+      snap(['PIVOT'], 'Pick a random pivot from positions ' + lo + '..' + hi + ': ' + pivot + '.', { p: true });
+      while (i <= gt) {
+        var v = a[i]; work++;
+        if (v < pivot) { swap(lt++, i++); snap(['LESS'], v + ' < ' + pivot + ': move it into the smaller block.', { p: true }); }
+        else if (v > pivot) { swap(i, gt--); snap(['MORE'], v + ' > ' + pivot + ': swap it to the larger block. The value swapped in is examined next.', { p: true }); }
+        else { i++; snap(['SAME'], v + ' equals the pivot: leave it in the middle.', { p: true }); }
+      }
+      if (k < lt) { snap(['GOLEFT'], 'The pivot block is ' + lt + '..' + gt + ' and k = ' + k + ' is left of it. Keep only ' + lo + '..' + (lt - 1) + '.', { p: true }); hi = lt - 1; }
+      else if (k > gt) { snap(['GORIGHT'], 'The pivot block is ' + lt + '..' + gt + ' and k = ' + k + ' is right of it. Keep only ' + (gt + 1) + '..' + hi + '.', { p: true }); lo = gt + 1; }
+      else {
+        snap(['END'], 'Position ' + k + ' is inside the pivot block, so the answer is ' + pivot + '. Elements examined: ' + work + '.', { p: true, hit: [lt, gt] });
+        var f = F[F.length - 1]; f.done = true; f.result = pivot; return F;
+      }
+    }
+  }
+
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.a.length, cw = 52, gap = 6, y = 66, H = 196;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    if (f.pivot !== null) D.text(svg, W - 24, 26, 'pivot ' + f.pivot, 'm', 'end');
+    var row = D.row(svg, { vals: f.a, y: y, cw: cw, gap: gap, h: 40, W: W });
+    var at = {};
+    function mark(p, name) { if (p === null) return; (at[p] = at[p] || []).push(name); }
+    mark(f.lt, 'lt'); mark(f.i, 'i'); mark(f.gt, 'gt');
+    for (var j = 0; j < n; j++) {
+      D.text(svg, row.cx(j), y - 8, j === f.k ? 'k' : j, 'm', 'middle');
+      if (f.hit && j >= f.hit[0] && j <= f.hit[1]) row.set(j, 'found');
+      else if (j < f.lo || j > f.hi) row.set(j, 'dim');
+      else if (f.lt !== null && j >= f.lt && j < f.i) row.set(j, 'on');
+    }
+    Object.keys(at).forEach(function (p) {
+      var x = p < n && p >= 0 ? row.cx(+p) : row.cx(n - 1) + (cw + gap) * (+p - n + 1);
+      at[p].forEach(function (name, m) { D.text(svg, x, y + 64 + m * 22, name, 'm', 'middle'); });
+    });
+  }
+
+  var ERR = 'Enter 1 to 10 whole numbers from -99 to 99, k from 0 to one less than the count, and a seed from 1 to 999.';
+  function parse(v) {
+    var a = nums(v.a, 1, 10), k = a && int(v.k, 0, a.length - 1), seed = int(v.seed, 1, 999);
+    return a && k !== null && seed !== null ? { ok: true, input: { a: a, k: k, seed: seed } } : { ok: false, error: ERR };
+  }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('select', 'quickselect', QS, run, input([['a', 'Array', '18em'], ['k', 'k', '3.5em'], ['seed', 'Random seed', '4em']], [
+        { label: 'The median', values: { a: '7 2 9 4 3 8 1', k: '3', seed: '5' } },
+        { label: 'Many duplicates', values: { a: '5 1 5 5 2 5 9 5', k: '4', seed: '2' } },
+        { label: 'Sorted input', values: { a: '1 2 3 4 5 6 7 8', k: '6', seed: '11' } }], parse), 'Only the side that contains position k is searched. Change the seed to get different pivots.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'An array being partitioned around a pivot'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { select: run }, code: { select: QS } };
+})();
+</script>
+</body>
+</html>

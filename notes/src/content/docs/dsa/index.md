@@ -100,9 +100,27 @@ Each page covers the representation, the invariants, how each operation works, t
 | [Interval Trees](/notes/dsa/data-structures/advanced/interval-trees/) | Overlap queries on changing intervals, augmenting a balanced tree with the largest end |
 | [LRU Cache](/notes/dsa/data-structures/advanced/lru-cache/) | A hash map plus a doubly linked list for O(1) get, put and eviction |
 
+## 3. Algorithms
+
+Each page explains the method, derives the cost, gives Java and Python, and has a walkthrough.
+
+### Searching
+
+| Page | What it covers |
+|------|----------------|
+| [Linear and Binary Search](/notes/dsa/algorithms/searching/linear-and-binary-search/) | The binary search invariant, lower and upper bounds, exponential search |
+| [Selection](/notes/dsa/algorithms/searching/selection/) | The k-th smallest value: quickselect and median of medians |
+
+### Sorting
+
+| Page | What it covers |
+|------|----------------|
+| [Elementary Sorts](/notes/dsa/algorithms/sorting/elementary-sorts/) | Insertion, selection and shellsort, inversions and stability |
+| [Merge Sort](/notes/dsa/algorithms/sorting/merge-sort/) | Top-down and bottom-up, the recurrence, counting inversions |
+
 ## Still to come
 
 | Part | Covers |
 |------|--------|
-| Algorithms | Searching, sorting, paradigms, graph, string, mathematical and complexity |
+| Algorithms, continued | Quicksort, linear-time sorts and choosing a sort, then paradigms, graph, string, mathematical and complexity |
 | Quick reference | Complexity cheat sheets and templates |

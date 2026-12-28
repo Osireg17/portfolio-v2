@@ -88,6 +88,14 @@ export default defineConfig({
                 { label: 'Advanced structures', collapsed: true, autogenerate: { directory: 'dsa/data-structures/advanced' } },
               ],
             },
+            {
+              label: '3. Algorithms',
+              collapsed: true,
+              items: [
+                { label: 'Searching', collapsed: true, autogenerate: { directory: 'dsa/algorithms/searching' } },
+                { label: 'Sorting', collapsed: true, autogenerate: { directory: 'dsa/algorithms/sorting' } },
+              ],
+            },
           ],
         },
         { label: 'LeetCode Patterns', collapsed: true, autogenerate: { directory: 'leetcode-patterns' } },
