@@ -89,10 +89,18 @@ Each page covers the representation, the invariants, how each operation works, t
 | [Graph Representations](/notes/dsa/data-structures/graphs/graph-representations/) | Adjacency list, adjacency matrix and edge list, what each costs and when each wins |
 | [Union-Find](/notes/dsa/data-structures/graphs/union-find/) | Disjoint sets, quick-find, quick-union, weighting and path compression, the inverse Ackermann bound |
 
+### Advanced structures
+
+| Page | What it covers |
+|------|----------------|
+| [Segment Trees](/notes/dsa/data-structures/advanced/segment-trees/) | Range sum and minimum on changing data, point updates, lazy range updates |
+| [Fenwick Trees](/notes/dsa/data-structures/advanced/fenwick-trees/) | Prefix sums with updates in one array, lowbit, linear-time construction |
+| [Sparse Tables](/notes/dsa/data-structures/advanced/sparse-tables/) | O(1) range minimum on fixed data, overlapping blocks, idempotent operations |
+
 ## Still to come
 
 | Part | Covers |
 |------|--------|
-| Data structures, continued | Advanced structures: skip list, segment tree, Fenwick tree, interval tree, sparse table, LRU cache |
+| Data structures, continued | Advanced structures: skip list, interval tree, LRU cache |
 | Algorithms | Searching, sorting, paradigms, graph, string, mathematical and complexity |
 | Quick reference | Complexity cheat sheets and templates |

@@ -85,6 +85,7 @@ export default defineConfig({
                 { label: 'Heaps', collapsed: true, autogenerate: { directory: 'dsa/data-structures/heaps' } },
                 { label: 'Tries', collapsed: true, autogenerate: { directory: 'dsa/data-structures/tries' } },
                 { label: 'Graphs', collapsed: true, autogenerate: { directory: 'dsa/data-structures/graphs' } },
+                { label: 'Advanced structures', collapsed: true, autogenerate: { directory: 'dsa/data-structures/advanced' } },
               ],
             },
           ],

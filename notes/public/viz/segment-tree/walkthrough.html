@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Segment tree: build, query, update and lazy range add</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script src="/notes/viz/shared/walk-tree.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var BUILD_J = ['void build(int node, int lo, int hi) {', '    if (lo == hi) { tree[node] = a[lo]; return; }          @LEAF', '    int mid = (lo + hi) / 2;                               @SPLIT', '    build(2 * node, lo, mid);                              @SPLIT', '    build(2 * node + 1, mid + 1, hi);                      @SPLIT', '    tree[node] = tree[2 * node] + tree[2 * node + 1];      @PULL', '}'];
+  var BUILD_P = ['def build(node, lo, hi):', '    if lo == hi:                                           @LEAF', '        tree[node] = a[lo]                                 @LEAF', '        return', '    mid = (lo + hi) // 2                                   @SPLIT', '    build(2 * node, lo, mid)                               @SPLIT', '    build(2 * node + 1, mid + 1, hi)                       @SPLIT', '    tree[node] = tree[2 * node] + tree[2 * node + 1]       @PULL'];
+  var Q_J = ['long query(int node, int lo, int hi, int l, int r) {', '    if (r < lo || hi < l) return 0;                        @OUT', '    if (l <= lo && hi <= r) return tree[node];             @IN', '    int mid = (lo + hi) / 2;                               @PART', '    return query(2 * node, lo, mid, l, r)                  @PART,SUM', '         + query(2 * node + 1, mid + 1, hi, l, r);         @PART,SUM', '}'];
+  var Q_P = ['def query(node, lo, hi, l, r):', '    if r < lo or hi < l:                                   @OUT', '        return 0                                           @OUT', '    if l <= lo and hi <= r:                                @IN', '        return tree[node]                                  @IN', '    mid = (lo + hi) // 2                                   @PART', '    return (query(2 * node, lo, mid, l, r)                 @PART,SUM', '            + query(2 * node + 1, mid + 1, hi, l, r))      @PART,SUM'];
+
+  var BQ = C(BUILD_J.concat([''], Q_J), BUILD_P.concat([''], Q_P));
+  var UP = C(
+    ['void set(int node, int lo, int hi, int i, int value) {', '    if (lo == hi) { tree[node] = value; return; }          @LEAF', '    int mid = (lo + hi) / 2;                               @SPLIT', '    if (i <= mid) set(2 * node, lo, mid, i, value);        @SPLIT', '    else          set(2 * node + 1, mid + 1, hi, i, value);  @SPLIT', '    tree[node] = tree[2 * node] + tree[2 * node + 1];      @PULL', '}'],
+    ['def set(node, lo, hi, i, value):', '    if lo == hi:                                           @LEAF', '        tree[node] = value                                 @LEAF', '        return', '    mid = (lo + hi) // 2                                   @SPLIT', '    if i <= mid:                                           @SPLIT', '        set(2 * node, lo, mid, i, value)                   @SPLIT', '    else:', '        set(2 * node + 1, mid + 1, hi, i, value)           @SPLIT', '    tree[node] = tree[2 * node] + tree[2 * node + 1]       @PULL']);
+  var LZ = C(
+    ['void add(int node, int lo, int hi, int l, int r, int d) {', '    if (r < lo || hi < l) return;                          @OUT', '    if (l <= lo && hi <= r) {                              @APPLY', '        tree[node] += (long) d * (hi - lo + 1);            @APPLY', '        lazy[node] += d;                                   @APPLY', '        return;', '    }', '    push(node, lo, hi);                                    @PART', '    int mid = (lo + hi) / 2;                               @PART', '    add(2 * node, lo, mid, l, r, d);                       @PART', '    add(2 * node + 1, mid + 1, hi, l, r, d);               @PART', '    tree[node] = tree[2 * node] + tree[2 * node + 1];      @PULL', '}', '', 'long query(int node, int lo, int hi, int l, int r) {', '    if (r < lo || hi < l) return 0;                        @QOUT', '    if (l <= lo && hi <= r) return tree[node];             @QIN', '    push(node, lo, hi);                                    @QPART', '    int mid = (lo + hi) / 2;                               @QPART', '    return query(2 * node, lo, mid, l, r)                  @QPART,SUM', '         + query(2 * node + 1, mid + 1, hi, l, r);         @QPART,SUM', '}', '', '// push: apply lazy[node] to both children, then clear it   @PUSH'],
+    ['def add(node, lo, hi, l, r, d):', '    if r < lo or hi < l:                                   @OUT', '        return                                             @OUT', '    if l <= lo and hi <= r:                                @APPLY', '        tree[node] += d * (hi - lo + 1)                    @APPLY', '        lazy[node] += d                                    @APPLY', '        return', '    push(node, lo, hi)                                     @PART', '    mid = (lo + hi) // 2                                   @PART', '    add(2 * node, lo, mid, l, r, d)                        @PART', '    add(2 * node + 1, mid + 1, hi, l, r, d)                @PART', '    tree[node] = tree[2 * node] + tree[2 * node + 1]       @PULL', '', 'def query(node, lo, hi, l, r):', '    if r < lo or hi < l:                                   @QOUT', '        return 0                                           @QOUT', '    if l <= lo and hi <= r:                                @QIN', '        return tree[node]                                  @QIN', '    push(node, lo, hi)                                     @QPART', '    mid = (lo + hi) // 2                                   @QPART', '    return (query(2 * node, lo, mid, l, r)                 @QPART,SUM', '            + query(2 * node + 1, mid + 1, hi, l, r))      @QPART,SUM', '', '# push: apply lazy[node] to both children, then clear it    @PUSH']);
+
+  // ---- model -----------------------------------------------------------------------------------
+  function sim(a) {
+    var n = a.length, tree = {}, lazy = {}, F = [], arr = a.slice(), st = {};
+    function shape(node, lo, hi) {
+      var t = { id: node, lo: lo, hi: hi, k: tree[node] === undefined ? '?' : tree[node] };
+      if (lo < hi) { var m = (lo + hi) >> 1; t.l = shape(2 * node, lo, m); t.r = shape(2 * node + 1, m + 1, hi); }
+      return t;
+    }
+    function snap(lines, cap, title, range) {
+      var s = {}, z = {}, k; for (k in st) s[k] = st[k]; for (k in lazy) if (lazy[k]) z[k] = lazy[k];
+      F.push({ lines: lines, cap: cap, title: title, range: range || null, arr: arr.slice(), root: shape(1, 0, n - 1), st: s, lazy: z });
+    }
+    function rng(lo, hi) { return lo === hi ? '[' + lo + ']' : '[' + lo + '..' + hi + ']'; }
+    function build(node, lo, hi, show) {
+      if (lo === hi) { tree[node] = arr[lo]; if (show) { st[node] = 'found'; snap(['LEAF'], 'Leaf ' + rng(lo, hi) + ' holds a[' + lo + '] = ' + arr[lo] + '.', 'build'); st[node] = ''; } return; }
+      var m = (lo + hi) >> 1;
+      if (show) { st[node] = 'on'; snap(['SPLIT'], 'Node ' + rng(lo, hi) + ' splits into ' + rng(lo, m) + ' and ' + rng(m + 1, hi) + '.', 'build'); }
+      build(2 * node, lo, m, show); build(2 * node + 1, m + 1, hi, show);
+      tree[node] = tree[2 * node] + tree[2 * node + 1];
+      if (show) { st[node] = 'found'; snap(['PULL'], rng(lo, hi) + ' = ' + tree[2 * node] + ' + ' + tree[2 * node + 1] + ' = ' + tree[node] + '.', 'build'); st[node] = ''; }
+    }
+    function push(node, lo, hi, title, range) {
+      var d = lazy[node]; if (!d) return;
+      var m = (lo + hi) >> 1, c = 2 * node;
+      tree[c] += d * (m - lo + 1); lazy[c] = (lazy[c] || 0) + d;
+      tree[c + 1] += d * (hi - m); lazy[c + 1] = (lazy[c + 1] || 0) + d;
+      lazy[node] = 0;
+      st[c] = 'on'; st[c + 1] = 'on';
+      snap(['PUSH'], 'Before going below ' + rng(lo, hi) + ', push its pending ' + (d > 0 ? '+' : '') + d + ' down to both children.', title, range);
+      st[c] = ''; st[c + 1] = '';
+    }
+    function query(node, lo, hi, l, r, title, lazyMode) {
+      var rg = [l, r];
+      if (r < lo || hi < l) { st[node] = 'dim'; snap([lazyMode ? 'QOUT' : 'OUT'], rng(lo, hi) + ' does not overlap ' + rng(l, r) + ': it adds 0.', title, rg); return 0; }
+      if (l <= lo && hi <= r) { st[node] = 'found'; snap([lazyMode ? 'QIN' : 'IN'], rng(lo, hi) + ' is entirely inside ' + rng(l, r) + ': take its stored ' + tree[node] + ' and go no deeper.', title, rg); return tree[node]; }
+      st[node] = 'on'; snap([lazyMode ? 'QPART' : 'PART'], rng(lo, hi) + ' is partly inside ' + rng(l, r) + ': ask both children.', title, rg);
+      if (lazyMode) push(node, lo, hi, title, rg);
+      var m = (lo + hi) >> 1;
+      var x = query(2 * node, lo, m, l, r, title, lazyMode), y = query(2 * node + 1, m + 1, hi, l, r, title, lazyMode);
+      snap(['SUM'], rng(lo, hi) + ' returns ' + x + ' + ' + y + ' = ' + (x + y) + '.', title, rg);
+      return x + y;
+    }
+    function set(node, lo, hi, i, v, title) {
+      if (lo === hi) { tree[node] = v; arr[i] = v; st[node] = 'found'; snap(['LEAF'], 'Reached the leaf for position ' + i + '. Store ' + v + '.', title, [i, i]); return; }
+      var m = (lo + hi) >> 1;
+      st[node] = 'on'; snap(['SPLIT'], 'Position ' + i + ' is in the ' + (i <= m ? 'left' : 'right') + ' half of ' + rng(lo, hi) + '.', title, [i, i]);
+      if (i <= m) set(2 * node, lo, m, i, v, title); else set(2 * node + 1, m + 1, hi, i, v, title);
+      tree[node] = tree[2 * node] + tree[2 * node + 1];
+      st[node] = 'found'; snap(['PULL'], 'Recompute ' + rng(lo, hi) + ' = ' + tree[2 * node] + ' + ' + tree[2 * node + 1] + ' = ' + tree[node] + '.', title, [i, i]);
+    }
+    function add(node, lo, hi, l, r, d, title) {
+      var rg = [l, r];
+      if (r < lo || hi < l) { st[node] = 'dim'; snap(['OUT'], rng(lo, hi) + ' does not overlap ' + rng(l, r) + ': leave it.', title, rg); return; }
+      if (l <= lo && hi <= r) {
+        tree[node] += d * (hi - lo + 1); lazy[node] = (lazy[node] || 0) + d;
+        for (var j = lo; j <= hi; j++) arr[j] += d;
+        st[node] = 'found'; snap(['APPLY'], rng(lo, hi) + ' is entirely inside: add ' + d + ' × ' + (hi - lo + 1) + ' to its sum, note ' + d + ' as pending, and stop.', title, rg); return;
+      }
+      st[node] = 'on'; snap(['PART'], rng(lo, hi) + ' is partly inside: go down to both children.', title, rg);
+      push(node, lo, hi, title, rg);
+      var m = (lo + hi) >> 1;
+      add(2 * node, lo, m, l, r, d, title); add(2 * node + 1, m + 1, hi, l, r, d, title);
+      tree[node] = tree[2 * node] + tree[2 * node + 1];
+      st[node] = 'found'; snap(['PULL'], 'Recompute ' + rng(lo, hi) + ' = ' + tree[node] + '.', title, rg);
+    }
+    return { n: n, F: F, build: build, query: query, set: set, add: add, snap: snap, clear: function () { st = {}; },
+      finish: function (result, cap, title, range) { snap([], cap, title, range); var f = F[F.length - 1]; f.done = true; f.result = result; return F; } };
+  }
+  function buildQuery(i) {
+    var s = sim(i.a);
+    s.snap([], 'The array has ' + s.n + ' values. Each node will hold the sum of one range of positions.', 'build');
+    s.build(1, 0, s.n - 1, true); s.clear();
+    var t = 'sum(' + i.l + '..' + i.r + ')', v = s.query(1, 0, s.n - 1, i.l, i.r, t, false);
+    return s.finish(v, t + ' = ' + v + '.', t, [i.l, i.r]);
+  }
+  function update(i) {
+    var s = sim(i.a); s.build(1, 0, s.n - 1, false);
+    var t = 'set(' + i.i + ', ' + i.v + ')';
+    s.snap([], 'Change position ' + i.i + ' to ' + i.v + '. Only the nodes whose range contains it can change.', t, [i.i, i.i]);
+    s.set(1, 0, s.n - 1, i.i, i.v, t);
+    return s.finish(null, 'Done. One root-to-leaf path was rewritten.', t, [i.i, i.i]);
+  }
+  function lazyRun(i) {
+    var s = sim(i.a); s.build(1, 0, s.n - 1, false);
+    var t = 'add(' + i.al + '..' + i.ar + ', ' + i.d + ')';
+    s.snap([], 'Add ' + i.d + ' to every position from ' + i.al + ' to ' + i.ar + '.', t, [i.al, i.ar]);
+    s.add(1, 0, s.n - 1, i.al, i.ar, i.d, t); s.clear();
+    var q = 'sum(' + i.ql + '..' + i.qr + ')';
+    s.snap([], 'Now ask for ' + q + '. Pending amounts are pushed down only where the query needs to go.', q, [i.ql, i.qr]);
+    var v = s.query(1, 0, s.n - 1, i.ql, i.qr, q, true);
+    return s.finish(v, q + ' = ' + v + '.', q, [i.ql, i.qr]);
+  }
+
+  // ---- drawing -------------------------------------------------------------------------------
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.arr.length, T = TreeDraw, depth = T.layout(T.clone(f.root)).depth;
+    var levels = Math.ceil(Math.log(n) / Math.LN2), top = 62, rg = 74, ay = top + levels * rg + 62, H = ay + 70;
+    D.reset(svg, W, H);
+    svg.setAttribute('viewBox', '-30 0 ' + (W + 60) + ' ' + H);   // room for a pending label beside the last node
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    var labels = {}, k; for (k in f.lazy) labels[k] = (f.lazy[k] > 0 ? '+' : '') + f.lazy[k];
+    T.draw(svg, f.root, { W: W, top: top, rowGap: rg, st: f.st, label: labels });
+    (function ranges(t) {                                  // T.draw leaves px/py on each node
+      if (!t) return;
+      D.text(svg, t.px, t.py + 37, t.lo === t.hi ? '[' + t.lo + ']' : '[' + t.lo + '..' + t.hi + ']', 'm', 'middle');
+      ranges(t.l); ranges(t.r);
+    })(f.root);
+    var row = D.row(svg, { vals: f.arr, y: ay, cw: 52, h: 38, W: W, idx: true });
+    if (f.range) for (var j = f.range[0]; j <= f.range[1]; j++) row.set(j, 'on');
+    D.text(svg, row.x0 - 12, ay + 24, 'a', 'm', 'end');
+  }
+
+  // ---- input ---------------------------------------------------------------------------------
+  var ERR = 'Enter 1 to 8 whole numbers from -99 to 99, and positions inside the array with left ≤ right.';
+  function range(v, a, lk, rk) { var l = int(v[lk], 0, a.length - 1), r = int(v[rk], 0, a.length - 1); return l === null || r === null || l > r ? null : [l, r]; }
+  function bqParse(v) { var a = nums(v.a, 1, 8), q = a && range(v, a, 'l', 'r'); return q ? { ok: true, input: { a: a, l: q[0], r: q[1] } } : { ok: false, error: ERR }; }
+  function upParse(v) {
+    var a = nums(v.a, 1, 8), i = a && int(v.i, 0, a.length - 1), x = int(v.v, -99, 99);
+    return a && i !== null && x !== null ? { ok: true, input: { a: a, i: i, v: x } } : { ok: false, error: ERR };
+  }
+  function lzParse(v) {
+    var a = nums(v.a, 1, 8), u = a && range(v, a, 'al', 'ar'), q = a && range(v, a, 'ql', 'qr'), d = int(v.d, -99, 99);
+    return u && q && d !== null ? { ok: true, input: { a: a, al: u[0], ar: u[1], d: d, ql: q[0], qr: q[1] } } : { ok: false, error: ERR };
+  }
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('query', 'build and query', BQ, buildQuery, input([['a', 'Array', '14em'], ['l', 'Left', '3.5em'], ['r', 'Right', '3.5em']], [
+        { label: 'A middle range', values: { a: '5 8 6 3 2 7', l: '1', r: '4' } },
+        { label: 'Eight values', values: { a: '1 2 3 4 5 6 7 8', l: '1', r: '6' } },
+        { label: 'Everything', values: { a: '4 -2 7 1', l: '0', r: '3' } }], bqParse), 'Build is O(n). A query visits at most four nodes on each level.'),
+      mode('update', 'point update', UP, update, input([['a', 'Array', '14em'], ['i', 'Position', '3.5em'], ['v', 'New value', '3.5em']], [
+        { label: 'Change one value', values: { a: '5 8 6 3 2 7', i: '2', v: '10' } },
+        { label: 'The last position', values: { a: '1 2 3 4 5 6 7 8', i: '7', v: '0' } }], upParse), 'One path from the root to a leaf: O(log n).'),
+      mode('lazy', 'lazy range add', LZ, lazyRun, input([['a', 'Array', '14em'], ['al', 'Add from', '3.5em'], ['ar', 'to', '3.5em'], ['d', 'Amount', '3.5em'], ['ql', 'Query from', '3.5em'], ['qr', 'to', '3.5em']], [
+        { label: 'Add, then look inside', values: { a: '5 8 6 3 2 7', al: '0', ar: '4', d: '10', ql: '1', qr: '1' } },
+        { label: 'Eight values', values: { a: '1 2 3 4 5 6 7 8', al: '0', ar: '3', d: '5', ql: '2', qr: '5' } }], lzParse), 'A number beside a node is pending: its descendants have not been told yet.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'A segment tree with the array below it'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { query: buildQuery, update: update, lazy: lazyRun }, code: { query: BQ, update: UP, lazy: LZ } };
+})();
+</script>
+</body>
+</html>

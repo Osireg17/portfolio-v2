@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fenwick tree: build, prefix sums and updates</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var SUM_J = ['long prefixSum(int index) {', '    long total = 0;                                        @START', '    for (int i = index + 1; i > 0; i -= i & -i)            @STEP', '        total += tree[i];                                  @TAKE', '    return total;                                          @RET', '}', '', 'long rangeSum(int l, int r) {                              @RANGE', '    return prefixSum(r) - prefixSum(l - 1);                @RANGE', '}'];
+  var SUM_P = ['def prefix_sum(self, index):', '    total, i = 0, index + 1                                @START', '    while i > 0:                                           @STEP', '        total += self.tree[i]                              @TAKE', '        i -= i & -i                                        @STEP', '    return total                                           @RET', '', 'def range_sum(self, l, r):                                 @RANGE', '    return self.prefix_sum(r) - self.prefix_sum(l - 1)     @RANGE'];
+  var ADD = C(
+    ['void add(int index, long delta) {', '    for (int i = index + 1; i <= n; i += i & -i)           @STEP', '        tree[i] += delta;                                  @PUT', '}'],
+    ['def add(self, index, delta):', '    i = index + 1                                          @STEP', '    while i <= self.n:                                     @STEP', '        self.tree[i] += delta                              @PUT', '        i += i & -i                                        @STEP']);
+  var BUILD = C(
+    ['for (int i = 1; i <= n; i++) {                             @OWN', '    tree[i] += a[i - 1];                                   @OWN', '    int up = i + (i & -i);                                 @UP', '    if (up <= n) tree[up] += tree[i];                      @UP', '}'],
+    ['for i in range(1, self.n + 1):                             @OWN', '    self.tree[i] += a[i - 1]                               @OWN', '    up = i + (i & -i)                                      @UP', '    if up <= self.n:                                       @UP', '        self.tree[up] += self.tree[i]                      @UP']);
+  var SUM = C(SUM_J, SUM_P);
+
+  // ---- model -----------------------------------------------------------------------------------
+  function low(i) { return i & -i; }
+  function bin(i) { return (i >>> 0).toString(2); }
+  function cover(i) { var a = i - low(i), b = i - 1; return a === b ? 'position ' + a : 'positions ' + a + '..' + b; }   // array indices, from 0
+  function sim(a) {
+    var n = a.length, tree = [0], arr = a.slice(), F = [], i;
+    for (i = 1; i <= n; i++) tree.push(0);
+    function snap(lines, cap, title, st, total) {
+      F.push({ lines: lines, cap: cap, title: title, arr: arr.slice(), tree: tree.slice(), st: st || {}, total: total });
+    }
+    function build(show) {
+      for (var i = 1; i <= n; i++) {
+        tree[i] += arr[i - 1];
+        var st = {}; st['t' + i] = 'found'; st['a' + (i - 1)] = 'on';
+        if (show) snap(['OWN'], 'Slot ' + i + ' adds its own element ' + arr[i - 1] + '. It now holds ' + tree[i] + ', the sum of ' + cover(i) + ' of a.', 'build', st);
+        var up = i + low(i);
+        if (up <= n) {
+          tree[up] += tree[i];
+          st = {}; st['t' + i] = 'found'; st['t' + up] = 'on';
+          if (show) snap(['UP'], 'Slot ' + i + ' is finished. Pass its total up to slot ' + i + ' + ' + low(i) + ' = ' + up + '.', 'build', st);
+        }
+      }
+    }
+    function prefix(index, title) {
+      var total = 0, st = {};
+      snap(['START'], 'prefixSum(' + index + '): start at slot ' + (index + 1) + '.', title, {}, 0);
+      for (var i = index + 1; i > 0; i -= low(i)) {
+        total += tree[i]; st['t' + i] = 'found';
+        for (var j = i - low(i); j < i; j++) st['a' + j] = 'on';
+        snap(['TAKE', 'STEP'], 'Slot ' + i + ' (binary ' + bin(i) + ', lowbit ' + low(i) + ') covers ' + cover(i) + ': add ' + tree[i] + '. Next slot: ' + (i - low(i)) + '.', title, copy(st), total);
+      }
+      snap(['RET'], 'The blocks cover positions 0..' + index + ' of the array. Their total is ' + total + '.', title, copy(st), total);
+      return total;
+    }
+    function add(index, delta, title) {
+      arr[index] += delta;
+      var st = {}; st['a' + index] = 'on';
+      snap(['STEP'], 'add(' + index + ', ' + delta + '): every slot whose block contains position ' + index + ' must change.', title, copy(st));
+      for (var i = index + 1; i <= n; i += low(i)) {
+        tree[i] += delta; st['t' + i] = 'found';
+        snap(['PUT', 'STEP'], 'Slot ' + i + ' covers ' + cover(i) + ': it becomes ' + tree[i] + '. Next: ' + i + ' + ' + low(i) + ' = ' + (i + low(i)) + (i + low(i) > n ? ', past the end.' : '.'), title, copy(st));
+      }
+      return st;
+    }
+    function copy(o) { var c = {}; for (var k in o) c[k] = o[k]; return c; }
+    return { n: n, F: F, snap: snap, build: build, prefix: prefix, add: add,
+      finish: function (result, cap, title, total, st) { snap([], cap, title, st, total); var f = F[F.length - 1]; f.done = true; f.result = result; return F; } };
+  }
+  function runBuild(i) {
+    var s = sim(i.a);
+    s.snap([], 'All slots start at 0. Visit them in order.', 'build');
+    s.build(true);
+    return s.finish(null, 'Built in one pass: each slot passed its total up once.', 'build');
+  }
+  function runSum(i) {
+    var s = sim(i.a); s.build(false);
+    var t = 'rangeSum(' + i.l + ', ' + i.r + ')';
+    s.snap(['RANGE'], 'The sum of positions ' + i.l + '..' + i.r + ' is one prefix sum minus another.', t);
+    var hi = s.prefix(i.r, t), lo = i.l > 0 ? s.prefix(i.l - 1, t) : 0;
+    return s.finish(hi - lo, t + ' = ' + hi + ' - ' + lo + ' = ' + (hi - lo) + '.' + (i.l === 0 ? ' prefixSum(-1) is 0: there is nothing to take away.' : ''), t, hi - lo);
+  }
+  function runAdd(i) {
+    var s = sim(i.a); s.build(false);
+    var t = 'add(' + i.i + ', ' + i.d + ')';
+    var st = s.add(i.i, i.d, t);
+    return s.finish(null, 'Done. Only the highlighted slots contained position ' + i.i + '.', t, undefined, st);
+  }
+
+  // ---- drawing -------------------------------------------------------------------------------
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.arr.length, cw = 48, gap = 6, levels = 1; while ((1 << levels) <= n) levels++;
+    var ay = 52, ty = 128, by = ty + 62, H = by + levels * 24 + 16;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    if (f.total != null) D.text(svg, W - 24, 26, 'total: ' + f.total, 'm', 'end');
+    var a = D.row(svg, { vals: f.arr, y: ay, cw: cw, gap: gap, h: 36, W: W, idx: true });
+    var t = D.row(svg, { vals: f.tree.slice(1), y: ty, cw: cw, gap: gap, h: 36, W: W });
+    D.text(svg, a.x0 - 10, ay + 23, 'a', 'm', 'end');
+    D.text(svg, t.x0 - 10, ty + 23, 'tree', 'm', 'end');
+    for (var i = 1; i <= n; i++) {
+      D.text(svg, t.cx(i - 1), ty + 52, i, 'm', 'middle');
+      if (f.st['a' + (i - 1)]) a.set(i - 1, f.st['a' + (i - 1)]);
+      var s = f.st['t' + i]; if (s) t.set(i - 1, s);
+      // the block of positions slot i covers
+      var lb = i & -i, lvl = Math.round(Math.log(lb) / Math.LN2), y = by + lvl * 24;
+      var x1 = t.left(i - lb), x2 = t.right(i - 1);
+      var g = D.mk('g', { 'class': 'box' + (s ? ' ' + s : '') }, svg);
+      D.mk('rect', { x: x1, y: y, width: x2 - x1, height: 18, rx: 5 }, g);
+      D.mk('text', { x: x2 - cw / 2, y: y + 10, style: 'font-size:12px' }, g).textContent = i;
+    }
+  }
+
+  // ---- input ---------------------------------------------------------------------------------
+  var ERR = 'Enter 1 to 12 whole numbers from -99 to 99, and positions inside the array (counting from 0).';
+  function bParse(v) { var a = nums(v.a, 1, 12); return a ? { ok: true, input: { a: a } } : { ok: false, error: ERR }; }
+  function sParse(v) {
+    var a = nums(v.a, 1, 12), l = a && int(v.l, 0, a.length - 1), r = a && int(v.r, 0, a.length - 1);
+    return a && l !== null && r !== null && l <= r ? { ok: true, input: { a: a, l: l, r: r } } : { ok: false, error: ERR };
+  }
+  function aParse(v) {
+    var a = nums(v.a, 1, 12), i = a && int(v.i, 0, a.length - 1), d = int(v.d, -99, 99);
+    return a && i !== null && d !== null ? { ok: true, input: { a: a, i: i, d: d } } : { ok: false, error: ERR };
+  }
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('sum', 'range sum', SUM, runSum, input([['a', 'Array', '18em'], ['l', 'Left', '3.5em'], ['r', 'Right', '3.5em']], [
+        { label: 'Three blocks', values: { a: '3 2 -1 6 5 4 -3 3', l: '2', r: '6' } },
+        { label: 'A whole prefix', values: { a: '1 2 3 4 5 6 7 8', l: '0', r: '7' } },
+        { label: 'Twelve values', values: { a: '2 1 1 3 2 3 4 5 6 7 8 9', l: '3', r: '10' } }], sParse), 'Each step removes one set bit, so a prefix sum takes O(log n) steps.'),
+      mode('add', 'add', ADD, runAdd, input([['a', 'Array', '18em'], ['i', 'Position', '3.5em'], ['d', 'Change', '3.5em']], [
+        { label: 'Near the start', values: { a: '3 2 -1 6 5 4 -3 3', i: '0', d: '5' } },
+        { label: 'In the middle', values: { a: '1 2 3 4 5 6 7 8', i: '4', d: '-2' } }], aParse), 'Each step at least doubles the lowbit, so an update takes O(log n) steps.'),
+      mode('build', 'build', BUILD, runBuild, input([['a', 'Array', '18em']], [
+        { label: 'Eight values', values: { a: '3 2 -1 6 5 4 -3 3' } },
+        { label: 'Not a power of two', values: { a: '1 2 3 4 5 6' } }], bParse), 'One pass, O(n). The bars below show which positions each slot covers.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'The array, the Fenwick tree slots and the block each slot covers'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { sum: runSum, add: runAdd, build: runBuild }, code: { sum: SUM, add: ADD, build: BUILD } };
+})();
+</script>
+</body>
+</html>
