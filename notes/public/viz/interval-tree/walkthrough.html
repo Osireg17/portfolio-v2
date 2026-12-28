@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interval tree: insert and overlap search</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script src="/notes/viz/shared/walk-tree.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var INSERT = C(
+    ['Node add(Node x, int lo, int hi) {', '    if (x == null) return new Node(lo, hi);                @NEW', '    int c = compare(lo, hi, x);                            @CMP', '    if (c < 0) x.left = add(x.left, lo, hi);               @CMP', '    else if (c > 0) x.right = add(x.right, lo, hi);        @CMP', '    return balance(x);                                     @UP,ROT', '}', '', '// balance: recompute height and max, then rotate if one side is two taller   @UP,ROT'],
+    ['def add(self, x, lo, hi):', '    if x is None:                                          @NEW', '        return Node(lo, hi)                                @NEW', '    if (lo, hi) < (x.lo, x.hi):                            @CMP', '        x.left = self.add(x.left, lo, hi)                  @CMP', '    elif (lo, hi) > (x.lo, x.hi):                          @CMP', '        x.right = self.add(x.right, lo, hi)                @CMP', '    return self.balance(x)                                 @UP,ROT', '', '# balance: recompute height and max, then rotate if one side is two taller    @UP,ROT']);
+  var ONE = C(
+    ['Node x = root;                                             @START', 'while (x != null && !(x.lo <= hi && lo <= x.hi))           @TEST', '    x = (x.left != null && x.left.max >= lo) ? x.left : x.right;  @GO', 'return x;                                                  @END'],
+    ['x = self.root                                              @START', 'while x is not None and not (x.lo <= hi and lo <= x.hi):   @TEST', '    x = x.left if x.left is not None and x.left.max >= lo else x.right  @GO', 'return x                                                   @END']);
+  var ALL = C(
+    ['void collect(Node x, int lo, int hi, List<int[]> out) {', '    if (x == null || x.max < lo) return;                   @EARLY', '    collect(x.left, lo, hi, out);                          @LEFT', '    if (x.lo <= hi && lo <= x.hi) out.add(x);              @TEST', '    if (x.lo <= hi) collect(x.right, lo, hi, out);         @RIGHT', '}'],
+    ['def collect(self, x, lo, hi, out):', '    if x is None or x.max < lo:                            @EARLY', '        return                                             @EARLY', '    self.collect(x.left, lo, hi, out)                      @LEFT', '    if x.lo <= hi and lo <= x.hi:                          @TEST', '        out.append(x)                                      @TEST', '    if x.lo <= hi:                                         @RIGHT', '        self.collect(x.right, lo, hi, out)                 @RIGHT']);
+
+  // ---- model (AVL tree ordered by (lo, hi), augmented with max) -------------------------------
+  function h(x) { return x ? x.h : 0; }
+  function update(x) { x.h = 1 + Math.max(h(x.l), h(x.r)); x.max = Math.max(x.hi, x.l ? x.l.max : x.hi, x.r ? x.r.max : x.hi); }
+  function rotR(x) { var y = x.l; x.l = y.r; y.r = x; update(x); update(y); return y; }
+  function rotL(x) { var y = x.r; x.r = y.l; y.l = x; update(x); update(y); return y; }
+  function balance(x) {
+    update(x);
+    var d = h(x.l) - h(x.r);
+    if (d > 1) { if (h(x.l.l) < h(x.l.r)) x.l = rotL(x.l); return rotR(x); }
+    if (d < -1) { if (h(x.r.r) < h(x.r.l)) x.r = rotR(x.r); return rotL(x); }
+    return x;
+  }
+  function nm(x) { return '[' + x.lo + ', ' + x.hi + ']'; }
+  function copy(x) { return x ? { lo: x.lo, hi: x.hi, max: x.max, id: x.lo + ',' + x.hi, k: x.lo, l: copy(x.l), r: copy(x.r) } : null; }
+  function sim() {
+    var S = { root: null, F: [], title: '' };
+    S.snap = function (lines, cap, st, found) { S.F.push({ lines: lines, cap: cap, title: S.title, root: copy(S.root), st: st || {}, found: (found || []).slice() }); };
+    S.add = function (lo, hi, show) {
+      var turned = null;
+      function go(x) {
+        if (!x) return { lo: lo, hi: hi, max: hi, h: 1, l: null, r: null };
+        var c = lo !== x.lo ? lo - x.lo : hi - x.hi;
+        if (show && c) { var s = {}; s[x.lo + ',' + x.hi] = 'on'; S.snap(['CMP'], '[' + lo + ', ' + hi + '] sorts ' + (c < 0 ? 'before ' : 'after ') + nm(x) + ', so go ' + (c < 0 ? 'left.' : 'right.'), s); }
+        if (c < 0) x.l = go(x.l); else if (c > 0) x.r = go(x.r);
+        update(x);
+        var tall = Math.abs(h(x.l) - h(x.r)) > 1;
+        if (show && tall) {                        // picture the unbalanced tree before rotating it
+          var s2 = {}; s2[lo + ',' + hi] = 'found'; s2[x.lo + ',' + x.hi] = 'bad';
+          S.snap(['NEW'], '[' + lo + ', ' + hi + '] is attached, but one side of ' + nm(x) + ' is now two levels taller than the other.', s2);
+          (function fix(t) { if (!t) return; fix(t.l); fix(t.r); t.max = Math.max(t.hi, t.l ? t.l.max : t.hi, t.r ? t.r.max : t.hi); })(S.F[S.F.length - 1].root);
+        }
+        var y = balance(x); if (tall) turned = [x, y]; return y;
+      }
+      S.root = go(S.root);
+      if (show) {
+        var s = {}; s[lo + ',' + hi] = 'found';
+        if (!turned) S.snap(['NEW'], '[' + lo + ', ' + hi + '] is in place, and every max on the path up has been recomputed.', s);
+        else { s[turned[1].lo + ',' + turned[1].hi] = 'on'; S.snap(['ROT'], 'A rotation puts ' + nm(turned[1]) + ' on top of that part of the tree. Each moved node gets its max recomputed.', s); }
+      }
+    };
+    S.finish = function (result, cap, lines, st, found) { S.snap(lines, cap, st, found); var f = S.F[S.F.length - 1]; f.done = true; f.result = result; return S.F; };
+    return S;
+  }
+  function insert(i) {
+    var S = sim(); S.title = 'build';
+    S.snap([], 'Insert the intervals one at a time. The number under each node is max.');
+    i.list.forEach(function (v) { S.title = 'add(' + v[0] + ', ' + v[1] + ')'; S.add(v[0], v[1], true); });
+    S.title = 'built';
+    return S.finish(null, 'Done. Every node shows the largest high end in its subtree.', []);
+  }
+  function findOne(i) {
+    var S = sim(), lo = i.lo, hi = i.hi; i.list.forEach(function (v) { S.add(v[0], v[1], false); });
+    S.title = 'findOne(' + lo + ', ' + hi + ')';
+    S.snap(['START'], 'Look for any stored interval that overlaps [' + lo + ', ' + hi + ']. Start at the root.');
+    var x = S.root;
+    while (x) {
+      var s = {}; s[x.lo + ',' + x.hi] = 'on';
+      if (x.lo <= hi && lo <= x.hi) { s[x.lo + ',' + x.hi] = 'found'; return S.finish([x.lo, x.hi], nm(x) + ' overlaps: return it.', ['TEST', 'END'], s); }
+      S.snap(['TEST'], nm(x) + ' does not overlap.', s);
+      var left = x.l !== null && x.l.max >= lo;
+      S.snap(['GO'], left ? 'The left max is ' + x.l.max + ' ≥ ' + lo + ', so go left.' : (x.l ? 'The left max is ' + x.l.max + ' < ' + lo + ', so nothing there reaches the query: go right.' : 'There is no left child: go right.'), s);
+      x = left ? x.l : x.r;
+    }
+    return S.finish(null, 'Ran off the tree: no stored interval overlaps [' + lo + ', ' + hi + '].', ['END']);
+  }
+  function findAll(i) {
+    var S = sim(), lo = i.lo, hi = i.hi, found = [], st = {}; i.list.forEach(function (v) { S.add(v[0], v[1], false); });
+    S.title = 'findAll(' + lo + ', ' + hi + ')';
+    S.snap([], 'Find every stored interval that overlaps [' + lo + ', ' + hi + '].');
+    function dim(x) { if (!x) return; st[x.lo + ',' + x.hi] = 'dim'; dim(x.l); dim(x.r); }
+    function snap(lines, cap, x) { var s = {}; for (var k in st) s[k] = st[k]; if (x && !s[x.lo + ',' + x.hi]) s[x.lo + ',' + x.hi] = 'on'; S.snap(lines, cap, s, found); }
+    (function go(x) {
+      if (!x) return;
+      if (x.max < lo) { dim(x); snap(['EARLY'], 'Under ' + nm(x) + ' the max is ' + x.max + ' < ' + lo + ': the whole subtree ends too early.', x); return; }
+      if (x.l) { snap(['LEFT'], 'At ' + nm(x) + ': look in the left subtree first.', x); go(x.l); }
+      if (x.lo <= hi && lo <= x.hi) { st[x.lo + ',' + x.hi] = 'found'; found.push([x.lo, x.hi]); snap(['TEST'], nm(x) + ' overlaps: keep it.', x); }
+      else snap(['TEST'], nm(x) + ' does not overlap.', x);
+      if (x.lo <= hi) { if (x.r) { snap(['RIGHT'], nm(x) + ' starts at ' + x.lo + ' ≤ ' + hi + ', so the right subtree may still match.', x); go(x.r); } }
+      else if (x.r) { dim(x.r); snap(['RIGHT'], nm(x) + ' starts after ' + hi + ', so everything to its right does too: skip it.', x); }
+    })(S.root);
+    return S.finish(found, found.length ? 'Found ' + found.length + ': ' + found.map(function (v) { return '[' + v[0] + ', ' + v[1] + ']'; }).join(', ') + '.' : 'Nothing overlaps.', [], st, found);
+  }
+
+  // ---- drawing -------------------------------------------------------------------------------
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var T = TreeDraw, L = T.layout(f.root), rg = 70, top = 68, bw = 62, H = top + Math.max(L.depth, 0) * rg + 66;
+    var xs = Math.min(76, (W - bw - 16) / Math.max(1, L.count - 1)), x0 = (W - xs * (L.count - 1)) / 2;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    L.nodes.forEach(function (n) { n.px = x0 + n.x * xs; n.py = top + n.d * rg; });
+    L.nodes.forEach(function (n) {
+      [n.l, n.r].forEach(function (c) {
+        if (!c) return;
+        var ln = D.mk('line', { x1: n.px, y1: n.py, x2: c.px, y2: c.py }, svg);
+        ln.style.stroke = 'var(--w-cell-line)'; ln.style.strokeWidth = 3;
+      });
+    });
+    var w = Math.min(bw, xs - 4);
+    L.nodes.forEach(function (n) {
+      var s = f.st[n.id], g = D.mk('g', { 'class': 'box' + (s ? ' ' + s : '') }, svg);
+      D.mk('rect', { x: n.px - w / 2, y: n.py - 17, width: w, height: 34, rx: 8 }, g);
+      D.mk('text', { x: n.px, y: n.py + 1, style: 'font-size:' + (w < 56 ? 12 : 15) + 'px' }, g).textContent = n.lo + '–' + n.hi;
+      D.text(svg, n.px, n.py + 32, n.max, 'm', 'middle');
+    });
+    if (f.found.length) D.text(svg, W - 24, 26, f.found.length + ' found', 'm', 'end');
+  }
+
+  // ---- input ---------------------------------------------------------------------------------
+  var ERR = 'Enter 1 to 10 intervals as low-high, numbers 0 to 99 with low ≤ high, and a query the same way.';
+  function list(text) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean), out = [], seen = {};
+    if (!t.length || t.length > 10) return null;
+    for (var i = 0; i < t.length; i++) {
+      var m = /^(\d{1,2})-(\d{1,2})$/.exec(t[i]); if (!m || +m[1] > +m[2]) return null;
+      if (!seen[+m[1] + ',' + +m[2]]) out.push([+m[1], +m[2]]); seen[+m[1] + ',' + +m[2]] = 1;
+    }
+    return out;
+  }
+  function bParse(v) { var a = list(v.list); return a ? { ok: true, input: { list: a } } : { ok: false, error: ERR }; }
+  function qParse(v) { var a = list(v.list), lo = int(v.lo, 0, 99), hi = int(v.hi, 0, 99); return a && lo !== null && hi !== null && lo <= hi ? { ok: true, input: { list: a, lo: lo, hi: hi } } : { ok: false, error: ERR }; }
+  var SET = '16-21 8-9 25-30 5-8 15-23 17-19 26-26 0-3 6-10 19-20';
+  var Q = [['list', 'Intervals', '30em'], ['lo', 'Query low', '3.5em'], ['hi', 'high', '3.5em']];
+
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('one', 'find one', ONE, findOne, input(Q, [
+        { label: 'Found on the way', values: { list: SET, lo: '22', hi: '25' } },
+        { label: 'No overlap', values: { list: SET, lo: '11', hi: '14' } }], qParse), 'One path from the root: O(log n).'),
+      mode('all', 'find all', ALL, findAll, input(Q, [
+        { label: 'Several matches', values: { list: SET, lo: '7', hi: '16' } },
+        { label: 'Near the end', values: { list: SET, lo: '24', hi: '27' } }], qParse), 'Faded nodes were ruled out without being visited one by one.'),
+      mode('insert', 'insert', INSERT, insert, input([['list', 'Intervals', '30em']], [
+        { label: 'Ten intervals', values: { list: SET } },
+        { label: 'In sorted order', values: { list: '1-9 2-3 4-5 6-7 8-20 10-11' } }], bParse), 'Rotations keep the height O(log n).')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'A search tree of intervals with the maximum high end under each node'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { one: findOne, all: findAll, insert: insert }, code: { one: ONE, all: ALL, insert: INSERT } };
+})();
+</script>
+</body>
+</html>
