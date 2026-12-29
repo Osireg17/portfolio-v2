@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Counting sort, radix sort and bucket sort</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var CNT = C(
+    ['static void countingSort(int[] a) {              // values 0 to 9', '    int[] next = new int[11];                              @START', '    for (int x : a) next[x + 1]++;                         @COUNT', '    for (int v = 1; v < 11; v++) next[v] += next[v - 1];   @TOTAL', '    int[] out = new int[a.length];                         @OUT', '    for (int x : a) out[next[x]++] = x;                    @PLACE', '    System.arraycopy(out, 0, a, 0, a.length);              @COPY', '}'],
+    ['def counting_sort(a):                             # values 0 to 9', '    next_at = [0] * 11                                     @START', '    for x in a:                                            @COUNT', '        next_at[x + 1] += 1                                @COUNT', '    for v in range(1, 11):                                 @TOTAL', '        next_at[v] += next_at[v - 1]                       @TOTAL', '    out = [0] * len(a)                                     @OUT', '    for x in a:                                            @PLACE', '        out[next_at[x]] = x                                @PLACE', '        next_at[x] += 1                                    @PLACE', '    a[:] = out                                             @COPY']);
+  var RAD = C(
+    ['static void radixSort(int[] a) {                  // values 0 to 999', '    for (int exp = 1; exp <= 100; exp *= 10) {             @PASS', '        List<List<Integer>> bins = new ArrayList<>();      @PASS', '        for (int d = 0; d < 10; d++) bins.add(new ArrayList<>());  @PASS', '        for (int x : a) bins.get(x / exp % 10).add(x);     @DROP', '        int i = 0;                                         @GATHER', '        for (List<Integer> bin : bins)                     @GATHER', '            for (int x : bin) a[i++] = x;                  @GATHER', '    }', '}'],
+    ['def radix_sort(a):                                # values 0 to 999', '    for exp in (1, 10, 100):                               @PASS', '        bins = [[] for _ in range(10)]                     @PASS', '        for x in a:                                        @DROP', '            bins[x // exp % 10].append(x)                  @DROP', '        a[:] = [x for b in bins for x in b]                @GATHER']);
+  var BUC = C(
+    ['static void bucketSort(int[] a) {                 // values 0 to 99', '    int n = a.length;                                      @START', '    List<List<Integer>> bins = new ArrayList<>();          @START', '    for (int b = 0; b < n; b++) bins.add(new ArrayList<>());  @START', '    for (int x : a) bins.get(x * n / 100).add(x);          @DROP', '    int i = 0;                                             @START', '    for (List<Integer> bin : bins) {', '        Collections.sort(bin);                             @SORT', '        for (int x : bin) a[i++] = x;                      @GATHER', '    }', '}'],
+    ['def bucket_sort(a):                               # values 0 to 99', '    n = len(a)                                             @START', '    bins = [[] for _ in range(n)]                          @START', '    for x in a:                                            @DROP', '        bins[x * n // 100].append(x)                       @DROP', '    i = 0                                                  @START', '    for b in bins:', '        b.sort()                                           @SORT', '        for x in b:                                        @GATHER', '            a[i] = x                                       @GATHER', '            i += 1                                         @GATHER']);
+
+  function count(inp) {
+    var a = inp.a.slice(), n = a.length, next = [], out = a.map(function () { return ''; }), F = [], v;
+    for (v = 0; v < 11; v++) next.push(0);
+    function snap(lines, cap, o) { o = o || {}; F.push({ lines: lines, cap: cap, title: 'counting sort', kind: 'count', a: a.slice(), next: next.slice(), out: out.slice(), on: o.on, slot: o.slot, to: o.to }); }
+    snap(['START'], 'next has one slot for each value 0 to 9, plus one.');
+    a.forEach(function (x, i) { next[x + 1]++; snap(['COUNT'], 'Count ' + x + ' in the slot one to the right, next[' + (x + 1) + '].', { on: i, slot: x + 1 }); });
+    for (v = 1; v < 11; v++) next[v] += next[v - 1];
+    snap(['TOTAL'], 'Running totals: next[v] is now the position where value v starts.');
+    snap(['OUT'], 'Make an output array of the same length.');
+    a.forEach(function (x, i) { var p = next[x]++; out[p] = x; snap(['PLACE'], x + ' goes to position ' + p + ', and next[' + x + '] moves on by one.', { on: i, slot: x, to: p }); });
+    a = out.slice(); snap(['COPY'], 'Copy the output back. Sorted.');
+    var f = F[F.length - 1]; f.done = true; f.result = a.slice();
+    return F;
+  }
+  function binned(inp, kind) {
+    var a = inp.a.slice(), n = a.length, F = [], bins = [], title = kind === 'radix' ? 'radix sort' : 'bucket sort';
+    function snap(lines, cap, o) { o = o || {}; F.push({ lines: lines, cap: cap, title: title, kind: kind, a: a.slice(), bins: bins.map(function (b) { return b.slice(); }), on: o.on, slot: o.slot, to: o.to }); }
+    function empty(k) { bins = []; for (var b = 0; b < k; b++) bins.push([]); }
+    function gather(cap) { var i = 0; bins.forEach(function (b) { b.forEach(function (x) { a[i++] = x; }); }); snap(['GATHER'], cap); }
+    if (kind === 'radix') {
+      [1, 10, 100].forEach(function (exp) {
+        var name = { 1: 'ones', 10: 'tens', 100: 'hundreds' }[exp];
+        empty(10); snap(['PASS'], 'Next pass: the ' + name + ' digit.');
+        a.forEach(function (x, i) { var d = Math.floor(x / exp) % 10; bins[d].push(x); snap(['DROP'], x + ' has ' + name + ' digit ' + d + ': add it to the end of bin ' + d + '.', { on: i, slot: d }); });
+        gather('Read the bins in order. The array is now sorted by its last ' + { 1: 'digit', 10: 'two digits', 100: 'three digits' }[exp] + '.');
+      });
+    } else {
+      empty(n); snap(['START'], n + ' values, so ' + n + ' buckets over 0 to 99.');
+      a.forEach(function (x, i) { var b = Math.floor(x * n / 100); bins[b].push(x); snap(['DROP'], x + ' belongs in bucket ' + b + '.', { on: i, slot: b }); });
+      var at = 0;
+      bins.forEach(function (b, k) {
+        if (!b.length) return;
+        b.sort(function (p, q) { return p - q; });
+        snap(['SORT'], 'Sort bucket ' + k + '.', { slot: k });
+        b.forEach(function (x) { a[at++] = x; });
+        snap(['GATHER'], 'Copy bucket ' + k + ' back into the array.', { slot: k, to: at - 1 });
+      });
+    }
+    snap([], 'Sorted.');
+    var f = F[F.length - 1]; f.done = true; f.result = a.slice();
+    return F;
+  }
+
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.a.length, cw = 52, gap = 6, y = 62, H = 330;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    var row = D.row(svg, { vals: f.a, y: y, cw: cw, gap: gap, h: 40, W: W });
+    D.text(svg, row.left(0) - 10, y + 25, 'a', 'm', 'end');
+    if (f.on !== undefined) row.set(f.on, 'on');
+    if (f.done) for (var t = 0; t < n; t++) row.set(t, 'found');
+    if (f.kind === 'count') {
+      var nx = D.row(svg, { vals: f.next, y: 158, cw: 40, gap: 4, h: 40, W: W });
+      for (var v = 0; v < 11; v++) D.text(svg, nx.cx(v), 150, v, 'm', 'middle');
+      D.text(svg, nx.left(0) - 8, 183, 'next', 'm', 'end');
+      if (f.slot !== undefined) nx.set(f.slot, 'on');
+      var out = D.row(svg, { vals: f.out, y: 250, cw: cw, gap: gap, h: 40, W: W });
+      D.text(svg, out.left(0) - 10, 275, 'out', 'm', 'end');
+      if (f.to !== undefined) out.set(f.to, 'found');
+    } else {
+      var k = f.bins.length, bw = 52, bg = 6, x0 = (W - (k * bw + (k - 1) * bg)) / 2;
+      f.bins.forEach(function (b, s) {
+        var x = x0 + s * (bw + bg);
+        D.text(svg, x + bw / 2, 140, s, 'm', 'middle');
+        var line = D.mk('line', { x1: x, y1: 148, x2: x + bw, y2: 148 }, svg);
+        line.style.stroke = 'var(--w-arrow)'; line.style.strokeWidth = f.slot === s ? 6 : 2;
+        b.forEach(function (val, m) { D.text(svg, x + bw / 2, 172 + m * 20, val, 'm', 'middle'); });
+      });
+    }
+  }
+
+  function parser(hi, max, what) {
+    return function (v) {
+      var parts = String(v.a).trim().split(/[\s,]+/).filter(Boolean);
+      var ok = parts.length >= 1 && parts.length <= max && parts.every(function (p) { return /^\d{1,3}$/.test(p) && +p <= hi; });
+      return ok ? { ok: true, input: { a: parts.map(Number) } } : { ok: false, error: what };
+    };
+  }
+  function radix(i) { return binned(i, 'radix'); }
+  function bucket(i) { return binned(i, 'bucket'); }
+  var F1 = [['a', 'Array', '18em']];
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('count', 'counting', CNT, count, input(F1, [
+        { label: 'Repeats', values: { a: '4 2 2 8 3 3 1' } },
+        { label: 'Two values', values: { a: '9 0 9 0 9' } }], parser(9, 8, 'Enter 1 to 8 whole numbers from 0 to 9.')), 'Time grows with n plus the number of possible values.'),
+      mode('radix', 'radix', RAD, radix, input(F1, [
+        { label: 'Three digits', values: { a: '170 45 75 90 802 24 2 66' } },
+        { label: 'Shared digits', values: { a: '321 121 123 312 111' } }], parser(999, 8, 'Enter 1 to 8 whole numbers from 0 to 999.')), 'Each pass is stable, so earlier passes are not lost.'),
+      mode('bucket', 'bucket', BUC, bucket, input(F1, [
+        { label: 'Spread out', values: { a: '78 17 39 26 72 94 21 12' } },
+        { label: 'All in one bucket', values: { a: '9 3 7 1 5' } }], parser(99, 8, 'Enter 1 to 8 whole numbers from 0 to 99.')), 'Fast only when the values spread over the buckets.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'An array being sorted by its keys'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { count: count, radix: radix, bucket: bucket }, code: { count: CNT, radix: RAD, bucket: BUC } };
+})();
+</script>
+</body>
+</html>
