@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quicksort: Lomuto, Hoare and three-way partitioning</title>
+<link rel="stylesheet" href="/notes/viz/shared/viz.css">
+<link rel="stylesheet" href="/notes/viz/shared/walk.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="/notes/viz/shared/viz.js"></script>
+<script src="/notes/viz/shared/motion.js"></script>
+<script src="/notes/viz/shared/walk.js"></script>
+<script src="/notes/viz/shared/walk-draw.js"></script>
+<script>
+(function () {
+  var D = Draw, W = 760, svg;
+
+  // Code lines end in " @ID[,ID]" to mark which steps light them.
+  function C(java, python) {
+    var out = { code: {}, map: {} };
+    [['java', java], ['python', python]].forEach(function (p) {
+      var map = {};
+      out.code[p[0]] = p[1].map(function (line, k) {
+        var at = line.indexOf(' @');
+        if (at < 0) return line;
+        line.slice(at + 2).split(',').forEach(function (id) { (map[id] = map[id] || []).push(k); });
+        return line.slice(0, at);
+      });
+      out.map[p[0]] = map;
+    });
+    return out;
+  }
+  function nums(text, min, max) {
+    var t = String(text).trim().split(/[\s,]+/).filter(Boolean);
+    if (t.length < min || t.length > max) return null;
+    var a = t.map(Number);
+    return a.every(function (x) { return Math.floor(x) === x && x >= -99 && x <= 99; }) ? a : null;
+  }
+  function int(text, lo, hi) { var x = Number(String(text).trim()); return String(text).trim() !== '' && Math.floor(x) === x && x >= lo && x <= hi ? x : null; }
+  function input(fields, presets, parse) {
+    return { fields: fields.map(function (f) { return { id: f[0], label: f[1], value: presets[0].values[f[0]], width: f[2] }; }), presets: presets, parse: parse };
+  }
+  function mode(id, label, c, fr, inp, summary) { return { id: id, label: label, code: c.code, lineMap: c.map, frames: fr, input: inp, summary: function () { return summary; } }; }
+
+  var LOM = C(
+    ['static void sort(int[] a, int lo, int hi) {', '    if (lo >= hi) return;                                  @BASE', '    swap(a, lo + random.nextInt(hi - lo + 1), hi);         @PIVOT', '    int pivot = a[hi], i = lo;                             @PIVOT', '    for (int j = lo; j < hi; j++)                          @SCAN', '        if (a[j] < pivot) swap(a, i++, j);                 @SMALL', '    swap(a, i, hi);                                        @PLACE', '    sort(a, lo, i - 1);                                    @RECURSE', '    sort(a, i + 1, hi);                                    @RECURSE', '}'],
+    ['def sort(a, lo, hi):', '    if lo >= hi:                                           @BASE', '        return                                             @BASE', '    p = random.randint(lo, hi)                             @PIVOT', '    a[p], a[hi] = a[hi], a[p]                              @PIVOT', '    pivot, i = a[hi], lo                                   @PIVOT', '    for j in range(lo, hi):                                @SCAN', '        if a[j] < pivot:                                   @SMALL', '            a[i], a[j] = a[j], a[i]                        @SMALL', '            i += 1                                         @SMALL', '    a[i], a[hi] = a[hi], a[i]                              @PLACE', '    sort(a, lo, i - 1)                                     @RECURSE', '    sort(a, i + 1, hi)                                     @RECURSE']);
+  var HOA = C(
+    ['static void sort(int[] a, int lo, int hi) {', '    if (lo >= hi) return;                                  @BASE', '    swap(a, lo, lo + random.nextInt(hi - lo + 1));         @PIVOT', '    int pivot = a[lo], i = lo - 1, j = hi + 1;             @PIVOT', '    while (true) {', '        do i++; while (a[i] < pivot);                      @LEFT', '        do j--; while (a[j] > pivot);                      @RIGHT', '        if (i >= j) break;                                 @CROSS', '        swap(a, i, j);                                     @SWAP', '    }', '    sort(a, lo, j);                                        @RECURSE', '    sort(a, j + 1, hi);                                    @RECURSE', '}'],
+    ['def sort(a, lo, hi):', '    if lo >= hi:                                           @BASE', '        return                                             @BASE', '    p = random.randint(lo, hi)                             @PIVOT', '    a[lo], a[p] = a[p], a[lo]                              @PIVOT', '    pivot, i, j = a[lo], lo - 1, hi + 1                    @PIVOT', '    while True:', '        i += 1                                             @LEFT', '        while a[i] < pivot:                                @LEFT', '            i += 1                                         @LEFT', '        j -= 1                                             @RIGHT', '        while a[j] > pivot:                                @RIGHT', '            j -= 1                                         @RIGHT', '        if i >= j:                                         @CROSS', '            break                                          @CROSS', '        a[i], a[j] = a[j], a[i]                            @SWAP', '    sort(a, lo, j)                                         @RECURSE', '    sort(a, j + 1, hi)                                     @RECURSE']);
+  var THREE = C(
+    ['static void sort(int[] a, int lo, int hi) {', '    while (lo < hi) {', '        int pivot = a[lo + random.nextInt(hi - lo + 1)];   @PIVOT', '        int lt = lo, i = lo, gt = hi;                      @PIVOT', '        while (i <= gt) {', '            if (a[i] < pivot) swap(a, lt++, i++);          @LESS', '            else if (a[i] > pivot) swap(a, i, gt--);       @MORE', '            else i++;                                      @SAME', '        }', '        if (lt - lo < hi - gt) {                           @SIDE', '            sort(a, lo, lt - 1);                           @SMALLL', '            lo = gt + 1;                                   @LOOPR', '        } else {', '            sort(a, gt + 1, hi);                           @SMALLR', '            hi = lt - 1;                                   @LOOPL', '        }', '    }', '}'],
+    ['def sort(a, lo, hi):', '    while lo < hi:', '        pivot = a[random.randint(lo, hi)]                  @PIVOT', '        lt, i, gt = lo, lo, hi                             @PIVOT', '        while i <= gt:', '            if a[i] < pivot:                               @LESS', '                a[lt], a[i] = a[i], a[lt]                  @LESS', '                lt, i = lt + 1, i + 1                      @LESS', '            elif a[i] > pivot:                             @MORE', '                a[i], a[gt] = a[gt], a[i]                  @MORE', '                gt -= 1                                    @MORE', '            else:                                          @SAME', '                i += 1                                     @SAME', '        if lt - lo < hi - gt:                              @SIDE', '            sort(a, lo, lt - 1)                            @SMALLL', '            lo = gt + 1                                    @LOOPR', '        else:', '            sort(a, gt + 1, hi)                            @SMALLR', '            hi = lt - 1                                    @LOOPL']);
+
+  function run(inp, kind) {
+    var a = inp.a.slice(), n = a.length, seed = inp.seed % 2147483646 + 1, F = [], fixed = {};
+    var title = { lomuto: 'Lomuto', hoare: 'Hoare', three: 'three-way' }[kind] + ' quicksort';
+    function rnd(m) { seed = (seed * 16807) % 2147483647; return seed % m; }
+    function swap(x, y) { var t = a[x]; a[x] = a[y]; a[y] = t; }
+    function snap(lines, cap, o) { o = o || {}; F.push({ lines: lines, cap: cap, title: title, a: a.slice(), lo: o.lo, hi: o.hi, marks: o.marks || {}, pivot: o.pivot, fixed: Object.keys(fixed).map(Number) }); }
+    function span(lo, hi) { return lo === hi ? '[' + lo + ']' : '[' + lo + '..' + hi + ']'; }
+    function fix(x, y) { for (var t = x; t <= y; t++) fixed[t] = 1; }
+    function lomuto(lo, hi) {
+      if (lo >= hi) { if (lo === hi) { fix(lo, lo); snap(['BASE'], span(lo, lo) + ' has one element, so it is in place.', { lo: lo, hi: hi }); } return; }
+      swap(lo + rnd(hi - lo + 1), hi);
+      var pivot = a[hi], i = lo;
+      var o = function (j) { return { lo: lo, hi: hi, pivot: pivot, marks: { i: i, j: j } }; };
+      snap(['PIVOT'], 'Sort ' + span(lo, hi) + '. A random pivot, ' + pivot + ', is moved to the end.', o(lo));
+      for (var j = lo; j < hi; j++) {
+        if (a[j] < pivot) { var v = a[j]; swap(i++, j); snap(['SMALL'], v + ' < ' + pivot + ': swap it into the smaller part.', o(j)); }
+        else snap(['SCAN'], a[j] + ' is not smaller than ' + pivot + ': leave it.', o(j));
+      }
+      swap(i, hi); fix(i, i);
+      snap(['PLACE'], 'Put the pivot at position ' + i + '. That is its final place.', { lo: lo, hi: hi, pivot: pivot, marks: { i: i } });
+      snap(['RECURSE'], 'Sort what is left of position ' + i + ', then what is right of it.', { lo: lo, hi: hi });
+      lomuto(lo, i - 1); lomuto(i + 1, hi);
+    }
+    function hoare(lo, hi) {
+      if (lo >= hi) { if (lo === hi) { fix(lo, lo); snap(['BASE'], span(lo, lo) + ' has one element, so it is in place.', { lo: lo, hi: hi }); } return; }
+      swap(lo, lo + rnd(hi - lo + 1));
+      var pivot = a[lo], i = lo - 1, j = hi + 1;
+      var o = function () { return { lo: lo, hi: hi, pivot: pivot, marks: { i: i, j: j } }; };
+      snap(['PIVOT'], 'Sort ' + span(lo, hi) + '. A random pivot, ' + pivot + ', is moved to the front.', o());
+      for (;;) {
+        do i++; while (a[i] < pivot);
+        snap(['LEFT'], 'i stops at ' + a[i] + ', which is not smaller than ' + pivot + '.', o());
+        do j--; while (a[j] > pivot);
+        snap(['RIGHT'], 'j stops at ' + a[j] + ', which is not larger than ' + pivot + '.', o());
+        if (i >= j) { snap(['CROSS'], 'The pointers have met or crossed: the split is after position ' + j + '.', o()); break; }
+        swap(i, j); snap(['SWAP'], 'Swap the two elements.', o());
+      }
+      snap(['RECURSE'], 'Sort ' + span(lo, j) + ', then ' + span(j + 1, hi) + '.', { lo: lo, hi: hi });
+      hoare(lo, j); hoare(j + 1, hi);
+    }
+    function three(lo, hi) {
+      while (lo < hi) {
+        var pivot = a[lo + rnd(hi - lo + 1)], lt = lo, i = lo, gt = hi;
+        var o = function () { return { lo: lo, hi: hi, pivot: pivot, marks: { lt: lt, i: i, gt: gt } }; };
+        snap(['PIVOT'], 'Sort ' + span(lo, hi) + ' around a random pivot: ' + pivot + '.', o());
+        while (i <= gt) {
+          var v = a[i];
+          if (v < pivot) { swap(lt++, i++); snap(['LESS'], v + ' < ' + pivot + ': move it into the smaller block.', o()); }
+          else if (v > pivot) { swap(i, gt--); snap(['MORE'], v + ' > ' + pivot + ': swap it to the larger block.', o()); }
+          else { i++; snap(['SAME'], v + ' equals the pivot: leave it in the middle.', o()); }
+        }
+        fix(lt, gt);
+        var left = lt - lo, right = hi - gt;
+        snap(['SIDE'], 'The pivot block ' + span(lt, gt) + ' is finished. Left side: ' + left + ', right side: ' + right + '.', { lo: lo, hi: hi });
+        if (left < right) {
+          snap(['SMALLL'], 'Recurse on the left side, which is smaller.', { lo: lo, hi: lt - 1 });
+          three(lo, lt - 1); lo = gt + 1;
+          snap(['LOOPR'], 'Carry on in the loop with the right side.', { lo: lo, hi: hi });
+        } else {
+          snap(['SMALLR'], 'Recurse on the right side, which is not larger.', { lo: gt + 1, hi: hi });
+          three(gt + 1, hi); hi = lt - 1;
+          snap(['LOOPL'], 'Carry on in the loop with the left side.', { lo: lo, hi: hi });
+        }
+      }
+      if (lo === hi) fix(lo, lo);
+    }
+    snap([], 'Partition around a pivot, then sort each side.', { lo: 0, hi: n - 1 });
+    ({ lomuto: lomuto, hoare: hoare, three: three })[kind](0, n - 1);
+    fix(0, n - 1);
+    snap([], 'Sorted.');
+    var f = F[F.length - 1]; f.done = true; f.result = a.slice();
+    return F;
+  }
+
+  function render(f, ctx) {
+    D.instant = ctx.instant;
+    var n = f.a.length, cw = 52, gap = 6, y = 66, H = 196;
+    D.reset(svg, W, H);
+    D.text(svg, 24, 26, f.title, 'big', 'start');
+    if (f.pivot !== undefined) D.text(svg, W - 24, 26, 'pivot ' + f.pivot, 'm', 'end');
+    var row = D.row(svg, { vals: f.a, y: y, cw: cw, gap: gap, h: 40, W: W });
+    var at = {};
+    Object.keys(f.marks).forEach(function (k) { var p = f.marks[k]; (at[p] = at[p] || []).push(k); });
+    for (var t = 0; t < n; t++) {
+      D.text(svg, row.cx(t), y - 8, t, 'm', 'middle');
+      if (f.fixed.indexOf(t) >= 0) row.set(t, 'found');
+      else if (f.lo !== undefined && (t < f.lo || t > f.hi)) row.set(t, 'dim');
+      else if (at[t]) row.set(t, 'on');
+    }
+    Object.keys(at).forEach(function (p) {
+      var x = +p < 0 ? row.cx(0) - (cw + gap) : +p >= n ? row.cx(n - 1) + (cw + gap) : row.cx(+p);
+      at[p].forEach(function (name, m) { D.text(svg, x, y + 64 + m * 22, name, 'm', 'middle'); });
+    });
+  }
+
+  var ERR = 'Enter 1 to 8 whole numbers from -99 to 99 and a seed from 1 to 999.';
+  function parse(v) { var a = nums(v.a, 1, 8), seed = int(v.seed, 1, 999); return a && seed !== null ? { ok: true, input: { a: a, seed: seed } } : { ok: false, error: ERR }; }
+  function lom(i) { return run(i, 'lomuto'); }
+  function hoa(i) { return run(i, 'hoare'); }
+  function thr(i) { return run(i, 'three'); }
+  var F1 = [['a', 'Array', '18em'], ['seed', 'Random seed', '4em']];
+  function presets() { return [{ label: 'Shuffled', values: { a: '7 2 9 4 3 8 1', seed: '5' } }, { label: 'Many duplicates', values: { a: '5 1 5 5 2 5 9 5', seed: '2' } }, { label: 'All equal', values: { a: '4 4 4 4 4 4', seed: '1' } }]; }
+  var api = Walk.mount(document.getElementById('app'), {
+    title: 'VISUALIZATION',
+    languages: [{ id: 'java', label: 'Java' }, { id: 'python', label: 'Python' }],
+    modes: [
+      mode('three', 'three-way', THREE, thr, input(F1, presets(), parse), 'Equal keys are finished in one pass.'),
+      mode('lomuto', 'Lomuto', LOM, lom, input(F1, presets(), parse), 'Try all equal keys: each pass removes only one element.'),
+      mode('hoare', 'Hoare', HOA, hoa, input(F1, presets(), parse), 'The split point need not hold the pivot.')
+    ],
+    stage: { init: function (el) { svg = D.svg(el, 'An array being partitioned'); }, render: render }
+  });
+  window.__viz = { api: api, gen: { three: thr, lomuto: lom, hoare: hoa }, code: { three: THREE, lomuto: LOM, hoare: HOA } };
+})();
+</script>
+</body>
+</html>

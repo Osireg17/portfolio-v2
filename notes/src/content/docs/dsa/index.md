@@ -117,10 +117,13 @@ Each page explains the method, derives the cost, gives Java and Python, and has 
 |------|----------------|
 | [Elementary Sorts](/notes/dsa/algorithms/sorting/elementary-sorts/) | Insertion, selection and shellsort, inversions and stability |
 | [Merge Sort](/notes/dsa/algorithms/sorting/merge-sort/) | Top-down and bottom-up, the recurrence, counting inversions |
+| [Quicksort](/notes/dsa/algorithms/sorting/quicksort/) | Lomuto, Hoare and three-way partitioning, random pivots, stack depth |
+| [Linear-Time Sorts](/notes/dsa/algorithms/sorting/linear-time-sorts/) | The comparison lower bound, counting, radix and bucket sort |
+| [Choosing a Sort](/notes/dsa/algorithms/sorting/choosing-a-sort/) | All the sorts side by side, what Java and Python use, custom keys |
 
 ## Still to come
 
 | Part | Covers |
 |------|--------|
-| Algorithms, continued | Quicksort, linear-time sorts and choosing a sort, then paradigms, graph, string, mathematical and complexity |
+| Algorithms, continued | Paradigms, graph, string, mathematical and complexity |
 | Quick reference | Complexity cheat sheets and templates |
