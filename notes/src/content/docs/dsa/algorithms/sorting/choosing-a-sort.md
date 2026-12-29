@@ -11,7 +11,7 @@ In real code, use the library sort. Knowing the algorithms tells you what it gua
 
 | Sort | Typical time | Worst time | Extra space | Stable |
 |------|--------------|------------|-------------|--------|
-| [Insertion](/notes/dsa/algorithms/sorting/elementary-sorts/) | `O(n²)`, `O(n)` if nearly sorted | `O(n²)` | `O(1)` | Yes |
+| [Insertion](/notes/dsa/algorithms/sorting/elementary-sorts/) | `O(n²)`, `O(n)` with `O(n)` inversions | `O(n²)` | `O(1)` | Yes |
 | [Selection](/notes/dsa/algorithms/sorting/elementary-sorts/) | `O(n²)` | `O(n²)` | `O(1)` | No |
 | [Shellsort](/notes/dsa/algorithms/sorting/elementary-sorts/) | Depends on the gaps | `O(n^1.5)` with gaps `1, 4, 13, …` | `O(1)` | No |
 | [Merge](/notes/dsa/algorithms/sorting/merge-sort/) | `O(n log n)` | `O(n log n)` | `O(n)` | Yes |
@@ -37,7 +37,7 @@ Quicksort's row assumes a random pivot, three-way partitioning and recursion on 
 
 | Call | Algorithm | Stable |
 |------|-----------|--------|
-| Java `Arrays.sort` on primitives | Dual-pivot quicksort | Not applicable: equal primitives cannot be told apart |
+| Java `Arrays.sort` on primitives | OpenJDK 21: dual-pivot quicksort, with other paths for some types and sizes, such as counting sort | Not applicable: equal primitives cannot be told apart |
 | Java `Arrays.sort` on objects, `List.sort`, `Collections.sort` | A merge sort that adapts to existing runs (Timsort) | Yes |
 | Python `list.sort`, `sorted` | Timsort, with the powersort merge order since 3.11 | Yes |
 

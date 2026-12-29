@@ -184,7 +184,7 @@ even splits      T(n) = 2 T(n/2) + O(n)     =  O(n log n)
 worst splits     T(n) =   T(n-1) + O(n)     =  O(n²)
 ```
 
-A random pivot lands in the middle half of the values about half the time, so long runs of bad splits are very unlikely. For distinct keys the expected number of comparisons is about `2n ln n`, which is about `1.39 n lg n`. The expectation is over the random choices, so no particular input order is bad.
+A random pivot lands in the middle half of the values about half the time, so long runs of bad splits are very unlikely. For distinct keys, the Lomuto variant shown here averages about `2n ln n` key comparisons, or `1.39 n lg n`. The three-way version can compare an element with the pivot twice in one pass, so that constant does not apply to it. The expectation is over the random choices, so no particular input order is bad for distinct keys.
 
 ## Stack depth
 
